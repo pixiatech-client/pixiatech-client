@@ -1,0 +1,6 @@
+{
+  "name": "PIXIATECH — Stand SEG Boîte Lumineuse Dynamique",
+  "description": "Configurateur architectural 3D interactif pour la boîte lumineuse dynamique SEG PXT-RGB-K1 PIXIATECH : vue éclatée, effets RGB programmables et spécifications techniques.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

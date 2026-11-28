@@ -4,7 +4,7 @@
       "id": "home",
       "name": "home",
       "slug": "/home",
-      "updatedAt": "2026-11-28T11:51:01.398Z",
+      "updatedAt": "2026-11-28T15:35:04.696Z",
       "sections": {
         "pixia-web": {
           "text_1790257213042": "sdsdsdsdÉDITEUR DIRECT : CLIQUEZ SUR UN TEXTE OU UNE IMAGE",
@@ -632,13 +632,12 @@
               "fontSize": "60px"
             },
             "title": {
-              "color": "var(--accent, var(--ui-accent))",
-              "offsetX": -48,
-              "offsetY": -14,
+              "color": "#000000",
+              "offsetX": 7,
+              "offsetY": -4,
               "width": "940px",
-              "fontSize": "70px",
-              "textTransform": "lowercase",
-              "height": "242px"
+              "fontSize": "20px",
+              "textTransform": "lowercase"
             },
             "subtitle": {
               "fontSize": "20px",
@@ -649,6 +648,18 @@
             "badge": {
               "offsetX": 10,
               "offsetY": -91
+            },
+            "title__clone_mx0klvhk": {
+              "color": "var(--accent, var(--ui-accent))",
+              "offsetX": 0,
+              "offsetY": 0,
+              "width": "940px",
+              "fontSize": "70px",
+              "textTransform": "lowercase",
+              "height": "242px",
+              "cloneOf": "title",
+              "text": "NOUS FAISONS DE LA TECHNOLOGIE LED, UNE PARTIE INTÉGRANTE DE VOS ESPACES. ",
+              "text_fr": "NOUS FAISONS DE LA TECHNOLOGIE LED, UNE PARTIE INTÉGRANTE DE VOS ESPACES. "
             }
           },
           "paddingTop": 0,
@@ -680,10 +691,10 @@
             },
             "title": {
               "fr": {
-                "value": "NOUS FAISONS DE LA TECHNOLOGIE LED, UNE PARTIE INTÉGRANTE DE VOS ESPACES. ",
+                "value": "01-le titre ici ",
                 "status": "source",
-                "updatedAt": "2026-11-20T10:15:54.648Z",
-                "sourceText": "NOUS FAISONS DE LA TECHNOLOGIE LED, UNE PARTIE INTÉGRANTE DE VOS ESPACES. "
+                "updatedAt": "2026-11-28T15:34:44.570Z",
+                "sourceText": "01-le titre ici "
               }
             },
             "titleLine2": {
@@ -705,7 +716,7 @@
           },
           "subtitle": "PIXIATECH est une entreprise française spécialisée dans la vente, la location et l’installation d’écrans LED et de solutions d’affichage sur mesure pour les commerces, les entreprises et l’événementiel.",
           "badge": "01 / À PROPOS DE PIXIATECH",
-          "title": "NOUS FAISONS DE LA TECHNOLOGIE LED, UNE PARTIE INTÉGRANTE DE VOS ESPACES. ",
+          "title": "01-le titre ici ",
           "titleLine2": "",
           "titleLine3": "",
           "bgColor": "#fffff",
@@ -4938,5 +4949,5 @@
     "backendApiUrl": "/api/site-web",
     "cmsEditorAutoSave": false
   },
-  "updatedAt": "2026-11-28T15:15:13.679Z"
+  "updatedAt": "2026-11-28T15:35:05.849Z"
 }
