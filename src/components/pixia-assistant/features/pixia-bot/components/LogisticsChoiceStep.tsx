@@ -30,11 +30,18 @@ export function DeliveryChoiceStep({
   const matchedZone = destination.zoneId
     ? bootstrap.deliverySettings.zones.find((z) => z.id === destination.zoneId)
     : undefined;
+  const hasCityRule = Boolean(
+    destination.cityId && bootstrap.deliverySettings.cityRuleIds?.includes(destination.cityId)
+  );
   const hasConfiguredDeliveryRate = Boolean(
-    destination.matched &&
-      matchedZone &&
-      typeof matchedZone.baseCost === 'number' &&
-      Number.isFinite(matchedZone.baseCost)
+    bootstrap.deliverySettings.isTotalFreeDeliveryEnabled ||
+      bootstrap.deliverySettings.isFreeDeliveryEnabled ||
+      bootstrap.deliverySettings.hasDefaultFee ||
+      (destination.matched &&
+        (hasCityRule ||
+          (matchedZone &&
+            typeof matchedZone.baseCost === 'number' &&
+            Number.isFinite(matchedZone.baseCost))))
   );
 
   const handleSelect = (val: boolean) => {
@@ -84,7 +91,7 @@ export function DeliveryChoiceStep({
             </div>
             <span
               aria-hidden="true"
-              className={`mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border transition-colors ${
+              className={`mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border transition-colors ${
                 selected === true
                   ? hasConfiguredDeliveryRate
                     ? 'border-[#38BDF8] bg-[#38BDF8]/20'
@@ -144,7 +151,7 @@ export function DeliveryChoiceStep({
             </div>
             <span
               aria-hidden="true"
-              className={`mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border transition-colors ${
+              className={`mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border transition-colors ${
                 selected === false ? 'border-[#38BDF8] bg-[#38BDF8]/20' : 'border-white/25'
               }`}
             >
@@ -236,7 +243,7 @@ export function InstallationChoiceStep({
             </div>
             <span
               aria-hidden="true"
-              className={`mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border transition-colors ${
+              className={`mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border transition-colors ${
                 selected === true ? 'border-[#38BDF8] bg-[#38BDF8]/20' : 'border-white/25'
               }`}
             >
@@ -268,7 +275,7 @@ export function InstallationChoiceStep({
             </div>
             <span
               aria-hidden="true"
-              className={`mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border transition-colors ${
+              className={`mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border transition-colors ${
                 selected === false ? 'border-[#38BDF8] bg-[#38BDF8]/20' : 'border-white/25'
               }`}
             >

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 import { ChevronDown, ChevronUp, Layers, Maximize2, RotateCcw } from 'lucide-react';
 import {
   ASSEMBLY_LAYERS,
@@ -18,6 +19,7 @@ import {
 import { buildCabinetAssembly, CAB_H, type CabinetAssembly } from '../three/cabinetBuilder';
 import {
   createContactShadowTexture,
+  createPolishedConcreteMaps,
   createStudioFloorAlphaTexture,
   createStudioSoftboxTexture,
 } from '../three/proceduralTextures';
@@ -38,6 +40,8 @@ interface PhotonicsCanvas3DProps {
   onSelectModule: (idx: number | null) => void;
   showWireframe: boolean;
   onToggleWireframe: () => void;
+  showStand: boolean;
+  onToggleStand: () => void;
   cameraPreset: CameraPresetId;
   onCameraPresetChange: (preset: CameraPresetId) => void;
   backgroundPhase: BackgroundPhaseId;
@@ -59,6 +63,67 @@ const _camGoalTarget = new THREE.Vector3();
 const _pointer = new THREE.Vector2();
 const _colorOn = new THREE.Color('#ffffff');
 const _colorOff = new THREE.Color('#14171E');
+
+const CONCRETE_BLUR_REFLECTOR_SHADER = {
+  name: 'ConcreteBlurReflectorShader',
+  uniforms: {
+    color: { value: null },
+    tDiffuse: { value: null },
+    textureMatrix: { value: null },
+    tFloorAlpha: { value: null },
+    uOpacity: { value: 0.44 },
+    uBlurRadius: { value: 0.0014 },
+  },
+  vertexShader: /* glsl */ `
+    uniform mat4 textureMatrix;
+    varying vec4 vUv;
+    varying vec2 vFloorUv;
+    #include <common>
+    #include <logdepthbuf_pars_vertex>
+    void main() {
+      vUv = textureMatrix * vec4( position, 1.0 );
+      vFloorUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
+      #include <logdepthbuf_vertex>
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform vec3 color;
+    uniform sampler2D tDiffuse;
+    uniform sampler2D tFloorAlpha;
+    uniform float uOpacity;
+    uniform float uBlurRadius;
+    varying vec4 vUv;
+    varying vec2 vFloorUv;
+    #include <logdepthbuf_pars_fragment>
+
+    void main() {
+      #include <logdepthbuf_fragment>
+
+      vec2 projUv = vUv.xy / max(vUv.w, 0.0001);
+      float radialDist = length(vFloorUv - vec2(0.5)) * 2.0;
+      float r = uBlurRadius * (0.5 + radialDist * 1.1);
+
+      vec4 sum = texture2D(tDiffuse, projUv) * 0.30;
+      sum += texture2D(tDiffuse, projUv + vec2( r,  0.0)) * 0.10;
+      sum += texture2D(tDiffuse, projUv + vec2(-r,  0.0)) * 0.10;
+      sum += texture2D(tDiffuse, projUv + vec2( 0.0,  r)) * 0.10;
+      sum += texture2D(tDiffuse, projUv + vec2( 0.0, -r)) * 0.10;
+      sum += texture2D(tDiffuse, projUv + vec2( r * 0.7,  r * 0.7)) * 0.075;
+      sum += texture2D(tDiffuse, projUv + vec2(-r * 0.7,  r * 0.7)) * 0.075;
+      sum += texture2D(tDiffuse, projUv + vec2( r * 0.7, -r * 0.7)) * 0.075;
+      sum += texture2D(tDiffuse, projUv + vec2(-r * 0.7, -r * 0.7)) * 0.075;
+
+      float radialAlpha = texture2D(tFloorAlpha, vFloorUv).r;
+      float distFade = pow(clamp(radialAlpha, 0.0, 1.0), 1.45);
+      float reflAlpha = clamp(sum.a * uOpacity * distFade, 0.0, 0.58);
+
+      gl_FragColor = vec4(sum.rgb * color, reflAlpha);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }
+  `,
+};
 
 function detectSoftwareGl(): boolean {
   try {
@@ -91,6 +156,8 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
   onSelectModule,
   showWireframe,
   onToggleWireframe,
+  showStand,
+  onToggleStand,
   cameraPreset,
   onCameraPresetChange,
   backgroundPhase,
@@ -112,6 +179,7 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
     selectedModuleIdx,
     hoveredModuleIdx,
     showWireframe,
+    showStand,
     cameraPreset,
     backgroundPhase,
     cameraTransitionActive: false,
@@ -126,6 +194,7 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
   stateRef.current.selectedModuleIdx = selectedModuleIdx;
   stateRef.current.hoveredModuleIdx = hoveredModuleIdx;
   stateRef.current.showWireframe = showWireframe;
+  stateRef.current.showStand = showStand;
   stateRef.current.cameraPreset = cameraPreset;
   stateRef.current.backgroundPhase = backgroundPhase;
 
@@ -261,46 +330,80 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
       scene.add(softbox);
     }
 
-    // Studio photography overhead pool light onto the floor synced with background phase
+    // Subtle overhead studio floor glow synced with background phase
     const initialSpotColor = BACKGROUND_PHASES[stateRef.current.backgroundPhase].spotHex;
-    const floorSpot = new THREE.SpotLight(initialSpotColor, 18, 15, Math.PI / 3.1, 0.88, 1.25);
-    floorSpot.position.set(0, 3.6, 2.2);
-    floorSpot.target.position.set(0, -1.16, 0.15);
+    const floorSpot = new THREE.SpotLight(initialSpotColor, 6.0, 20, Math.PI / 2.6, 0.96, 1.35);
+    floorSpot.position.set(0, 4.5, 2.5);
+    floorSpot.target.position.set(0, -1.18, 0.15);
     scene.add(floorSpot);
     scene.add(floorSpot.target);
     sceneRefs.current.floorSpot = floorSpot;
 
-    // Seamless radial-faded obsidian studio floor (catches soft light without hard horizon edge)
+    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+
+    // Seamless studio floor + TRUE horizontal Reflector mirror
     const floorAlphaTex = createStudioFloorAlphaTexture();
-    const studioFloorGeo = new THREE.CircleGeometry(13.5, 56);
-    studioFloorGeo.rotateX(-Math.PI / 2);
-    const studioFloorMat = new THREE.MeshStandardMaterial({
-      color: '#141820',
-      roughness: 0.46,
-      metalness: 0.24,
+    const concreteMaps = createPolishedConcreteMaps(maxAniso);
+    const concreteFloorGeo = new THREE.CircleGeometry(12.0, 64);
+    concreteFloorGeo.rotateX(-Math.PI / 2);
+    const concreteFloorMat = new THREE.MeshStandardMaterial({
+      color: '#111620',
+      map: concreteMaps.map,
+      roughness: 0.72,
+      metalness: 0.08,
       transparent: true,
       alphaMap: floorAlphaTex,
       depthWrite: false,
+      envMapIntensity: 0.12,
     });
-    const studioFloor = new THREE.Mesh(studioFloorGeo, studioFloorMat);
-    studioFloor.position.y = -1.18;
-    studioFloor.receiveShadow = !isSoftwareGl;
-    scene.add(studioFloor);
+    const concreteFloor = new THREE.Mesh(concreteFloorGeo, concreteFloorMat);
+    concreteFloor.position.y = -1.184;
+    concreteFloor.receiveShadow = !isSoftwareGl;
+    scene.add(concreteFloor);
+
+    const reflectorGeo = new THREE.CircleGeometry(12.0, 64);
+    const concreteReflector = new Reflector(reflectorGeo, {
+      textureWidth: isSoftwareGl ? 768 : 1024,
+      textureHeight: isSoftwareGl ? 768 : 1024,
+      clipBias: 0.002,
+      color: 0xeaf0f8,
+      multisample: isSoftwareGl ? 0 : 4,
+      shader: CONCRETE_BLUR_REFLECTOR_SHADER,
+    });
+    concreteReflector.rotation.x = -Math.PI / 2;
+    const reflectorMat = concreteReflector.material as THREE.ShaderMaterial;
+    reflectorMat.transparent = true;
+    reflectorMat.depthWrite = false;
+    reflectorMat.uniforms['tFloorAlpha'].value = floorAlphaTex;
+    reflectorMat.uniforms['uOpacity'].value = 0.44;
+    reflectorMat.uniforms['uBlurRadius'].value = 0.0018;
+    concreteReflector.position.y = -1.18;
+    concreteReflector.renderOrder = 2;
+    scene.add(concreteReflector);
 
     const shadowTex = createContactShadowTexture();
-    const contactGeo = new THREE.PlaneGeometry(4.6, 2.0);
+    const contactGeo = new THREE.PlaneGeometry(4.4, 2.1);
     contactGeo.rotateX(-Math.PI / 2);
     const contactMat = new THREE.MeshBasicMaterial({
       map: shadowTex,
       transparent: true,
       depthWrite: false,
-      opacity: 0.82,
+      opacity: 0.36,
     });
     const contactShadow = new THREE.Mesh(contactGeo, contactMat);
-    contactShadow.position.y = -1.165;
+    contactShadow.position.y = -1.179;
+    contactShadow.renderOrder = 1;
     scene.add(contactShadow);
 
-    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+    const baseReflectorBeforeRender = concreteReflector.onBeforeRender.bind(concreteReflector);
+    concreteReflector.onBeforeRender = (ren, scn, cam, geo, mat, grp) => {
+      concreteFloor.visible = false;
+      contactShadow.visible = false;
+      baseReflectorBeforeRender(ren, scn, cam, geo, mat, grp);
+      concreteFloor.visible = true;
+      contactShadow.visible = true;
+    };
+
     const assembly = buildCabinetAssembly(
       maxAniso,
       stateRef.current.finishId,
@@ -377,8 +480,7 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
         if (Math.abs(currentExplode - targetExplode) < 0.002) currentExplode = targetExplode;
         if (Math.abs(currentSurfaceBlend - targetSurface) < 0.002) currentSurfaceBlend = targetSurface;
 
-        assembly.mountLayer.visible =
-          currentExplode > 0.02 || stateRef.current.activeLayer === 'mount';
+        assembly.mountLayer.visible = stateRef.current.showStand;
         assembly.mountLayer.position.z = -currentExplode * 0.72;
         assembly.chassisLayer.position.z = -currentExplode * 0.14;
         assembly.modulesLayer.position.z = currentExplode * 0.36;
@@ -436,12 +538,17 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
               sc.targetPos.y * spread,
               (1 - currentSurfaceBlend) * -0.5,
             );
+            sc.mountGroup.visible = stateRef.current.showStand;
+            sc.mountGroup.position.z = -currentExplode * 0.72;
           }
         });
 
+        const floorY = -1.18 - currentSurfaceBlend * (CAB_H * 0.5);
         contactShadow.scale.set(1 + currentSurfaceBlend * 1.4, 1, 1);
-        studioFloor.position.y = -1.18 - currentSurfaceBlend * (CAB_H * 0.5);
-        contactShadow.position.y = -1.165 - currentSurfaceBlend * (CAB_H * 0.5);
+        concreteFloor.position.y = floorY - 0.004;
+        concreteReflector.position.y = floorY;
+        contactShadow.position.y = floorY + 0.001;
+        floorSpot.target.position.y = floorY + 0.02;
 
         let camNeedsMore = false;
         if (stateRef.current.cameraTransitionActive) {
@@ -607,8 +714,13 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       controls.dispose();
       assembly.dispose();
-      studioFloorGeo.dispose();
-      studioFloorMat.dispose();
+      concreteFloorGeo.dispose();
+      concreteFloorMat.dispose();
+      concreteMaps.map.dispose();
+      concreteMaps.bumpMap.dispose();
+      concreteMaps.roughnessMap.dispose();
+      reflectorGeo.dispose();
+      concreteReflector.dispose();
       floorAlphaTex.dispose();
       contactGeo.dispose();
       contactMat.dispose();
@@ -643,7 +755,7 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
 
   useEffect(() => {
     sceneRefs.current.requestRender?.();
-  }, [explodeFactor, selectedModuleIdx]);
+  }, [explodeFactor, selectedModuleIdx, showStand]);
 
   useEffect(() => {
     sceneRefs.current.triggerCameraPreset?.(cameraPreset, wallMode);
@@ -895,11 +1007,26 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
                   onChange={(e) => onPatternChange(e.target.value as DisplayPatternId)}
                   className="rounded-lg border border-white/[0.12] bg-black/35 px-2.5 py-1.5 text-xs font-medium text-[#E5E7EB] focus:outline-none focus:ring-1 focus:ring-[#F59E0B] cursor-pointer"
                 >
-                  <option value="fluid" className="bg-[#0B0D12]">Ondes fluides</option>
+                  <option value="fluid" className="bg-[#0B0D12]">Reflets noirs</option>
                   <option value="ambient" className="bg-[#0B0D12]">Signal ambiant</option>
                   <option value="calibration" className="bg-[#0B0D12]">Grille optique</option>
                   <option value="off" className="bg-[#0B0D12]">Noir absolu</option>
                 </select>
+
+                <button
+                  type="button"
+                  onClick={onToggleStand}
+                  aria-pressed={showStand}
+                  aria-label="Afficher ou masquer le support arrière"
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+                    showStand
+                      ? 'border-[#F59E0B] bg-[#F59E0B]/20 text-[#FCD34D]'
+                      : 'border-white/[0.12] bg-black/30 text-[#D1D5DB] hover:text-white'
+                  }`}
+                >
+                  <Layers className="h-3 w-3" aria-hidden="true" />
+                  <span>Support</span>
+                </button>
 
                 <button
                   type="button"

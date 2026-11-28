@@ -316,10 +316,8 @@ function convertSettings(rawSettings: unknown, rawWizard: unknown): ConvertedSet
 
 function convertDeliverySettings(value: unknown): DeliverySettings {
   const raw = asRecord(value);
-  // Seules les règles générales (sans cityId) deviennent des zones : on ne
-  // synthétise pas de zone à partir de `defaultFee`.
-  const zones = asArray(raw.deliveryFeeRules)
-    .map((rawRule) => asRecord(rawRule))
+  const rules = asArray(raw.deliveryFeeRules).map((rawRule) => asRecord(rawRule));
+  const zones = rules
     .filter((rule) => !rule.cityId)
     .map((rule) => ({
       id: firstString(rule, ['zoneId']),
@@ -328,7 +326,20 @@ function convertDeliverySettings(value: unknown): DeliverySettings {
     }))
     .filter((zone) => zone.id.length > 0);
 
-  return { zones, currency: 'EUR' };
+  const cityRuleIds = unique(
+    rules
+      .map((rule) => firstString(rule, ['cityId']))
+      .filter((id) => id.length > 0)
+  );
+
+  return {
+    zones,
+    cityRuleIds,
+    hasDefaultFee: firstBoolean(raw, ['isDefaultFeeEnabled'], false),
+    isTotalFreeDeliveryEnabled: firstBoolean(raw, ['isTotalFreeDeliveryEnabled'], false),
+    isFreeDeliveryEnabled: firstBoolean(raw, ['isFreeDeliveryEnabled'], false),
+    currency: 'EUR',
+  };
 }
 
 function convertLaborSettings(value: unknown): LaborSettings {

@@ -3,7 +3,8 @@ export type Product3DModelId =
   | 'model2-black'
   | 'model3-curved'
   | 'model5-simple'
-  | 'model6-kinetic';
+  | 'model6-kinetic'
+  | 'model7-seglightbox';
 
 export type Product3DDefinition = {
   id: Product3DModelId;
@@ -72,6 +73,17 @@ export const PRODUCT_3D_MODELS: Product3DDefinition[] = [
     supportsInstallationModes: false,
     supportsCurvature: true,
     supportsWallGrids: true,
+  },
+  {
+    id: 'model7-seglightbox',
+    number: 7,
+    label: 'SEG Lightbox Dynamique',
+    sourceFolder: '0SEGLIGHTBOX',
+    appearance: 'Stand SEG boîte lumineuse dynamique RGB 80 mm, formats 1×2m à 2×2.5m, poses sur pied/murale/suspendue/plafond/sol, vue éclatée 3D et visuels animés.',
+    thumbnail: '/product-3d/model7-seglightbox/assets/aistudio/image_89899a75.png',
+    supportsInstallationModes: true,
+    supportsCurvature: false,
+    supportsWallGrids: false,
   },
 ];
 

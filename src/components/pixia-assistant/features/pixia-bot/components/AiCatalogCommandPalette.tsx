@@ -75,10 +75,10 @@ export function AiCatalogCommandPalette({
           </div>
         </div>
 
-        {/* Subtle AI live indicator (no clickable button) */}
+        {/* Subtle Pixia live indicator (no clickable button) */}
         <div className="flex items-center gap-1.5 pr-1 shrink-0">
           <span className="h-1.5 w-1.5 rounded-full bg-[#38BDF8] animate-ping" />
-          <span className="text-[11px] font-semibold tracking-wider text-[#93C5FD]">AI</span>
+          <span className="text-[11px] font-semibold tracking-wider text-[#93C5FD]">Pixia</span>
         </div>
       </div>
     </motion.div>

@@ -544,5 +544,56 @@ header a, header button {
 .design-section {
   background-color: var(--black-3, #0d0d0c);
   border-top: 1px solid var(--dark-line, #1f1f1f);
+  /* Chaque module 3D gère son propre espacement interne ; évite les doubles marges haut/bas de .section */
+  padding: 0 !important;
+}
+
+/* ── Tracé lumineux animé sur les modules/zones 3D sélectionnés ── */
+@keyframes pixia-zone-contour-dash {
+  0% { stroke-dashoffset: 0; }
+  100% { stroke-dashoffset: -100; }
+}
+
+.pixia-zone-contour-trace {
+  stroke-dasharray: 28 22;
+  animation: pixia-zone-contour-dash 1.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pixia-zone-contour-trace {
+    animation: none;
+  }
+}
+
+/* ── Points Clés / Applications (.fstage) : parité mobile = expérience PC ── */
+@media (max-width: 900px) {
+  .fstage {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+  .fstage-stage {
+    display: block !important;
+    position: sticky !important;
+    top: calc(var(--nav-h, 72px) + var(--admin-bar-h, 0px) + var(--preview-bar-h, 0px) + 12px) !important;
+    z-index: 15;
+    background: var(--black, #080808);
+    padding-bottom: 10px;
+  }
+  .fstage-frame {
+    max-height: 40vh !important;
+  }
+  .fstage-step-media {
+    display: none !important;
+  }
+  .fstage-step {
+    cursor: pointer !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    min-height: clamp(120px, 20vh, 180px) !important;
+    padding: 16px 0 16px 20px !important;
+  }
+  .fstage-step:before {
+    display: block !important;
+  }
 }
 

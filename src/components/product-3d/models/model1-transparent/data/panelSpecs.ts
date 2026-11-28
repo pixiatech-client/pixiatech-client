@@ -6,7 +6,7 @@ export type AssemblyLayerId = 'emitter' | 'module' | 'chassis' | 'mount';
 
 export type CameraPresetId = 'perspective' | 'front' | 'profile' | 'rear';
 
-export type DisplayPatternId = 'video' | 'fluid' | 'ambient' | 'calibration' | 'off';
+export type DisplayPatternId = 'fluid' | 'ambient' | 'calibration' | 'off';
 
 export type InstallationModeId = 'standing' | 'wall' | 'suspended';
 

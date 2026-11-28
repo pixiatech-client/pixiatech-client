@@ -357,7 +357,9 @@ export const EditableWrapper: React.FC<EditableWrapperProps> = ({
   // `liveMinHeight` n'est alimenté que pendant l'édition (poignée de
   // redimensionnement). En public, on garde strictement la valeur persistée.
   const effectiveMinHeight = isEditing ? liveMinHeight ?? savedMinHeight : savedMinHeight;
+  const effectiveHeight = isEditing ? liveMinHeight ?? savedHeight : savedHeight;
   const hasMinHeight = effectiveMinHeight !== undefined && effectiveMinHeight > 0;
+  const hasExplicitHeight = effectiveHeight !== undefined && effectiveHeight > 0;
 
   // Chrome d'édition (panneau de style, masque, poignée de redimensionnement)
   // rendu APRÈS le contenu. Tous ces éléments sont en position absolue/fixe :
@@ -378,13 +380,19 @@ export const EditableWrapper: React.FC<EditableWrapperProps> = ({
       className={`${
         isEditing ? 'relative transition-[outline,opacity] duration-150 ' : ''
       }${
-        hasMinHeight ? '[&>section]:min-h-[inherit] [&>section]:flex-1 [&>section]:w-full ' : ''
+        hasMinHeight && !hasExplicitHeight
+          ? '[&>section]:min-h-[inherit] [&>section]:flex-1 [&>section]:w-full '
+          : hasExplicitHeight
+          ? '[&>section]:w-full '
+          : ''
       }${className}`}
       style={{
         ...style,
-        minHeight: hasMinHeight ? `${effectiveMinHeight}px` : undefined,
-        display: hasMinHeight ? 'flex' : undefined,
-        flexDirection: hasMinHeight ? 'column' : undefined,
+        minHeight: hasMinHeight && !hasExplicitHeight ? `${effectiveMinHeight}px` : undefined,
+        height: hasExplicitHeight ? `${effectiveHeight}px` : undefined,
+        overflow: hasExplicitHeight ? 'hidden' : undefined,
+        display: hasMinHeight && !hasExplicitHeight ? 'flex' : undefined,
+        flexDirection: hasMinHeight && !hasExplicitHeight ? 'column' : undefined,
         zIndex: isEditing
           ? isSelected
             ? 40

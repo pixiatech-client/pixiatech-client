@@ -22,7 +22,6 @@ import {
   createPixiatechBarLogoTexture,
   createPosterHousingRibMaps,
   createSlicedEmitterTexture,
-  drawHolographicVideoFrame,
 } from './proceduralTextures';
 
 // Scale: 1 Three.js unit = ~555.5 mm
@@ -93,11 +92,6 @@ export interface CabinetAssembly {
     pattern: DisplayPatternId,
     pitch: PitchTierId,
     panelCount: HorizontalPanelCount,
-  ) => void;
-  updateVideoFrame: (
-    timeSec: number,
-    panelCount: HorizontalPanelCount,
-    customVideoEl?: HTMLVideoElement | null,
   ) => void;
   updateInstallationMode: (
     mode: InstallationModeId,
@@ -1193,56 +1187,6 @@ export function buildCabinetAssembly(
     applySlicedCanvasTextures(panelCount, intensity, isOff);
   };
 
-  const updateVideoFrame = (
-    timeSec: number,
-    panelCount: HorizontalPanelCount,
-    customVideoEl?: HTMLVideoElement | null,
-  ) => {
-    const ctx = masterCanvas.getContext('2d');
-    if (!ctx) return;
-
-    if (
-      customVideoEl &&
-      customVideoEl.readyState >= 2 &&
-      customVideoEl.videoWidth > 0 &&
-      customVideoEl.videoHeight > 0
-    ) {
-      // Draw imported .mp4 cleanly (cover crop matching horizontal panel aspect)
-      const cw = masterCanvas.width;
-      const ch = masterCanvas.height;
-      const vw = customVideoEl.videoWidth;
-      const vh = customVideoEl.videoHeight;
-      const targetAspect = (panelCount * CAB_W) / CAB_H;
-      const videoAspect = vw / vh;
-
-      let sx = 0;
-      let sy = 0;
-      let sw = vw;
-      let sh = vh;
-      if (videoAspect > targetAspect) {
-        sw = vh * targetAspect;
-        sx = (vw - sw) * 0.5;
-      } else {
-        sh = vw / targetAspect;
-        sy = (vh - sh) * 0.5;
-      }
-      ctx.drawImage(customVideoEl, sx, sy, sw, sh, 0, 0, cw, ch);
-    } else {
-      drawHolographicVideoFrame(ctx, masterCanvas.width, masterCanvas.height, timeSec, panelCount);
-    }
-
-    modules.forEach((m) => {
-      if (m.emitterMat.map) {
-        m.emitterMat.map.needsUpdate = true;
-      }
-    });
-    surroundCabinets.forEach((sc) => {
-      if (sc.group.visible && sc.emitterMat.map) {
-        sc.emitterMat.map.needsUpdate = true;
-      }
-    });
-  };
-
   const updateInstallationMode = (
     mode: InstallationModeId,
     panelCount: HorizontalPanelCount,
@@ -1396,7 +1340,6 @@ export function buildCabinetAssembly(
     cadLineMaterial,
     updateFinish,
     updatePattern,
-    updateVideoFrame,
     updateInstallationMode,
     updateSelection,
     dispose,

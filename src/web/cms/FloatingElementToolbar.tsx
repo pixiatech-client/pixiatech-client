@@ -38,6 +38,7 @@ import {
   ArrowRight,
   AlertTriangle,
   EyeOff,
+  Copy,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -1133,9 +1134,54 @@ export const FloatingElementToolbar: React.FC<{
     }
 
     // Mise à jour CMS avec style masqué
-    commit({ padding: undefined, width: undefined, height: undefined });
+    commit({ hidden: true, padding: undefined, width: undefined, height: undefined });
     setSelected(null);
   }, [selected, style, commit]);
+
+  /** Duplication réelle dans le DOM + persistance CMS (`cloneOf`) */
+  const handleDuplicateElement = useCallback(() => {
+    if (!selected?.el || selected.kind === 'media') return;
+    const sectionKey = selected.sectionKey;
+    const sourceKey = style.cloneOf || selected.elementKey;
+    const cloneKey = `${sourceKey}__clone_${Date.now().toString(36)}`;
+    const currentText = selected.el.textContent ?? '';
+    const langKey = `text_${normalizeLang(currentLang)}`;
+
+    const clonePatch: Record<string, unknown> = {
+      ...style,
+      cloneOf: sourceKey,
+      hidden: undefined,
+      offsetX: 0,
+      offsetY: 0,
+      text: currentText,
+      [langKey]: currentText,
+    };
+
+    updateElementStyle(sectionKey, cloneKey, clonePatch);
+    if (autoSave) {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      saveTimer.current = setTimeout(() => {
+        void saveCurrentPage();
+      }, 350);
+    }
+
+    // Sélectionne le nouveau clone dès que `useCmsElementStyles` l'a inséré dans le DOM
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const cloneEl = document.querySelector<HTMLElement>(
+          `[data-cms-clone-key="${CSS.escape(cloneKey)}"]`
+        );
+        if (cloneEl) {
+          setSelectedElement({
+            el: cloneEl,
+            sectionKey,
+            elementKey: cloneKey,
+            kind: selected.kind,
+          });
+        }
+      });
+    });
+  }, [selected, style, currentLang, updateElementStyle, autoSave, saveCurrentPage]);
 
   /** Masquage de la section entière */
   const handleHideSection = useCallback(() => {
@@ -1636,6 +1682,18 @@ export const FloatingElementToolbar: React.FC<{
           >
             <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent, var(--ui-accent))' }} />
           </button>
+
+          {/* Dupliquer l'élément (clone réel juste en dessous dans la section) */}
+          {selected && !isMedia && (
+            <button
+              type="button"
+              onClick={handleDuplicateElement}
+              className={`${iconBtn} text-[#93C5FD] hover:bg-[#1a2a3a] hover:text-[#BAE6FD]`}
+              title="Dupliquer cet élément juste en dessous (modifiable indépendamment)"
+            >
+              <Copy className="w-3.5 h-3.5" />
+            </button>
+          )}
 
           {/* Corbeille avec confirmation sécurisée */}
           <button

@@ -100,7 +100,7 @@ export function PixiaDynamicIslandPill({
     >
       {/* Tiny section icon badge */}
       <span
-        className={`flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-[5px] border transition-colors ${
+        className={`flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] border transition-colors ${
           currentRow.completed
             ? 'border-[#34D399]/50 bg-[#0F2A1F]/80 text-[#34D399]'
             : 'border-white/15 bg-white/[0.06] text-[#C084FC]'

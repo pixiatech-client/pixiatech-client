@@ -85,14 +85,18 @@ export function useSectionStyle(cmsData: Record<string, unknown>): SectionStyleR
   const marginTop     = numOrUndef(cmsData.marginTop);
   const marginBottom  = numOrUndef(cmsData.marginBottom);
   const minHeightVal  = numOrUndef(cmsData.minHeight);
-  const minHeight     = minHeightVal && minHeightVal > 0 ? minHeightVal : undefined;
+  // Une valeur de 0 ou négative signifie "supprimer la contrainte de hauteur
+  // minimale" : on la traite comme 0 (aucun override appliqué).
+  const minHeight     = minHeightVal !== undefined && minHeightVal > 0 ? minHeightVal : undefined;
 
   const bgColor = (cmsData.bgColor as string | undefined) || undefined;
   const bgImage = (cmsData.bgImage as string | undefined) || undefined;
   const bgParallax = Boolean(cmsData.bgParallax);
 
   const heightVal  = numOrUndef(cmsData.height);
-  const height     = heightVal && heightVal > 0 ? heightVal : undefined;
+  // Idem : valeur négative = supprimer la hauteur fixe (retour à la hauteur
+  // naturelle du contenu). On ne filtre que les valeurs strictement positives.
+  const height     = heightVal !== undefined && heightVal > 0 ? heightVal : undefined;
 
   const overlayOpacity = numOrUndef(cmsData.overlayOpacity);
   const hasOverlay     = !!bgImage && !!overlayOpacity && overlayOpacity > 0;

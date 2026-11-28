@@ -68,13 +68,25 @@ export function computeRentalDays(startDate: string | null, endDate: string | nu
   return Math.max(1, Math.round((end - start) / 86_400_000) + 1);
 }
 
+function normalizeCityName(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/['’-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function resolveDestination(
   cityQuery: string,
   villes: Locations['villes']
 ): { cityName: string; postcode: string; zoneId: string | null; cityId: string | null; matched: boolean } {
-  const normalized = cityQuery.trim().toLowerCase();
-  const found = villes.find((v) => v.name.toLowerCase() === normalized)
-    ?? villes.find((v) => v.name.toLowerCase().includes(normalized) && normalized.length >= 2);
+  const normalized = normalizeCityName(cityQuery);
+  const found = normalized.length > 0
+    ? (villes.find((v) => normalizeCityName(v.name) === normalized)
+      ?? villes.find((v) => normalizeCityName(v.name).includes(normalized) && normalized.length >= 2))
+    : undefined;
 
   if (found) {
     return {

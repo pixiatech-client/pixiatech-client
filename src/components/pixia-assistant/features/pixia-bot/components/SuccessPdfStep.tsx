@@ -118,12 +118,6 @@ export function SuccessPdfStep({
         </button>
       </div>
 
-      {pdfUrl && (
-        <p className="text-[11px] font-mono text-[#71717A] truncate">
-          {lang === 'fr' ? 'Archive serveur :' : 'Server archive:'} {pdfUrl}
-        </p>
-      )}
-
       {showPreview && pdf && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"

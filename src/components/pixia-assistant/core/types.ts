@@ -112,6 +112,10 @@ export interface DeliveryZone {
 
 export interface DeliverySettings {
   zones: DeliveryZone[];
+  cityRuleIds?: string[];
+  hasDefaultFee?: boolean;
+  isTotalFreeDeliveryEnabled?: boolean;
+  isFreeDeliveryEnabled?: boolean;
   currency: 'EUR';
 }
 

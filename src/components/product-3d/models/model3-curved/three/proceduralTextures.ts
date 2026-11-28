@@ -456,25 +456,24 @@ export function createMasterEmitterCanvas(
   ctx.fillRect(0, 0, w, h);
 
   if (pattern === 'fluid') {
-    // Deep oceanic-cyan atmospheric base (Image 1 aesthetic)
+    // Deep Noir & Dark Specular Ribbon Waves (Reflets noirs)
     const base = ctx.createLinearGradient(0, 0, w, h);
-    base.addColorStop(0, '#07223F');
-    base.addColorStop(0.45, '#0F5C8E');
-    base.addColorStop(0.85, '#38A3C7');
-    base.addColorStop(1, '#123A5A');
+    base.addColorStop(0, '#040507');
+    base.addColorStop(0.45, '#0B0F16');
+    base.addColorStop(0.85, '#131A24');
+    base.addColorStop(1, '#06080C');
     ctx.fillStyle = base;
     ctx.fillRect(0, 0, w, h);
 
-    // Sculpted fluid ribbon 1: Deep cobalt to glacier cyan fold
     ctx.save();
-    ctx.shadowColor = 'rgba(2, 12, 28, 0.55)';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.75)';
     ctx.shadowBlur = 46;
-    ctx.shadowOffsetY = 18;
+    ctx.shadowOffsetY = 16;
     const rib1 = ctx.createLinearGradient(w * 0.08, h * 0.1, w * 0.78, h * 0.9);
-    rib1.addColorStop(0, '#0B2E59');
-    rib1.addColorStop(0.32, '#2B8CBE');
-    rib1.addColorStop(0.62, '#A5E3F5');
-    rib1.addColorStop(1, '#0E4E78');
+    rib1.addColorStop(0, '#070A0F');
+    rib1.addColorStop(0.38, '#171E29');
+    rib1.addColorStop(0.64, '#2A3342');
+    rib1.addColorStop(1, '#080B10');
     ctx.fillStyle = rib1;
     ctx.beginPath();
     ctx.moveTo(-60, h * 0.72);
@@ -485,17 +484,16 @@ export function createMasterEmitterCanvas(
     ctx.fill();
     ctx.restore();
 
-    // Sculpted fluid ribbon 2: Warm pearl-ivory & amber gold crest
     ctx.save();
-    ctx.shadowColor = 'rgba(4, 18, 36, 0.45)';
-    ctx.shadowBlur = 38;
-    ctx.shadowOffsetY = 12;
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+    ctx.shadowBlur = 34;
+    ctx.shadowOffsetY = 10;
     const rib2 = ctx.createLinearGradient(w * 0.2, h * 0.85, w * 0.9, h * 0.15);
-    rib2.addColorStop(0, '#1B6B93');
-    rib2.addColorStop(0.36, '#E2F1F8');
-    rib2.addColorStop(0.62, '#F8B968');
-    rib2.addColorStop(0.84, '#E26D25');
-    rib2.addColorStop(1, '#0F3659');
+    rib2.addColorStop(0, '#090C11');
+    rib2.addColorStop(0.42, '#222A36');
+    rib2.addColorStop(0.66, '#7C5A34');
+    rib2.addColorStop(0.84, '#181E27');
+    rib2.addColorStop(1, '#06080B');
     ctx.fillStyle = rib2;
     ctx.beginPath();
     ctx.moveTo(w * 0.16, h * 1.05);
@@ -506,11 +504,10 @@ export function createMasterEmitterCanvas(
     ctx.fill();
     ctx.restore();
 
-    // Soft translucent silk highlight ribbon 3
     const rib3 = ctx.createRadialGradient(w * 0.52, h * 0.45, 16, w * 0.52, h * 0.45, w * 0.48);
-    rib3.addColorStop(0, 'rgba(255, 248, 235, 0.46)');
-    rib3.addColorStop(0.45, 'rgba(125, 211, 252, 0.18)');
-    rib3.addColorStop(1, 'rgba(6, 12, 22, 0.0)');
+    rib3.addColorStop(0, 'rgba(226, 232, 240, 0.16)');
+    rib3.addColorStop(0.5, 'rgba(148, 163, 184, 0.06)');
+    rib3.addColorStop(1, 'rgba(4, 6, 10, 0.0)');
     ctx.fillStyle = rib3;
     ctx.fillRect(0, 0, w, h);
   } else if (pattern === 'ambient') {
@@ -641,4 +638,81 @@ export function createStudioFloorAlphaTexture(): THREE.CanvasTexture {
 
   const texture = new THREE.CanvasTexture(canvas);
   return texture;
+}
+
+export function createPolishedConcreteMaps(maxAnisotropy: number): {
+  map: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const size = 512;
+  const colorCanvas = document.createElement('canvas');
+  colorCanvas.width = size;
+  colorCanvas.height = size;
+  const cCtx = colorCanvas.getContext('2d')!;
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bCtx = bumpCanvas.getContext('2d')!;
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = size;
+  roughCanvas.height = size;
+  const rCtx = roughCanvas.getContext('2d')!;
+
+  const baseGrad = cCtx.createRadialGradient(
+    size / 2,
+    size / 2,
+    size * 0.04,
+    size / 2,
+    size / 2,
+    size * 0.5,
+  );
+  baseGrad.addColorStop(0, '#12161E');
+  baseGrad.addColorStop(0.55, '#090C11');
+  baseGrad.addColorStop(1, '#040508');
+  cCtx.fillStyle = baseGrad;
+  cCtx.fillRect(0, 0, size, size);
+
+  bCtx.fillStyle = '#808080';
+  bCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = '#2A2A2A';
+  rCtx.fillRect(0, 0, size, size);
+
+  let seed = 8713;
+  const bImg = bCtx.getImageData(0, 0, size, size);
+  const cImg = cCtx.getImageData(0, 0, size, size);
+  const bd = bImg.data;
+  const cd = cImg.data;
+  for (let i = 0; i < bd.length; i += 4) {
+    seed = (seed * 16807) % 2147483647;
+    const n = (seed % 7) - 3;
+    const bv = Math.max(0, Math.min(255, bd[i] + n));
+    bd[i] = bv;
+    bd[i + 1] = bv;
+    bd[i + 2] = bv;
+
+    const cn = Math.round(n * 0.45);
+    cd[i] = Math.max(0, Math.min(255, cd[i] + cn));
+    cd[i + 1] = Math.max(0, Math.min(255, cd[i + 1] + cn));
+    cd[i + 2] = Math.max(0, Math.min(255, cd[i + 2] + cn));
+  }
+  bCtx.putImageData(bImg, 0, 0);
+  cCtx.putImageData(cImg, 0, 0);
+
+  const setup = (canvas: HTMLCanvasElement, isColor: boolean) => {
+    const t = new THREE.CanvasTexture(canvas);
+    if (isColor) t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = THREE.ClampToEdgeWrapping;
+    t.wrapT = THREE.ClampToEdgeWrapping;
+    t.anisotropy = maxAnisotropy;
+    return t;
+  };
+
+  return {
+    map: setup(colorCanvas, true),
+    bumpMap: setup(bumpCanvas, false),
+    roughnessMap: setup(roughCanvas, false),
+  };
 }

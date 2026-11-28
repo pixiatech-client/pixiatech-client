@@ -59,6 +59,12 @@ export interface CabinetAssembly {
     targetPos: THREE.Vector3;
     emitterMat: THREE.MeshPhysicalMaterial;
   }[];
+  groundSupportTowers: {
+    col: number;
+    group: THREE.Group;
+    singleHeightGroup: THREE.Group;
+    wallHeightGroup: THREE.Group;
+  }[];
   modules: ModuleUnitRef[];
   chassisMaterial: THREE.MeshPhysicalMaterial;
   trimMaterial: THREE.MeshStandardMaterial;
@@ -345,6 +351,121 @@ export function buildCabinetAssembly(
     collar.position.set(dx, dy, -0.016);
     mountLayer.add(collar);
     registerRigidTarget(collar, dx, dy, -0.016);
+  });
+
+  // Ground Support Aluminum Ladder Truss Towers (Image 3)
+  const trussAlumMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#CBD5E1',
+      metalness: 0.78,
+      roughness: 0.28,
+      envMapIntensity: 1.2,
+    }),
+  );
+  const rubberFootMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#181A20',
+      metalness: 0.1,
+      roughness: 0.85,
+    }),
+  );
+
+  const floorLocalY = -1.18;
+  const poleX = 0.42;
+  const poleZ = -0.62;
+  const outriggerLen = 1.04;
+  const outriggerZCenter = -0.62;
+
+  const outriggerBeamGeo = track(new THREE.BoxGeometry(0.055, 0.055, outriggerLen));
+  const outriggerCrossGeo = track(new THREE.BoxGeometry(poleX * 2 + 0.16, 0.05, 0.055));
+  const footPadGeo = track(new THREE.CylinderGeometry(0.045, 0.052, 0.03, 16));
+  const diagBraceGeo = track(new THREE.CylinderGeometry(0.016, 0.016, 0.82, 12));
+  const rungGeo = track(new THREE.CylinderGeometry(0.016, 0.016, poleX * 2, 12));
+  rungGeo.rotateZ(Math.PI / 2);
+  const tieArmGeo = track(new THREE.BoxGeometry(0.04, 0.04, 0.56));
+  const clampPadGeo = track(new THREE.BoxGeometry(0.09, 0.09, 0.04));
+
+  const buildLadderVariant = (heightUnits: number, tieHeights: number[]): THREE.Group => {
+    const variant = new THREE.Group();
+    const poleGeo = track(new THREE.CylinderGeometry(0.026, 0.026, heightUnits, 14));
+
+    [-poleX, poleX].forEach((px) => {
+      const pole = new THREE.Mesh(poleGeo, trussAlumMat);
+      pole.position.set(px, heightUnits * 0.5, poleZ);
+      pole.castShadow = true;
+      pole.receiveShadow = true;
+      variant.add(pole);
+
+      const outrigger = new THREE.Mesh(outriggerBeamGeo, trussAlumMat);
+      outrigger.position.set(px, 0.042, outriggerZCenter);
+      outrigger.castShadow = true;
+      variant.add(outrigger);
+
+      [-0.14, -1.1].forEach((fz) => {
+        const foot = new THREE.Mesh(footPadGeo, rubberFootMat);
+        foot.position.set(px, 0.015, fz);
+        variant.add(foot);
+      });
+
+      const diag = new THREE.Mesh(diagBraceGeo, trussAlumMat);
+      diag.position.set(px, 0.36, -0.84);
+      diag.rotation.x = Math.PI / 4.8;
+      diag.castShadow = true;
+      variant.add(diag);
+    });
+
+    [-0.16, -1.06].forEach((cz) => {
+      const cross = new THREE.Mesh(outriggerCrossGeo, trussAlumMat);
+      cross.position.set(0, 0.042, cz);
+      cross.castShadow = true;
+      variant.add(cross);
+    });
+
+    const rungCount = Math.floor(heightUnits / 0.42);
+    for (let r = 1; r <= rungCount; r++) {
+      const rung = new THREE.Mesh(rungGeo, trussAlumMat);
+      rung.position.set(0, r * 0.42, poleZ);
+      rung.castShadow = true;
+      variant.add(rung);
+    }
+
+    tieHeights.forEach((ty) => {
+      [-poleX, poleX].forEach((px) => {
+        const arm = new THREE.Mesh(tieArmGeo, trussAlumMat);
+        arm.position.set(px, ty, -0.34);
+        arm.castShadow = true;
+        variant.add(arm);
+
+        const pad = new THREE.Mesh(clampPadGeo, machinedSteelMaterial);
+        pad.position.set(px, ty, -0.06);
+        variant.add(pad);
+      });
+    });
+
+    return variant;
+  };
+
+  const singleHeightVariant = buildLadderVariant(2.08, [0.76, 1.62]);
+  const wallHeightVariant = buildLadderVariant(3.76, [0.76, 1.62, 2.44, 3.3]);
+
+  const groundSupportTowers = [-1, 0, 1].map((col) => {
+    const towerGroup = new THREE.Group();
+    towerGroup.position.set(col * CAB_W, floorLocalY, 0);
+    towerGroup.visible = col === 0;
+
+    const singleHeightGroup = col === 0 ? singleHeightVariant : singleHeightVariant.clone();
+    const wallHeightGroup = col === 0 ? wallHeightVariant : wallHeightVariant.clone();
+    wallHeightGroup.visible = false;
+
+    towerGroup.add(singleHeightGroup, wallHeightGroup);
+    mountLayer.add(towerGroup);
+
+    return {
+      col,
+      group: towerGroup,
+      singleHeightGroup,
+      wallHeightGroup,
+    };
   });
 
   // ---------------------------------------------------------------------------
@@ -1235,6 +1356,7 @@ export function buildCabinetAssembly(
     wireframeOverlayGroup,
     surroundGroup,
     surroundCabinets,
+    groundSupportTowers,
     modules,
     chassisMaterial,
     trimMaterial,

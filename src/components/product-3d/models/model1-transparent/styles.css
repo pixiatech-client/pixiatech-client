@@ -91,7 +91,9 @@
 }
 
 .p3d-model1-transparent .glass-mirror-dock {
-  background-color: rgba(8, 10, 15, 0.78);
+  background-color: rgba(6, 8, 12, 0.36);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
 }
 
 @keyframes pixia-morph-a {
@@ -139,15 +141,15 @@
 }
 
 .p3d-model1-transparent .animate-pixia-morph-a {
-  animation: pixia-morph-a 16s ease-in-out infinite;
+  animation: none;
 }
 
 .p3d-model1-transparent .animate-pixia-morph-b {
-  animation: pixia-morph-b 21s ease-in-out infinite;
+  animation: none;
 }
 
 .p3d-model1-transparent .animate-pixia-beam {
-  animation: pixia-beam-sweep 14s ease-in-out infinite;
+  animation: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

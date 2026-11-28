@@ -37,6 +37,9 @@ export default function App() {
   const [showWireframe, setShowWireframe] = useState<boolean>(
     readProduct3DBoolean(params, 'showWireframe', false)
   );
+  const [showStand, setShowStand] = useState<boolean>(
+    readProduct3DBoolean(params, 'showStand', true)
+  );
   const [cameraPreset, setCameraPreset] = useState<CameraPresetId>(
     readProduct3DParam(params, 'cameraPreset', 'perspective', ['perspective', 'front', 'profile', 'rear'])
   );
@@ -131,6 +134,8 @@ export default function App() {
               onSelectModule={handleSelectModule}
               showWireframe={showWireframe}
               onToggleWireframe={() => setShowWireframe((v) => !v)}
+              showStand={showStand}
+              onToggleStand={() => setShowStand((v) => !v)}
               cameraPreset={cameraPreset}
               onCameraPresetChange={setCameraPreset}
               backgroundPhase={backgroundPhase}

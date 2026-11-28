@@ -158,6 +158,7 @@ export function resolveElementKey(el: HTMLElement, sectionRoot: HTMLElement | nu
     const tag = cur.tagName.toLowerCase();
     let index = 0;
     for (const child of Array.from(parent.children)) {
+      if (child.hasAttribute('data-cms-clone-key')) continue;
       if (child.tagName === cur.tagName) {
         index += 1;
         if (child === cur) break;

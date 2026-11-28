@@ -50,6 +50,12 @@ export const PRESENTATION_3D_META: Record<Product3DModelId, Presentation3DMeta> 
     dimensions: '100 × 100 cm · Lame vitrine',
     category: 'Façade architecturale',
   },
+  'model7-seglightbox': {
+    indexLabel: '06',
+    fallbackName: 'SEG Lightbox RGB',
+    dimensions: '100 × 200 cm · Profilé 80 mm',
+    category: 'Boîte lumineuse dynamique',
+  },
 };
 
 /** Nom commercial : personnalisation PIXIATECH d'abord, repli de maquette ensuite. */

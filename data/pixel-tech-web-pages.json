@@ -4,7 +4,7 @@
       "id": "home",
       "name": "home",
       "slug": "/home",
-      "updatedAt": "2026-11-27T22:38:11.231Z",
+      "updatedAt": "2026-11-28T11:51:01.398Z",
       "sections": {
         "pixia-web": {
           "text_1790257213042": "sdsdsdsdÉDITEUR DIRECT : CLIQUEZ SUR UN TEXTE OU UNE IMAGE",
@@ -376,8 +376,8 @@
               }
             }
           },
-          "minHeight": 793,
-          "paddingBottom": 175,
+          "minHeight": 867,
+          "paddingBottom": 249,
           "slideImage1": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2FInstallation_LED_immersive_dans_un_espace_commercial_haut_de_gamme_0mzdc.webp?alt=media",
           "_elements": {
             "div:2/section:1/div:7/div:1/div:3/span:2": {
@@ -542,7 +542,8 @@
           "slider3.primaryCta": "Découvrir nos caissons dynamiques →",
           "bgColor": "#000000",
           "textColor": "#ffffff",
-          "bgParallax": false
+          "bgParallax": false,
+          "height": 867
         },
         "markets": {
           "_elements": {
@@ -653,9 +654,9 @@
           "paddingTop": 0,
           "overlayColor": "#d50b0b",
           "overlayOpacity": 85,
-          "minHeight": 330,
+          "minHeight": 476,
           "marginBottom": 0,
-          "paddingBottom": 0,
+          "paddingBottom": 205,
           "visible": true,
           "layout": {
             "visible": true
@@ -710,7 +711,7 @@
           "bgColor": "#fffff",
           "paddingRight": 0,
           "paddingLeft": 72,
-          "height": 330
+          "height": 476
         },
         "pitch": {
           "paddingTop": 16,
@@ -3601,7 +3602,7 @@
       "id": "product__ecrans-led-interieurs",
       "name": "Nouveau produit 2",
       "slug": "/web/product/ecrans-led-interieurs",
-      "updatedAt": "2026-11-27T22:24:36.192Z",
+      "updatedAt": "2026-11-28T15:15:12.928Z",
       "sections": {
         "next": {
           "_elements": {
@@ -3732,6 +3733,14 @@
             },
             "section:1/div:1/div:5/div:2/div:1/div:3": {
               "text_fr": "La technologie SMD intègre les LED directement à la surface du module pour une restitution précise des couleurs et des détails."
+            },
+            "section:1/div:1/div:4/div:3/div:1__clone_mx0jud01": {
+              "text_fr": "20 kg/m²",
+              "cloneOf": "section:1/div:1/div:4/div:3/div:1",
+              "offsetX": 0,
+              "offsetY": 0,
+              "text": "20 kg/m²",
+              "hidden": true
             }
           },
           "_i18n": {
@@ -3820,8 +3829,8 @@
             }
           },
           "bgParallax": false,
-          "height": 946,
-          "minHeight": 946,
+          "height": 792,
+          "minHeight": 792,
           "paddingBottom": 0
         },
         "features": {
@@ -4929,5 +4938,5 @@
     "backendApiUrl": "/api/site-web",
     "cmsEditorAutoSave": false
   },
-  "updatedAt": "2026-11-27T22:38:11.397Z"
+  "updatedAt": "2026-11-28T15:15:13.679Z"
 }

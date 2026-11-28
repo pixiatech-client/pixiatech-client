@@ -1,5 +1,6 @@
 import React from 'react';
 import { ChevronDown } from 'lucide-react';
+import { ZoneContourTrace } from '../../../ZoneContourTrace';
 import { ASSEMBLY_LAYERS, type AssemblyLayerId } from '../data/panelSpecs';
 
 interface ArchitectureBlueprintProps {
@@ -26,13 +27,13 @@ export const ArchitectureBlueprint: React.FC<ArchitectureBlueprintProps> = ({
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <a
-            href="#plus-tard"
+            href="#specs"
             onClick={(e) => {
-              const target = document.getElementById('plus-tard');
+              const target = document.getElementById('specs');
               if (target) {
                 e.preventDefault();
                 target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                window.history.replaceState(null, '', '#plus-tard');
+                window.history.replaceState(null, '', '#specs');
               }
             }}
             className="rounded-md border border-[#F59E0B]/50 bg-[#F59E0B]/10 px-3 py-1.5 text-xs font-medium text-[#FCD34D] hover:border-[#F59E0B] hover:bg-[#F59E0B]/20 transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer"
@@ -51,10 +52,10 @@ export const ArchitectureBlueprint: React.FC<ArchitectureBlueprintProps> = ({
 
       {/* FRONT + SIDE side-by-side on both mobile and desktop */}
       <div className="mt-3.5 sm:mt-4 rounded-xl border border-white/[0.1] bg-black/35 p-3.5 sm:p-5">
-        <div className="grid grid-cols-[1fr_auto] items-start gap-4 sm:gap-8">
+        <div className="flex items-start justify-center gap-4 sm:gap-8">
           {/* FRONT View (2x2 dashed module grid with amber active highlight) */}
-          <div className="min-w-0">
-            <div className="mb-2.5 sm:mb-3 flex items-center justify-between gap-2 font-mono-tech text-[10px] sm:text-[11px] tracking-[0.06em] sm:tracking-[0.12em] text-[#71717A]">
+          <div className="flex flex-col items-center">
+            <div className="mb-2.5 sm:mb-3 flex w-full items-center justify-between gap-2 font-mono-tech text-[10px] sm:text-[11px] tracking-[0.06em] sm:tracking-[0.12em] text-[#71717A]">
               <span className="whitespace-nowrap">
                 FRONT<span className="hidden sm:inline"> · 4 MODULES</span>
               </span>
@@ -74,7 +75,7 @@ export const ArchitectureBlueprint: React.FC<ArchitectureBlueprintProps> = ({
               </span>
             </div>
 
-            <div className="relative grid grid-cols-2 border border-white/25 bg-[#050608] aspect-[16/9]">
+            <div className="relative grid grid-cols-2 w-full border border-white/25 bg-[#050608] aspect-[16/9]">
               {[0, 1, 2, 3].map((idx) => {
                 const isActive = selectedModuleIdx === idx;
                 const borderClasses =
@@ -100,22 +101,23 @@ export const ArchitectureBlueprint: React.FC<ArchitectureBlueprintProps> = ({
                         ? `Réinsérer le module M${idx + 1}`
                         : `Extraire le module M${idx + 1} (couper son alimentation LED)`
                     }
-                    className={`relative flex items-end justify-between p-2 sm:p-2.5 text-left transition-colors duration-150 cursor-pointer ${borderClasses} ${
+                    className={`relative overflow-hidden flex items-end justify-between p-2 sm:p-2.5 text-left transition-colors duration-150 cursor-pointer ${borderClasses} ${
                       isActive
-                        ? 'bg-[#F59E0B]/[0.12] ring-1 ring-inset ring-[#F59E0B]'
+                        ? 'bg-[#F59E0B]/20 z-10'
                         : 'hover:bg-white/[0.03]'
                     }`}
                   >
+                    {isActive && <ZoneContourTrace />}
                     <span
-                      className={`font-mono-tech text-[11px] font-medium ${
-                        isActive ? 'text-[#FCD34D]' : 'text-[#A1A1AA]'
+                      className={`relative z-10 font-mono-tech text-[11px] font-medium ${
+                        isActive ? 'text-[#FEF3C7]' : 'text-[#A1A1AA]'
                       }`}
                     >
                       M{idx + 1}
                     </span>
                     <span
-                      className={`font-mono-tech text-[9px] tracking-[0.08em] ${
-                        isActive ? 'text-[#F59E0B]' : 'text-[#52525B]'
+                      className={`relative z-10 font-mono-tech text-[9px] tracking-[0.08em] ${
+                        isActive ? 'text-[#FCA5A5] font-semibold' : 'text-[#52525B]'
                       }`}
                     >
                       {isActive ? 'OFF' : 'ON'}
@@ -126,13 +128,13 @@ export const ArchitectureBlueprint: React.FC<ArchitectureBlueprintProps> = ({
             </div>
 
             {/* Caliper Dimension Rule */}
-            <div className="mt-3 sm:mt-4">
+            <div className="mt-3 sm:mt-4 w-full">
               <div className="flex items-center">
                 <span className="h-2 sm:h-2.5 w-px bg-white/30" aria-hidden="true" />
                 <span className="h-px flex-1 bg-white/20" aria-hidden="true" />
                 <span className="h-2 sm:h-2.5 w-px bg-white/30" aria-hidden="true" />
               </div>
-              <p className="mt-1.5 sm:mt-2 font-mono-tech text-[10px] sm:text-[11px] tracking-[0.08em] sm:tracking-[0.14em] text-[#9CA3AF] whitespace-nowrap">
+              <p className="mt-1.5 sm:mt-2 font-mono-tech text-[10px] sm:text-[11px] tracking-[0.08em] sm:tracking-[0.14em] text-[#9CA3AF] whitespace-nowrap text-center">
                 CABINET — 600 × 337,5 × 29,7
               </p>
             </div>

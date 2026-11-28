@@ -111,6 +111,26 @@ export function DimensionsConfiguratorStep({
 
   const activeShapeMeta = SHAPE_OPTIONS.find((s) => s.id === shape) ?? SHAPE_OPTIONS[0];
 
+  // For 50×50 cm cabinets, avoid quarter-meter areas (.25 / .75) by ensuring
+  // width and height are never both odd multiples of 0.5 m.
+  const isOddHalf = (v: number) => Math.abs((v % 1) - 0.5) < 0.01;
+  const applyWidth = (nextW: number) => {
+    const snappedW = Math.round(nextW * 2) / 2;
+    setWidthStr(String(snappedW));
+    if (isOddHalf(snappedW) && isOddHalf(safeH)) {
+      const adjustedH = clamp(safeH + 0.5 <= 15 ? safeH + 0.5 : safeH - 0.5, 0.5, 15);
+      setHeightStr(String(adjustedH));
+    }
+  };
+  const applyHeight = (nextH: number) => {
+    const snappedH = Math.round(nextH * 2) / 2;
+    setHeightStr(String(snappedH));
+    if (isOddHalf(snappedH) && isOddHalf(safeW)) {
+      const adjustedW = clamp(safeW + 0.5 <= 25 ? safeW + 0.5 : safeW - 0.5, 0.5, 25);
+      setWidthStr(String(adjustedW));
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onConfirm(
@@ -252,7 +272,7 @@ export function DimensionsConfiguratorStep({
               unit="m"
               compact
               ariaLabel={t(lang, 'ui.widthLabel')}
-              onChange={(next) => setWidthStr(String(next))}
+              onChange={(next) => applyWidth(next)}
             />
           </div>
           <input
@@ -261,7 +281,7 @@ export function DimensionsConfiguratorStep({
             max="12"
             step="0.5"
             value={sliderW}
-            onChange={(e) => setWidthStr(e.target.value)}
+            onChange={(e) => applyWidth(parseFloat(e.target.value))}
             aria-label={t(lang, 'ui.widthLabel')}
             className="w-full h-1.5 rounded-full accent-[#38BDF8] bg-white/10 cursor-pointer"
           />
@@ -280,7 +300,7 @@ export function DimensionsConfiguratorStep({
               unit="m"
               compact
               ariaLabel={t(lang, 'ui.heightLabel')}
-              onChange={(next) => setHeightStr(String(next))}
+              onChange={(next) => applyHeight(next)}
             />
           </div>
           <input
@@ -289,7 +309,7 @@ export function DimensionsConfiguratorStep({
             max="8"
             step="0.5"
             value={sliderH}
-            onChange={(e) => setHeightStr(e.target.value)}
+            onChange={(e) => applyHeight(parseFloat(e.target.value))}
             aria-label={t(lang, 'ui.heightLabel')}
             className="w-full h-1.5 rounded-full accent-[#C084FC] bg-white/10 cursor-pointer"
           />

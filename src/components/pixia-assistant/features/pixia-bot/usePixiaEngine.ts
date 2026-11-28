@@ -40,6 +40,7 @@ import {
   type PixiaEngineState,
 } from '../../core/fsm/pixia-fsm';
 import type { PriceSnapshot } from '@/lib/types';
+import { resolveDestination } from '../../core/pricing/pricing-engine';
 import {
   STEP,
   type BootstrapPayload,
@@ -432,10 +433,12 @@ export function usePixiaEngine(params: {
 
   const confirmDeliveryCity = useCallback(
     (city: string) => {
-      const matched = bootstrap?.locations.villes.find(
-        (v) => v.name.toLowerCase() === city.trim().toLowerCase()
-      );
-      setEngine((prev) => (prev ? submitDeliveryCity(prev, city, matched?.postcode ?? '') : prev));
+      const resolved = bootstrap
+        ? resolveDestination(city, bootstrap.locations.villes)
+        : null;
+      const canonicalCity = resolved?.matched ? resolved.cityName : city.trim();
+      const postcode = resolved?.matched ? resolved.postcode : '';
+      setEngine((prev) => (prev ? submitDeliveryCity(prev, canonicalCity, postcode) : prev));
     },
     [bootstrap]
   );
@@ -462,11 +465,10 @@ export function usePixiaEngine(params: {
           includeInstallation: Boolean(engine.includeInstallation),
           signatureDataUrl,
           otpEnabledOverride: bootstrap.settings.isEmailVerificationEnabled,
-          selectedCityId: bootstrap.locations.villes.find(
-            (v) =>
-              v.name.toLowerCase() === engine.form.deliveryCity.trim().toLowerCase() &&
-              v.postcode === engine.form.deliveryPostcode.trim()
-          )?.id ?? null,
+          selectedCityId: resolveDestination(
+            engine.form.deliveryCity,
+            bootstrap.locations.villes
+          ).cityId,
         });
 
         priceSnapshotRef.current = result.priceSnapshot;

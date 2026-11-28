@@ -461,7 +461,6 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
     let renderBusy = false;
     let renderDirty = false;
     let lastTime = performance.now();
-    const startTime = lastTime;
 
     let currentExplode = stateRef.current.explodeFactor;
     let currentSurfaceBlend = stateRef.current.panelCount === 1 ? 0 : 1;
@@ -472,8 +471,6 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
     );
     let currentFloorWorldY = -CAB_H * 0.5 - BOTTOM_BEAM_H - initClearance;
     const currentModuleExtract = [0, 0, 0, 0];
-
-    let idleTimerId = 0;
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -495,19 +492,15 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
       timerId = window.setTimeout(poll, 5);
     }
 
-    let lastVideoRenderAt = 0;
-
     function requestRender(urgent = false) {
       if (disposed) return;
       if (urgent) {
-        clearTimeout(idleTimerId);
         renderDirty = true;
         if (renderBusy) return;
       } else if (renderBusy) {
         renderDirty = true;
         return;
       }
-      clearTimeout(idleTimerId);
       renderBusy = true;
       rafId = requestAnimationFrame(() => {
         if (disposed) return;
@@ -627,13 +620,6 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
           }
         });
 
-        // Update the procedural holographic sequence (no imported video source).
-        const isVideoPlaying = stateRef.current.patternId === 'video';
-        if (isVideoPlaying && (!isSoftwareGl || now - lastVideoRenderAt >= 260)) {
-          lastVideoRenderAt = now;
-          assembly.updateVideoFrame((now - startTime) / 1000, activeCount);
-        }
-
         // Position standing A-frame brackets directly on studio floor
         const floorLocalY = currentFloorWorldY;
         assembly.trussStands.forEach((stand) => {
@@ -732,12 +718,6 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
           renderBusy = false;
           if (renderDirty || nonVideoAnimating) {
             requestRender();
-          } else if (isVideoPlaying) {
-            if (isSoftwareGl) {
-              idleTimerId = window.setTimeout(() => requestRender(), 1200);
-            } else {
-              requestRender();
-            }
           }
         };
 
@@ -850,7 +830,6 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
       disposed = true;
       cancelAnimationFrame(rafId);
       clearTimeout(timerId);
-      clearTimeout(idleTimerId);
       resizeObserver?.disconnect();
       window.removeEventListener('resize', onResize);
       controls.removeEventListener('start', onControlsStart);
@@ -1170,7 +1149,6 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
                   onChange={(e) => onPatternChange(e.target.value as DisplayPatternId)}
                   className="rounded-lg border border-white/[0.12] bg-black/50 px-2 py-1.5 text-xs font-medium text-[#E5E7EB] focus:outline-none focus:ring-1 focus:ring-[#F59E0B] cursor-pointer"
                 >
-                  <option value="video" className="bg-[#0B0D12]">Vidéo Holo</option>
                   <option value="fluid" className="bg-[#0B0D12]">Reflets noirs</option>
                   <option value="off" className="bg-[#0B0D12]">Noir absolu</option>
                   <option value="ambient" className="bg-[#0B0D12]">Halo ambré</option>

@@ -46,6 +46,7 @@ export interface CabinetAssembly {
   surroundGroup: THREE.Group;
   surroundCabinets: {
     group: THREE.Group;
+    mountGroup: THREE.Group;
     gridCol: number;
     gridRow: number;
     targetPos: THREE.Vector3;
@@ -222,34 +223,39 @@ export function buildCabinetAssembly(
   // 1. MOUNT LAYER: Architectural Wall Subframe Rails + Laser Datum Collars
   // ---------------------------------------------------------------------------
   const railGeo = track(new THREE.BoxGeometry(0.065, CAB_H * 0.84, 0.02));
-  [-1.02, 1.02].forEach((rx) => {
-    const rail = new THREE.Mesh(railGeo, mountSteelMaterial);
-    rail.position.set(rx, 0, -0.025);
-    rail.castShadow = true;
-    rail.receiveShadow = true;
-    mountLayer.add(rail);
-  });
-
   const crossRailGeo = track(new THREE.BoxGeometry(CAB_W * 0.84, 0.045, 0.016));
-  [-0.48, 0.48].forEach((ry) => {
-    const bar = new THREE.Mesh(crossRailGeo, mountSteelMaterial);
-    bar.position.set(0, ry, -0.022);
-    bar.castShadow = true;
-    mountLayer.add(bar);
-  });
-
   const datumGeo = track(new THREE.CylinderGeometry(0.036, 0.042, 0.028, 24));
   datumGeo.rotateX(Math.PI / 2);
-  [
-    [-1.02, 0.48],
-    [1.02, 0.48],
-    [-1.02, -0.48],
-    [1.02, -0.48],
-  ].forEach(([dx, dy]) => {
-    const collar = new THREE.Mesh(datumGeo, machinedSteelMaterial);
-    collar.position.set(dx, dy, -0.016);
-    mountLayer.add(collar);
-  });
+
+  const populateMountSubframe = (target: THREE.Group) => {
+    [-1.02, 1.02].forEach((rx) => {
+      const rail = new THREE.Mesh(railGeo, mountSteelMaterial);
+      rail.position.set(rx, 0, -0.025);
+      rail.castShadow = true;
+      rail.receiveShadow = true;
+      target.add(rail);
+    });
+
+    [-0.48, 0.48].forEach((ry) => {
+      const bar = new THREE.Mesh(crossRailGeo, mountSteelMaterial);
+      bar.position.set(0, ry, -0.022);
+      bar.castShadow = true;
+      target.add(bar);
+    });
+
+    [
+      [-1.02, 0.48],
+      [1.02, 0.48],
+      [-1.02, -0.48],
+      [1.02, -0.48],
+    ].forEach(([dx, dy]) => {
+      const collar = new THREE.Mesh(datumGeo, machinedSteelMaterial);
+      collar.position.set(dx, dy, -0.016);
+      target.add(collar);
+    });
+  };
+
+  populateMountSubframe(mountLayer);
 
   // ---------------------------------------------------------------------------
   // 2. CHASSIS LAYER: Shared Full-Relief PIXIATECH Die-Cast Shell + Bay Docks
@@ -617,6 +623,10 @@ export function buildCabinetAssembly(
     g.position.set(ox * 1.45, oy * 1.45, -0.4);
     g.visible = false;
 
+    const mountGroup = new THREE.Group();
+    populateMountSubframe(mountGroup);
+    g.add(mountGroup);
+
     // Duplicate the complete sculpted 3D die-cast rear chassis, ribs, fins, brackets & hub
     populateFullRearChassis(g);
 
@@ -655,6 +665,7 @@ export function buildCabinetAssembly(
     surroundGroup.add(g);
     return {
       group: g,
+      mountGroup,
       gridCol,
       gridRow,
       targetPos: new THREE.Vector3(ox, oy, 0),

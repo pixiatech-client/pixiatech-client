@@ -19,6 +19,7 @@ import {
 import { AnimatePresence, motion } from 'framer-motion';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { t } from '../../core/i18n/translations';
+import { resolveDestination } from '../../core/pricing/pricing-engine';
 import {
   STEP,
   type BootstrapPayload,
@@ -61,6 +62,14 @@ interface PixiaChatWorkspaceProps {
   compact?: boolean;
   hideInnerOrb?: boolean;
   onClose?: () => void;
+  /**
+   * Appelé une fois au montage avec une fonction `requestClose()`.
+   * Cette fonction affiche la confirmation de fermeture si le bot a
+   * progressé, ou ferme directement si l'utilisateur n'a rien commencé.
+   * Utilisé par le voile extérieur (FloatingChatWidget) pour ne pas
+   * contourner la modale de confirmation.
+   */
+  onRegisterRequestClose?: (fn: () => void) => void;
 }
 
 export function PixiaChatWorkspace({
@@ -69,6 +78,7 @@ export function PixiaChatWorkspace({
   compact = false,
   hideInnerOrb = false,
   onClose,
+  onRegisterRequestClose,
 }: PixiaChatWorkspaceProps) {
   const assistantPdfContainerRef = useRef<HTMLDivElement | null>(null);
   const {
@@ -125,11 +135,12 @@ export function PixiaChatWorkspace({
     pdfContainerRef: assistantPdfContainerRef,
   });
 
-  const selectedAssistantCity = bootstrap.locations.villes.find(
-    (city) =>
-      city.name.toLowerCase() === engine?.form.deliveryCity.trim().toLowerCase() &&
-      city.postcode === engine?.form.deliveryPostcode.trim()
-  );
+  const resolvedAssistantCity = engine
+    ? resolveDestination(engine.form.deliveryCity, bootstrap.locations.villes)
+    : null;
+  const selectedAssistantCity = resolvedAssistantCity?.cityId
+    ? bootstrap.locations.villes.find((city) => city.id === resolvedAssistantCity.cityId) ?? null
+    : null;
   const assistantPdfModel =
     engine && priceSnapshot
       ? buildAssistantQuoteRequest({
@@ -400,6 +411,18 @@ export function PixiaChatWorkspace({
     }
     prevHistoryLenRef.current = engine.history.length;
   }, [engine?.history.length, engine?.errorCount]);
+
+  // Enregistre auprès du parent (FloatingChatWidget / voile extérieur) une
+  // fonction "requestClose" qui affiche toujours la modale de confirmation
+  // lorsqu'on clique à l'extérieur du chat (même à l'étape 1).
+  useEffect(() => {
+    if (!onRegisterRequestClose) return;
+    onRegisterRequestClose(() => {
+      if (onClose) {
+        setShowCloseConfirm(true);
+      }
+    });
+  }, [onRegisterRequestClose, onClose]);
 
   if (!engine) return null;
 
@@ -1459,13 +1482,13 @@ export function PixiaChatWorkspace({
                   className="text-sm font-semibold text-white leading-snug"
                 >
                   {lang === 'fr'
-                    ? 'Attention, vous allez perdre toute votre progression.'
-                    : 'Warning, you will lose all your progress.'}
+                    ? 'Êtes-vous sûr de vouloir quitter ?'
+                    : 'Are you sure you want to leave?'}
                 </h3>
                 <p className="text-xs text-[#A1A1AA] leading-relaxed">
                   {lang === 'fr'
-                    ? 'Si vous fermez maintenant, la discussion sera réinitialisée à la prochaine ouverture.'
-                    : 'If you close now, the conversation will restart from the beginning next time.'}
+                    ? 'Attention, vous allez perdre toutes vos informations et recommencer dès le début.'
+                    : 'Warning, you will lose all your information and start over from the beginning.'}
                 </p>
               </div>
 
@@ -1479,14 +1502,14 @@ export function PixiaChatWorkspace({
                   }}
                   className="w-full rounded-xl bg-[#EF4444] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#DC2626] transition-colors cursor-pointer min-h-[40px]"
                 >
-                  {lang === 'fr' ? 'Fermer et réinitialiser' : 'Close & reset'}
+                  {lang === 'fr' ? 'Oui, quitter' : 'Yes, leave'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowCloseConfirm(false)}
                   className="w-full rounded-xl border border-white/12 bg-white/5 px-4 py-2.5 text-xs font-medium text-[#E4E4E7] hover:bg-white/10 transition-colors cursor-pointer min-h-[40px]"
                 >
-                  {lang === 'fr' ? 'Annuler et continuer' : 'Cancel & keep going'}
+                  {lang === 'fr' ? 'Non, continuer' : 'No, stay'}
                 </button>
               </div>
             </motion.div>
@@ -1527,11 +1550,11 @@ export function PixiaChatWorkspace({
   );
 
   if (compact) {
-    return cardShell;
+    return <div className="w-full h-full pointer-events-auto">{cardShell}</div>;
   }
 
   return (
-    <div className="flex flex-col lg:flex-row items-center lg:items-start justify-center gap-6 w-full max-w-[920px] mx-auto">
+    <div className="flex flex-col lg:flex-row items-center lg:items-start justify-center gap-6 w-full max-w-[920px] mx-auto pointer-events-none">
       <AnimatePresence initial={false}>
         {showReport && (
           <motion.div
@@ -1540,7 +1563,7 @@ export function PixiaChatWorkspace({
             animate={{ opacity: 1, x: 0, scale: 1 }}
             exit={{ opacity: 0, x: -16, scale: 0.97 }}
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            className="hidden lg:block w-full max-w-[420px] shrink-0"
+            className="hidden lg:block w-full max-w-[420px] shrink-0 pointer-events-auto"
           >
             <SpecificationSummary
               engine={engine}
@@ -1554,7 +1577,7 @@ export function PixiaChatWorkspace({
       <motion.div
         layout
         transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-        className="w-full max-w-[400px] flex justify-center shrink-0"
+        className="w-full max-w-[400px] flex justify-center shrink-0 pointer-events-auto"
       >
         {cardShell}
       </motion.div>

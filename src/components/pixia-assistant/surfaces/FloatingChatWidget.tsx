@@ -29,6 +29,9 @@ export function FloatingChatWidget({
   // le rendu serveur / l'hydratation : le drapeau global est la référence.
   const [mascotHiddenByTakeover, setMascotHiddenByTakeover] = useState(false);
   const modalPanelRef = useRef<HTMLDivElement | null>(null);
+  // Référence vers la fonction de fermeture exposée par le workspace : permet
+  // au clic sur le voile d'afficher la confirmation si le bot a démarré.
+  const workspaceRequestCloseRef = useRef<(() => void) | null>(null);
 
   const visible = shouldRenderFloatingChat(
     currentPathname,
@@ -151,7 +154,15 @@ export function FloatingChatWidget({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.22 }}
-            onClick={closeChat}
+            onClick={() => {
+              // Délègue au workspace : il affichera la confirmation si le bot a
+              // déjà progressé, sinon ferme directement.
+              if (workspaceRequestCloseRef.current) {
+                workspaceRequestCloseRef.current();
+              } else {
+                closeChat();
+              }
+            }}
             className="fixed inset-0 z-[2000] bg-black/55 backdrop-blur-md"
           />
         )}
@@ -171,12 +182,15 @@ export function FloatingChatWidget({
               ref={modalPanelRef}
               role="dialog"
               aria-label="Assistant Bot Pixia"
-              className="w-full max-w-[940px] pointer-events-auto pixia-assistant-scope"
+              className="w-full max-w-[940px] pointer-events-none pixia-assistant-scope"
             >
               <PixiaChatWorkspace
                 bootstrap={bootstrap}
                 initialLang={initialLang}
                 onClose={closeChat}
+                onRegisterRequestClose={(fn) => {
+                  workspaceRequestCloseRef.current = fn;
+                }}
               />
             </div>
           </motion.div>

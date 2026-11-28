@@ -36,7 +36,7 @@ export default function App() {
     readProduct3DParam(params, 'finishId', 'obsidian', ['obsidian', 'titanium', 'raw'])
   );
   const [patternId, setPatternId] = useState<DisplayPatternId>(
-    readProduct3DParam(params, 'patternId', 'video', ['video', 'fluid', 'ambient', 'calibration', 'off'])
+    readProduct3DParam(params, 'patternId', 'fluid', ['fluid', 'ambient', 'calibration', 'off'])
   );
   const [activeLayer, setActiveLayer] = useState<AssemblyLayerId | null>(null);
   const [selectedModuleIdx, setSelectedModuleIdx] = useState<number | null>(null);

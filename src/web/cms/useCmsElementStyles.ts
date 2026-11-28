@@ -106,6 +106,8 @@ export type ElementStyle = {
   minHeight?: string;
   offsetX?: number;
   offsetY?: number;
+  cloneOf?: string;
+  hidden?: boolean;
   hover?: ElementVisualState;
   active?: ElementVisualState;
   overlay?: ImageOverlayConfig;
@@ -712,6 +714,15 @@ export function removeElementDynamicStyles(styledId: string): void {
 
 /** Applique un style d'élément sur le nœud DOM correspondant. */
 export function applyElementStyle(el: HTMLElement, style: ElementStyle, lang?: string, elementStyledId?: string): void {
+  if (style.hidden) {
+    el.style.display = 'none';
+    el.setAttribute('data-cms-hidden', 'true');
+    return;
+  }
+  if (el.getAttribute('data-cms-hidden') === 'true') {
+    el.removeAttribute('data-cms-hidden');
+    if (el.style.display === 'none') el.style.removeProperty('display');
+  }
   const neutralizeLayout = shouldNeutralizeCmsLayout(el);
   const resolvedText = resolveElementText(style, lang || CMS_SOURCE_LANG);
   if (resolvedText !== undefined && el.textContent !== resolvedText) {
@@ -991,6 +1002,55 @@ export function useCmsElementStyles(): void {
         const sectionData = sections[sectionKey] || (isGlobal ? homeSections[sectionKey] : undefined);
         const bag = sectionData?._elements as Record<string, ElementStyle> | undefined;
         if (!bag || Object.keys(bag).length === 0) continue;
+
+        // 1. Synchronisation des éléments dupliqués (`cloneOf`) dans le DOM
+        const existingClones = Array.from(
+          node.querySelectorAll<HTMLElement>('[data-cms-clone-key]')
+        );
+        for (const cloneEl of existingClones) {
+          const cKey = cloneEl.getAttribute('data-cms-clone-key');
+          if (!cKey || !bag[cKey] || bag[cKey].hidden) {
+            cloneEl.remove();
+          }
+        }
+
+        const cloneEntries = Object.entries(bag).filter(
+          ([, st]) => Boolean(st && st.cloneOf && !st.hidden)
+        );
+        if (cloneEntries.length > 0) {
+          const sourceMap = new Map<string, HTMLElement>();
+          forEachElementInSection(node, (el, key) => {
+            if (!el.hasAttribute('data-cms-clone-key') && !sourceMap.has(key)) {
+              sourceMap.set(key, el);
+            }
+          });
+          for (const [cloneKey, st] of cloneEntries) {
+            if (!st.cloneOf) continue;
+            const existing = node.querySelector<HTMLElement>(
+              `[data-cms-clone-key="${CSS.escape(cloneKey)}"]`
+            );
+            if (existing) continue;
+            const sourceEl = sourceMap.get(st.cloneOf);
+            if (!sourceEl || !sourceEl.parentElement) continue;
+            const cloneEl = sourceEl.cloneNode(true) as HTMLElement;
+            cloneEl.removeAttribute('id');
+            cloneEl.removeAttribute('data-cms-styled-id');
+            cloneEl.removeAttribute('data-cms-hidden');
+            cloneEl.removeAttribute('contenteditable');
+            cloneEl.setAttribute('data-element-key', cloneKey);
+            cloneEl.setAttribute('data-cms-clone-key', cloneKey);
+            // Insérer juste après le dernier clone déjà posé pour ce sourceEl (ordre préservé)
+            let anchor: HTMLElement = sourceEl;
+            while (
+              anchor.nextElementSibling instanceof HTMLElement &&
+              anchor.nextElementSibling.getAttribute('data-cms-clone-of') === st.cloneOf
+            ) {
+              anchor = anchor.nextElementSibling;
+            }
+            cloneEl.setAttribute('data-cms-clone-of', st.cloneOf);
+            anchor.insertAdjacentElement('afterend', cloneEl);
+          }
+        }
 
         forEachElementInSection(node, (el, key) => {
           const style = bag[key];
