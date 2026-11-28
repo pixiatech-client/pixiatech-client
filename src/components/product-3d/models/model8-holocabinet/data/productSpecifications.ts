@@ -87,7 +87,7 @@ export const BACKGROUND_THEMES: Record<BackgroundThemeId, BackgroundThemeMeta> =
     id: 'amber-night',
     slotNumber: 1,
     label: 'Fond 1 : Nuit ambrée',
-    buttonBgHex: '',
+    buttonBgHex: '#FF9900',
     pageWashGradient:
       'radial-gradient(62% 58% at 10% 10%, rgba(16, 52, 84, 0.36) 0%, rgba(5, 6, 7, 0) 70%), radial-gradient(56% 62% at 92% 45%, rgba(176, 98, 10, 0.25) 0%, rgba(5, 6, 7, 0) 72%)',
     sceneBgHex: '#050608',

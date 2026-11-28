@@ -4961,10 +4961,10 @@
     "phone": "+33 1 89 70 42 00",
     "address": "75008 Paris, France",
     "officeHours": "Lun - Ven, 09h00 - 19h00 CET",
-    "accentColor": "#C3F910",
+    "accentColor": "#FFE600",
     "backendName": "Pixel Tech Web",
     "backendApiUrl": "/api/site-web",
     "cmsEditorAutoSave": false
   },
-  "updatedAt": "2026-11-28T19:21:18.582Z"
+  "updatedAt": "2026-11-28T19:22:49.239Z"
 }
