@@ -56,6 +56,12 @@ export const PRESENTATION_3D_META: Record<Product3DModelId, Presentation3DMeta> 
     dimensions: '100 × 200 cm · Profilé 80 mm',
     category: 'Boîte lumineuse dynamique',
   },
+  'model8-holocabinet': {
+    indexLabel: '07',
+    fallbackName: 'Meuble Holographique SN-1×3',
+    dimensions: '73 × 180 cm · 3 × 615 mm',
+    category: 'Caisson holographique 3D',
+  },
 };
 
 /** Nom commercial : personnalisation PIXIATECH d'abord, repli de maquette ensuite. */

@@ -185,7 +185,7 @@ export const VISUAL_PRESETS: VisualPresetSpec[] = [
     lightLabel: 'Lumière · Flux Cuivre',
     programIndex: 2,
     accentHex: '#B45309',
-    secondaryHex: '#F59E0B',
+    secondaryHex: '',
   },
   {
     id: 'azur_bottle',

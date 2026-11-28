@@ -34,7 +34,7 @@ export const BACKGROUND_PHASES: Record<BackgroundPhaseId, BackgroundPhaseSpec> =
     orbSecondary: 'rgba(15, 76, 129, 0.28)',
     orbAccent: 'rgba(245, 158, 11, 0.14)',
     spotHex: '#FFE4C4',
-    swatchHex: '#FF9900',
+    swatchHex: '',
   },
   phase2: {
     id: 'phase2',

@@ -50,14 +50,14 @@ export const ArchitectureBlueprint: React.FC<ArchitectureBlueprintProps> = ({
                 window.history.replaceState(null, '', '#specs');
               }
             }}
-            className="rounded-md border border-[#F59E0B]/50 bg-[#F59E0B]/10 px-3 py-1.5 text-xs font-medium text-[#FCD34D] hover:border-[#F59E0B] hover:bg-[#F59E0B]/20 transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer"
+            className="rounded-md border border-[var(--accent,#F59E0B)]/50 bg-[var(--accent,#F59E0B)]/10 px-3 py-1.5 text-xs font-medium text-[var(--accent,#FCD34D)] hover:border-[var(--accent,#F59E0B)] hover:bg-[var(--accent,#F59E0B)]/20 transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer"
           >
             Détails
           </a>
           <button
             type="button"
             onClick={onTriggerExplode}
-            className="rounded-md border border-white/[0.14] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-[#E5E7EB] hover:border-[#F59E0B]/70 hover:text-white transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer"
+            className="rounded-md border border-white/[0.14] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-[#E5E7EB] hover:border-[var(--accent,#F59E0B)]/70 hover:text-white transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer"
           >
             Vue éclatée 3D
           </button>
@@ -75,7 +75,7 @@ export const ArchitectureBlueprint: React.FC<ArchitectureBlueprintProps> = ({
               </span>
               <span
                 className={`whitespace-nowrap ${
-                  selectedModuleIdx !== null ? 'text-[#F59E0B]' : 'text-[#9CA3AF]'
+                  selectedModuleIdx !== null ? 'text-[var(--accent,#F59E0B)]' : 'text-[#9CA3AF]'
                 }`}
               >
                 {selectedModuleIdx !== null ? (
@@ -122,7 +122,7 @@ export const ArchitectureBlueprint: React.FC<ArchitectureBlueprintProps> = ({
                       }
                       className={`relative overflow-hidden flex items-end justify-between p-1 sm:p-1.5 text-left transition-colors duration-150 cursor-pointer ${borderClasses} ${
                         isActive
-                          ? 'bg-[#F59E0B]/20 z-10'
+                          ? 'bg-[var(--accent,#F59E0B)]/20 z-10'
                           : 'hover:bg-white/[0.03]'
                       }`}
                     >
@@ -169,7 +169,7 @@ export const ArchitectureBlueprint: React.FC<ArchitectureBlueprintProps> = ({
               SIDE
             </span>
             <div className="relative flex h-[156px] sm:h-[172px] w-3.5 sm:w-4 items-stretch border border-white/20 bg-[#08090C]">
-              <div className="h-full w-[2.5px] bg-[#F59E0B]" aria-hidden="true" />
+              <div className="h-full w-[2.5px] bg-[var(--accent,#F59E0B)]" aria-hidden="true" />
             </div>
             <span className="mt-2.5 sm:mt-3 font-mono-tech text-[10px] sm:text-[11px] text-[#71717A] whitespace-nowrap">
               55 / 1,8 mm
@@ -210,14 +210,14 @@ export const ArchitectureLayers: React.FC<ArchitectureLayersProps> = ({
               onClick={() => onSelectLayer(isSelected ? null : layer.id)}
               aria-expanded={isSelected}
               className={`w-full py-2 text-left transition-colors duration-150 cursor-pointer flex items-center justify-between gap-3 px-2 sm:px-2.5 rounded-sm ${
-                isSelected ? 'bg-[#F59E0B]/[0.08]' : 'hover:bg-white/[0.03]'
+                isSelected ? 'bg-[var(--accent,#F59E0B)]/[0.08]' : 'hover:bg-white/[0.03]'
               }`}
             >
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-2.5">
                   <span
                     className={`font-mono-tech text-xs ${
-                      isSelected ? 'text-[#F59E0B]' : 'text-[#71717A]'
+                      isSelected ? 'text-[var(--accent,#F59E0B)]' : 'text-[#71717A]'
                     }`}
                   >
                     {layer.index}.
@@ -228,7 +228,7 @@ export const ArchitectureLayers: React.FC<ArchitectureLayersProps> = ({
                 {isSelected ? (
                   <div className="mt-1.5 pl-6">
                     <p className="text-xs leading-relaxed text-[#D1D5DB]">{layer.description}</p>
-                    <p className="mt-1 font-mono-tech text-[10px] uppercase tracking-[0.08em] text-[#F59E0B]/90">
+                    <p className="mt-1 font-mono-tech text-[10px] uppercase tracking-[0.08em] text-[var(--accent,#F59E0B)]/90">
                       {layer.material}
                     </p>
                   </div>
@@ -244,7 +244,7 @@ export const ArchitectureLayers: React.FC<ArchitectureLayersProps> = ({
                 <ChevronDown
                   aria-hidden="true"
                   className={`h-3.5 w-3.5 text-[#71717A] transition-transform duration-150 lg:hidden ${
-                    isSelected ? 'rotate-180 text-[#F59E0B]' : ''
+                    isSelected ? 'rotate-180 text-[var(--accent,#F59E0B)]' : ''
                   }`}
                 />
               </div>

@@ -62,7 +62,7 @@ export const SegArchitectureCard: React.FC<SegArchitectureCardProps> = ({
                   window.history.replaceState(null, '', '#specs');
                 }
               }}
-              className="rounded-md border border-[#F59E0B]/50 bg-[#F59E0B]/10 px-2.5 py-1 text-xs font-medium text-[#FCD34D] hover:border-[#F59E0B] hover:bg-[#F59E0B]/20 transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer"
+              className="rounded-md border border-[var(--accent,#F59E0B)]/50 bg-[var(--accent,#F59E0B)]/10 px-2.5 py-1 text-xs font-medium text-[var(--accent,#FCD34D)] hover:border-[var(--accent,#F59E0B)] hover:bg-[var(--accent,#F59E0B)]/20 transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer"
             >
               Détails
             </a>
@@ -72,8 +72,8 @@ export const SegArchitectureCard: React.FC<SegArchitectureCardProps> = ({
               aria-pressed={isExplodedMode}
               className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                 isExplodedMode
-                  ? 'border border-[#F59E0B]/50 bg-[#F59E0B]/10 text-[#FCD34D] hover:border-[#F59E0B] hover:bg-[#F59E0B]/20'
-                  : 'border border-white/[0.14] bg-white/[0.04] text-[#E5E7EB] hover:border-[#F59E0B]/70 hover:text-white'
+                  ? 'border border-[var(--accent,#F59E0B)]/50 bg-[var(--accent,#F59E0B)]/10 text-[var(--accent,#FCD34D)] hover:border-[var(--accent,#F59E0B)] hover:bg-[var(--accent,#F59E0B)]/20'
+                  : 'border border-white/[0.14] bg-white/[0.04] text-[#E5E7EB] hover:border-[var(--accent,#F59E0B)]/70 hover:text-white'
               }`}
             >
               Vue éclatée 3D
@@ -125,8 +125,8 @@ export const SegArchitectureCard: React.FC<SegArchitectureCardProps> = ({
                             isLeftCol ? 'border-r border-dashed border-white/15' : ''
                           } ${!isLastRow ? 'border-b border-dashed border-white/15' : ''} ${
                             isSelected
-                              ? 'bg-[#F59E0B]/20 z-10'
-                              : 'bg-[#F59E0B]/[0.03]'
+                              ? 'bg-[var(--accent,#F59E0B)]/20 z-10'
+                              : 'bg-[var(--accent,#F59E0B)]/[0.03]'
                           }`}
                         >
                           {isSelected && (
@@ -153,7 +153,7 @@ export const SegArchitectureCard: React.FC<SegArchitectureCardProps> = ({
                                 height="98"
                                 pathLength={100}
                                 fill="none"
-                                stroke="#FBBF24"
+                                stroke="var(--accent, #FBBF24)"
                                 strokeWidth="2.2"
                                 strokeLinecap="round"
                                 vectorEffect="non-scaling-stroke"
@@ -171,7 +171,7 @@ export const SegArchitectureCard: React.FC<SegArchitectureCardProps> = ({
                           </span>
                           <span
                             className={`relative z-10 font-mono-tech text-[7px] sm:text-[7.5px] tracking-[0.04em] ${
-                              isSelected ? 'text-[#FCA5A5] font-semibold' : 'text-[#F59E0B]/80'
+                              isSelected ? 'text-[#FCA5A5] font-semibold' : 'text-[var(--accent,#F59E0B)]/80'
                             }`}
                           >
                             {isSelected ? 'OFF' : 'LED'}
@@ -190,7 +190,7 @@ export const SegArchitectureCard: React.FC<SegArchitectureCardProps> = ({
                   aria-label="Inspecter le boîtier contrôleur 5M-RGB"
                   className={`absolute left-full ml-3 bottom-0 flex flex-col items-start gap-1 rounded border px-2 py-1 text-left transition-colors cursor-pointer whitespace-nowrap ${
                     activeLayer === '04'
-                      ? 'border-[#F59E0B]/60 bg-[#F59E0B]/10'
+                      ? 'border-[var(--accent,#F59E0B)]/60 bg-[var(--accent,#F59E0B)]/10'
                       : 'border-white/15 bg-white/[0.02] hover:border-white/30'
                   }`}
                 >
@@ -200,7 +200,7 @@ export const SegArchitectureCard: React.FC<SegArchitectureCardProps> = ({
                   <div className="flex items-center gap-1">
                     <span className="h-1.5 w-1.5 rounded-full bg-[#38BDF8]" />
                     <span className="h-1.5 w-1.5 rounded-full bg-[#DC2626]" />
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#FBBF24]" />
+                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent,#FBBF24)]" />
                   </div>
                 </button>
               </div>
@@ -229,7 +229,7 @@ export const SegArchitectureCard: React.FC<SegArchitectureCardProps> = ({
               </span>
               <div className="flex h-[132px] sm:h-[144px] items-center justify-center px-2">
                 <div className="relative flex h-full w-[13px] items-center justify-center rounded-[2px] border border-white/30 bg-[#11141C]">
-                  <div className="h-[92%] w-[3px] bg-[#F59E0B]" aria-hidden="true" />
+                  <div className="h-[92%] w-[3px] bg-[var(--accent,#F59E0B)]" aria-hidden="true" />
                 </div>
               </div>
               <span className="mt-2.5 font-mono-tech text-[9.5px] text-[#71717A] whitespace-nowrap">
@@ -265,14 +265,14 @@ export const SegArchitectureCard: React.FC<SegArchitectureCardProps> = ({
                 onClick={() => onSelectLayer(layer.id)}
                 aria-expanded={isSelected}
                 className={`w-full py-1.5 text-left transition-colors duration-150 cursor-pointer flex items-center justify-between gap-3 px-2 rounded-sm ${
-                  isSelected ? 'bg-[#F59E0B]/[0.08]' : 'hover:bg-white/[0.03]'
+                  isSelected ? 'bg-[var(--accent,#F59E0B)]/[0.08]' : 'hover:bg-white/[0.03]'
                 }`}
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline gap-2">
                     <span
                       className={`font-mono-tech text-[11px] ${
-                        isSelected ? 'text-[#F59E0B]' : 'text-[#71717A]'
+                        isSelected ? 'text-[var(--accent,#F59E0B)]' : 'text-[#71717A]'
                       }`}
                     >
                       {layer.id}.
@@ -288,7 +288,7 @@ export const SegArchitectureCard: React.FC<SegArchitectureCardProps> = ({
                 <div className="flex items-center gap-2 shrink-0">
                   <span
                     className={`font-mono-tech text-[11px] whitespace-nowrap ${
-                      isSelected ? 'text-[#FCD34D]' : 'text-[#D4D4D8]'
+                      isSelected ? 'text-[var(--accent,#FCD34D)]' : 'text-[#D4D4D8]'
                     }`}
                   >
                     {layer.rightMetric(pose, format)}

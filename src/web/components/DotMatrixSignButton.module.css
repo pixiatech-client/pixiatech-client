@@ -10,8 +10,8 @@
   --bordo-su: #4a4a4a;
   --cella-spenta: #161616;
   --cella-lettera: #3a3732;
-  --accento: #ffb13d;
-  --accento-chiaro: #ffd78f;
+  --accento: var(--accent, #ffb13d);
+  --accento-chiaro: var(--accent, #ffd78f);
   --testo: #8a8680;
   --testo-forte: #e8e4dd;
 }

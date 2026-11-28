@@ -873,8 +873,8 @@ export function createSegCanvasRenderer(
     poseId: InstallPoseId
   ) => {
     const palettes: Record<VisualPresetId, [string, string, string, string]> = {
-      perfume: ['#1E0B02', '#9A3412', '#F59E0B', '#FEF08A'],
-      amber_bottle: ['#1A0B04', '#78350F', '#D97706', '#FCD34D'],
+      perfume: ['#1E0B02', '#9A3412', '', '#FEF08A'],
+      amber_bottle: ['#1A0B04', '#78350F', '#D97706', ''],
       azur_bottle: ['#031527', '#0369A1', '#38BDF8', '#E0F2FE'],
       fizz_bottle: ['#220408', '#991B1B', '#EF4444', '#FDBA74'],
     };

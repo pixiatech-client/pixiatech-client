@@ -25,6 +25,7 @@ const LOADERS: Record<Product3DModelId, () => Promise<{ default: ModelComponent 
   'model5-simple': () => import('./models/model5-simple/Model3D'),
   'model6-kinetic': () => import('./models/model6-kinetic/Model3D'),
   'model7-seglightbox': () => import('./models/model7-seglightbox/Model3D'),
+  'model8-holocabinet': () => import('./models/model8-holocabinet/Model3D'),
 };
 
 const MODEL_COMPONENTS = Object.fromEntries(

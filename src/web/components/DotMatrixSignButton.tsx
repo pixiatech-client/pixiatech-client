@@ -168,8 +168,10 @@ export const DotMatrixSignButton: React.FC<DotMatrixSignButtonProps> = ({
     const readColours = () => {
       OFF = hex(colour('--cella-spenta'), DEFAULT_OFF);
       DIM = hex(colour('--cella-lettera'), DEFAULT_DIM);
-      LIT = hex(colour('--accento'), DEFAULT_LIT);
-      HI = hex(colour('--accento-chiaro'), DEFAULT_HI);
+      const rootAccent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+      const accentSource = rootAccent || colour('--accento');
+      LIT = hex(accentSource, DEFAULT_LIT);
+      HI = rootAccent ? mix(LIT, [255, 255, 255], 0.45) : hex(colour('--accento-chiaro'), DEFAULT_HI);
     };
     readColours();
 
@@ -331,6 +333,11 @@ export const DotMatrixSignButton: React.FC<DotMatrixSignButtonProps> = ({
     const observer = new ResizeObserver(fit);
     observer.observe(btn);
     observer.observe(root);
+    const themeObserver = new MutationObserver(() => {
+      readColours();
+      draw();
+    });
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
     fit();
 
@@ -358,6 +365,7 @@ export const DotMatrixSignButton: React.FC<DotMatrixSignButtonProps> = ({
     return () => {
       gsap.ticker.remove(draw);
       observer.disconnect();
+      themeObserver.disconnect();
       btn.removeEventListener('pointerenter', onEnter);
       btn.removeEventListener('pointerleave', onLeave);
       btn.removeEventListener('click', run);

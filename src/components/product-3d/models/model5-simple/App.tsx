@@ -89,7 +89,7 @@ export default function App() {
       <main className="relative z-10 mx-auto max-w-[1380px] px-4 py-5 sm:px-6 sm:py-7 lg:px-10 lg:py-9">
         {/* Exact Section 02 Header */}
         <header id="conception" className="mb-5 sm:mb-7">
-          <p className="font-mono-tech text-xs font-medium uppercase tracking-[0.16em] text-[#F59E0B]">
+          <p className="font-mono-tech text-xs font-medium uppercase tracking-[0.16em] text-[var(--accent,#F59E0B)]">
             02 / Conception architecturale
           </p>
           <h1 className="font-display mt-2 sm:mt-3 max-w-4xl text-[clamp(1.6rem,3.3vw,3rem)] font-semibold leading-[1.08] tracking-tight text-white">

@@ -113,7 +113,7 @@ export default function App() {
       <main className="relative z-10 mx-auto max-w-[1380px] px-4 py-4 sm:px-6 sm:py-5 lg:px-10 lg:py-7">
         {/* Exact Section 02 Header */}
         <header id="conception" className="mb-4 sm:mb-5">
-          <p className="font-mono-tech text-xs font-medium uppercase tracking-[0.16em] text-[#F59E0B]">
+          <p className="font-mono-tech text-xs font-medium uppercase tracking-[0.16em] text-[var(--accent,#F59E0B)]">
             02 / Série O-Raster · Poster Holographique &gt; 92 %
           </p>
           <h1 className="font-display mt-2 max-w-4xl text-[clamp(1.6rem,3.3vw,2.85rem)] font-semibold leading-[1.08] tracking-tight text-white">

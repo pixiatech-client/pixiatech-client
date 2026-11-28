@@ -4,7 +4,8 @@ export type Product3DModelId =
   | 'model3-curved'
   | 'model5-simple'
   | 'model6-kinetic'
-  | 'model7-seglightbox';
+  | 'model7-seglightbox'
+  | 'model8-holocabinet';
 
 export type Product3DDefinition = {
   id: Product3DModelId;
@@ -82,6 +83,17 @@ export const PRODUCT_3D_MODELS: Product3DDefinition[] = [
     appearance: 'Stand SEG boîte lumineuse dynamique RGB 80 mm, formats 1×2m à 2×2.5m, poses sur pied/murale/suspendue/plafond/sol, vue éclatée 3D et visuels animés.',
     thumbnail: '/product-3d/model7-seglightbox/assets/aistudio/image_89899a75.png',
     supportsInstallationModes: true,
+    supportsCurvature: false,
+    supportsWallGrids: false,
+  },
+  {
+    id: 'model8-holocabinet',
+    number: 8,
+    label: 'Meuble Holographique SN-1×3',
+    sourceFolder: '0Meuble-Holographique-SANNAN-SN-1×3',
+    appearance: 'Caisson holographique 3 hélices 615 mm SANNAN SN-1×3 & multi-splicing, rendu vidéo alpha, vue éclatée 3D et télémétrie temps réel.',
+    thumbnail: '/product-3d/model8-holocabinet/assets/aistudio/favicon_f9979c15.png',
+    supportsInstallationModes: false,
     supportsCurvature: false,
     supportsWallGrids: false,
   },

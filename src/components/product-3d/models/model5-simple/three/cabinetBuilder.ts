@@ -1,3 +1,4 @@
+import { getAccentHex } from '../../../themeAccent';
 import * as THREE from 'three';
 import {
   CHASSIS_FINISHES,
@@ -197,7 +198,7 @@ export function buildCabinetAssembly(
 
   const cadLineMaterial = track(
     new THREE.LineBasicMaterial({
-      color: new THREE.Color('#F59E0B'),
+      color: new THREE.Color(getAccentHex('')),
       transparent: true,
       opacity: 0.0,
     }),
@@ -570,7 +571,7 @@ export function buildCabinetAssembly(
 
     const highlightMat = track(
       new THREE.LineBasicMaterial({
-        color: new THREE.Color('#F59E0B'),
+        color: new THREE.Color(getAccentHex('')),
         transparent: true,
         opacity: 0.0,
       }),
@@ -740,11 +741,11 @@ export function buildCabinetAssembly(
 
       if (isSelected || isHovered) {
         m.highlightEdges.visible = true;
-        m.highlightMat.color.set('#F59E0B');
+        m.highlightMat.color.set(getAccentHex(''));
         m.highlightMat.opacity = 0.95;
       } else if (isLayerHighlight && selectedModuleIdx === null) {
         m.highlightEdges.visible = true;
-        m.highlightMat.color.set('#F59E0B');
+        m.highlightMat.color.set(getAccentHex(''));
         m.highlightMat.opacity = 0.25;
       } else if (showWireframe) {
         m.highlightEdges.visible = true;

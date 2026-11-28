@@ -138,7 +138,7 @@ export default function App() {
       {/* Section 02 Main Content */}
       <main className="relative z-10 mx-auto max-w-[1380px] px-4 pt-10 pb-12 sm:px-6 sm:pt-14 sm:pb-14 lg:px-10 lg:pt-16 lg:pb-16">
         <header id="conception" className="mb-6 sm:mb-8">
-          <p className="font-mono-tech text-[10.5px] sm:text-xs font-medium uppercase tracking-[0.16em] text-[#F59E0B]">
+          <p className="font-mono-tech text-[10.5px] sm:text-xs font-medium uppercase tracking-[0.16em] text-[var(--accent,#F59E0B)]">
             02 / Série PXT-RGB · Boîte Lumineuse Dynamique SEG
           </p>
           <h1 className="font-display mt-2.5 max-w-4xl text-[clamp(1.6rem,3vw,2.65rem)] font-semibold leading-[1.08] tracking-tight text-white text-balance">

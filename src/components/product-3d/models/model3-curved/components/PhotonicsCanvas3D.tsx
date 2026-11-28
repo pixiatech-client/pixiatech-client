@@ -919,7 +919,7 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
       {/* Top Bar: Flat Readout + Flat Circles 1, 2, 3 for Background Colors */}
       <div className="pointer-events-none absolute top-3 left-3 right-3 sm:top-3.5 sm:left-3.5 sm:right-3.5 z-10 flex items-start justify-between gap-2.5">
         <div className="glass-mirror-dock rounded-lg border border-white/[0.12] px-2.5 py-1.5 sm:px-3.5 sm:py-2">
-          <p className="font-mono-tech text-[10px] sm:text-[11px] uppercase tracking-[0.1em] sm:tracking-[0.12em] text-[#F59E0B]">
+          <p className="font-mono-tech text-[10px] sm:text-[11px] uppercase tracking-[0.1em] sm:tracking-[0.12em] text-[var(--accent,#F59E0B)]">
             {wallMode === 'surface'
               ? 'Paroi déployée · 3 × 2'
               : selectedModuleIdx !== null
@@ -1003,7 +1003,7 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
                   onClick={() => onWallModeChange('object')}
                   className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                     wallMode === 'object'
-                      ? 'bg-[#F59E0B] text-[#050608] font-semibold'
+                      ? 'bg-[var(--accent,#F59E0B)] text-[#050608] font-semibold'
                       : 'text-[#9CA3AF] hover:text-white'
                   }`}
                 >
@@ -1014,7 +1014,7 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
                   onClick={() => onWallModeChange('surface')}
                   className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                     wallMode === 'surface'
-                      ? 'bg-[#F59E0B] text-[#050608] font-semibold'
+                      ? 'bg-[var(--accent,#F59E0B)] text-[#050608] font-semibold'
                       : 'text-[#9CA3AF] hover:text-white'
                   }`}
                 >
@@ -1028,7 +1028,7 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
                   htmlFor="explode-slider"
                   className="inline-flex items-center gap-1.5 text-xs font-medium text-[#D1D5DB] whitespace-nowrap shrink-0"
                 >
-                  <Layers className="h-3.5 w-3.5 text-[#F59E0B]" aria-hidden="true" />
+                  <Layers className="h-3.5 w-3.5 text-[var(--accent,#F59E0B)]" aria-hidden="true" />
                   <span>Éclaté</span>
                 </label>
                 <input
@@ -1118,7 +1118,7 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
                         aria-label={`Finition ${spec.label}`}
                         className={`h-4 w-4 rounded-full border transition-transform duration-150 cursor-pointer ${
                           active
-                            ? 'scale-115 border-[#F59E0B] ring-1 ring-[#F59E0B]'
+                            ? 'scale-115 border-[var(--accent,#F59E0B)] ring-1 ring-[var(--accent,#F59E0B)]'
                             : 'border-white/30 hover:scale-105'
                         }`}
                         style={{ backgroundColor: spec.trimHex }}
@@ -1131,7 +1131,7 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
                   aria-label="Motif lumineux de la dalle"
                   value={patternId}
                   onChange={(e) => onPatternChange(e.target.value as DisplayPatternId)}
-                  className="rounded-lg border border-white/[0.12] bg-black/35 px-2 py-1.5 text-xs font-medium text-[#E5E7EB] focus:outline-none focus:ring-1 focus:ring-[#F59E0B] cursor-pointer"
+                  className="rounded-lg border border-white/[0.12] bg-black/35 px-2 py-1.5 text-xs font-medium text-[#E5E7EB] focus:outline-none focus:ring-1 focus:ring-[var(--accent,#F59E0B)] cursor-pointer"
                 >
                   <option value="fluid" className="bg-[#0B0D12]">Reflets noirs</option>
                   <option value="ambient" className="bg-[#0B0D12]">Signal ambiant</option>
@@ -1146,7 +1146,7 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
                   aria-label="Afficher ou masquer le support arrière"
                   className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                     showStand
-                      ? 'border-[#F59E0B] bg-[#F59E0B]/20 text-[#FCD34D]'
+                      ? 'border-[var(--accent,#F59E0B)] bg-[var(--accent,#F59E0B)]/20 text-[var(--accent,#FCD34D)]'
                       : 'border-white/[0.12] bg-black/30 text-[#D1D5DB] hover:text-white'
                   }`}
                 >
@@ -1160,7 +1160,7 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
                   aria-pressed={showWireframe}
                   className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                     showWireframe
-                      ? 'border-[#F59E0B] bg-[#F59E0B]/20 text-[#FCD34D]'
+                      ? 'border-[var(--accent,#F59E0B)] bg-[var(--accent,#F59E0B)]/20 text-[var(--accent,#FCD34D)]'
                       : 'border-white/[0.12] bg-black/30 text-[#D1D5DB] hover:text-white'
                   }`}
                 >
@@ -1210,7 +1210,7 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
                     aria-label="Courbure gauche (-30° arrière à +30° avant)"
                     className="krona-slider w-16 sm:w-14 xl:w-16"
                   />
-                  <span className="font-mono-tech w-8 text-right text-[11px] text-[#F59E0B] tabular-nums">
+                  <span className="font-mono-tech w-8 text-right text-[11px] text-[var(--accent,#F59E0B)] tabular-nums">
                     {formatDeg(curveLeftDeg)}
                   </span>
                 </div>
@@ -1235,7 +1235,7 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
                     aria-label="Courbure droite (-30° arrière à +30° avant)"
                     className="krona-slider w-16 sm:w-14 xl:w-16"
                   />
-                  <span className="font-mono-tech w-8 text-right text-[11px] text-[#F59E0B] tabular-nums">
+                  <span className="font-mono-tech w-8 text-right text-[11px] text-[var(--accent,#F59E0B)] tabular-nums">
                     {formatDeg(curveRightDeg)}
                   </span>
                 </div>

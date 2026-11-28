@@ -637,7 +637,7 @@ export const SegViewport3D: React.FC<SegViewport3DProps> = ({
 
       {webglError && (
         <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#06080C] p-6 text-center">
-          <p className="font-mono-tech text-xs uppercase tracking-[0.14em] text-[#F59E0B]">
+          <p className="font-mono-tech text-xs uppercase tracking-[0.14em] text-[var(--accent,#F59E0B)]">
             Aperçu 3D indisponible
           </p>
           <p className="mt-2 max-w-sm text-sm text-[#9CA3AF]">
@@ -649,7 +649,7 @@ export const SegViewport3D: React.FC<SegViewport3DProps> = ({
       {/* Top HUD Bar */}
       <div className="pointer-events-none absolute top-3 left-3 right-3 sm:top-3.5 sm:left-3.5 sm:right-3.5 z-10 flex items-start justify-between gap-2.5">
         <div className="glass-mirror-dock rounded-lg border border-white/[0.12] px-3 py-2">
-          <p className="font-mono-tech text-[10px] sm:text-[11px] uppercase tracking-[0.12em] text-[#F59E0B]">
+          <p className="font-mono-tech text-[10px] sm:text-[11px] uppercase tracking-[0.12em] text-[var(--accent,#F59E0B)]">
             {topBadge.kicker}
           </p>
           <p className="mt-0.5 text-xs sm:text-sm font-medium text-[#F4F5F7] font-mono-tech">
@@ -731,7 +731,7 @@ export const SegViewport3D: React.FC<SegViewport3DProps> = ({
                       onClick={() => onChangePose(id)}
                       className={`rounded-md px-1.5 py-1 text-[10px] font-semibold tracking-wide transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                         active
-                          ? 'bg-[#F59E0B] text-[#050608]'
+                          ? 'bg-[var(--accent,#F59E0B)] text-[#050608]'
                           : 'text-[#9CA3AF] hover:text-white'
                       }`}
                     >
@@ -832,7 +832,7 @@ export const SegViewport3D: React.FC<SegViewport3DProps> = ({
                 {!pose.isColorOnlySurface && formatId === '2x2m' ? (
                   <div
                     aria-label="Visuel duo Parfum et Azur"
-                    className="rounded-md border border-white/[0.14] bg-[#0B0D13] px-2 py-1 text-[11px] font-medium text-[#FCD34D] whitespace-nowrap"
+                    className="rounded-md border border-white/[0.14] bg-[#0B0D13] px-2 py-1 text-[11px] font-medium text-[var(--accent,#FCD34D)] whitespace-nowrap"
                   >
                     Duo · Parfum + Azur
                   </div>
@@ -841,7 +841,7 @@ export const SegViewport3D: React.FC<SegViewport3DProps> = ({
                     aria-label="Visuel et programme RGB"
                     value={visualPreset}
                     onChange={(e) => onChangeVisualPreset(e.target.value as VisualPresetId)}
-                    className="rounded-md border border-white/[0.14] bg-[#0B0D13] px-2 py-1 text-[11px] font-medium text-[#E5E7EB] outline-none focus-visible:border-[#F59E0B] cursor-pointer"
+                    className="rounded-md border border-white/[0.14] bg-[#0B0D13] px-2 py-1 text-[11px] font-medium text-[#E5E7EB] outline-none focus-visible:border-[var(--accent,#F59E0B)] cursor-pointer"
                   >
                     {VISUAL_PRESETS.map((v) => (
                       <option key={v.id} value={v.id}>
@@ -858,7 +858,7 @@ export const SegViewport3D: React.FC<SegViewport3DProps> = ({
                   onClick={onToggleAnimateRgb}
                   className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                     animateRgb
-                      ? 'border border-[#F59E0B]/50 bg-[#F59E0B]/15 text-[#FCD34D]'
+                      ? 'border border-[var(--accent,#F59E0B)]/50 bg-[var(--accent,#F59E0B)]/15 text-[var(--accent,#FCD34D)]'
                       : 'border border-white/[0.14] bg-white/[0.04] text-[#9CA3AF] hover:text-white'
                   }`}
                 >
@@ -872,7 +872,7 @@ export const SegViewport3D: React.FC<SegViewport3DProps> = ({
                   onClick={onToggleFeet}
                   className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                     poseId === 'standing' && showFeet
-                      ? 'bg-[#F59E0B] text-[#050608] font-semibold'
+                      ? 'bg-[var(--accent,#F59E0B)] text-[#050608] font-semibold'
                       : 'border border-white/[0.14] bg-white/[0.04] text-[#9CA3AF] hover:text-white'
                   }`}
                 >
@@ -889,7 +889,7 @@ export const SegViewport3D: React.FC<SegViewport3DProps> = ({
                     pose.isColorOnlySurface
                       ? 'border border-white/[0.08] bg-white/[0.02] text-[#52525B] cursor-not-allowed'
                       : showShelf
-                        ? 'border border-[#F59E0B]/50 bg-[#F59E0B]/15 text-[#FCD34D] cursor-pointer'
+                        ? 'border border-[var(--accent,#F59E0B)]/50 bg-[var(--accent,#F59E0B)]/15 text-[var(--accent,#FCD34D)] cursor-pointer'
                         : 'border border-white/[0.14] bg-white/[0.04] text-[#9CA3AF] hover:text-white cursor-pointer'
                   }`}
                 >
@@ -903,7 +903,7 @@ export const SegViewport3D: React.FC<SegViewport3DProps> = ({
                   onClick={onToggleCad}
                   className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                     showCad
-                      ? 'border border-[#F59E0B]/50 bg-[#F59E0B]/15 text-[#FCD34D]'
+                      ? 'border border-[var(--accent,#F59E0B)]/50 bg-[var(--accent,#F59E0B)]/15 text-[var(--accent,#FCD34D)]'
                       : 'border border-white/[0.14] bg-white/[0.04] text-[#9CA3AF] hover:text-white'
                   }`}
                 >

@@ -1,0 +1,8 @@
+{
+  "name": "PIXIATECH — Configurateur 3D SANNAN SN-1×3",
+  "description": "Configurateur industriel 3D interactif pour le meuble holographique SANNAN SN-1×3 à trois modules LED superposés.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

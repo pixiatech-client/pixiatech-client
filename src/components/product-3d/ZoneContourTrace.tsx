@@ -19,7 +19,7 @@ export const ZoneContourTrace: React.FC = () => (
       width="98"
       height="98"
       fill="none"
-      stroke="rgba(245, 158, 11, 0.35)"
+      stroke="rgba(var(--accent-rgb, 245, 158, 11), 0.35)"
       strokeWidth="1.5"
       vectorEffect="non-scaling-stroke"
     />
@@ -30,12 +30,12 @@ export const ZoneContourTrace: React.FC = () => (
       height="98"
       pathLength={100}
       fill="none"
-      stroke="#FBBF24"
+      stroke="var(--accent, #FBBF24)"
       strokeWidth="2.2"
       strokeLinecap="round"
       vectorEffect="non-scaling-stroke"
       className="pixia-zone-contour-trace"
-      style={{ filter: 'drop-shadow(0 0 3px rgba(251, 191, 36, 0.9))' }}
+      style={{ filter: 'drop-shadow(0 0 3px rgba(var(--accent-rgb, 251, 191, 36), 0.9))' }}
     />
   </svg>
 );
