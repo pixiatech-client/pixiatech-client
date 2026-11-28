@@ -140,11 +140,15 @@ export function Product3DConfigCards({
                           aria-label={`${bg.number} · ${bg.label}`}
                           aria-pressed={isPhaseSelected}
                           title={`${bg.number} · ${bg.label}`}
-                          style={{ backgroundColor: bg.colorHex }}
-                          className={`flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold text-[#050608] transition-all cursor-pointer ${
+                          style={{
+                            backgroundColor: isPhaseSelected ? bg.colorHex : 'transparent',
+                            border: isPhaseSelected ? 'none' : `2px solid ${bg.colorHex}`,
+                            color: isPhaseSelected ? '#ffffff' : bg.colorHex,
+                          }}
+                          className={`flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold transition-all cursor-pointer ${
                             isPhaseSelected
-                              ? 'scale-110 ring-2 ring-white ring-offset-1 ring-offset-[#090B0E] opacity-100'
-                              : 'opacity-55 hover:opacity-100 hover:scale-105'
+                              ? 'scale-115 opacity-100 shadow-[0_0_6px_2px_rgba(255,255,255,0.25)]'
+                              : 'opacity-60 hover:opacity-100 hover:scale-105'
                           }`}
                         >
                           {bg.number}
