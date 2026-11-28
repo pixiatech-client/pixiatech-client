@@ -67,7 +67,7 @@ export const LIGHTBOX_FORMATS: Record<LightboxFormatId, LightboxFormatSpec> = {
   '1x2m': {
     id: '1x2m',
     label: '1×2m',
-    modelCode: 'SN-RGB-K1',
+    modelCode: 'PXT-RGB-K1',
     widthMm: 1000,
     heightMm: 2000,
     depthMm: 80,
@@ -81,7 +81,7 @@ export const LIGHTBOX_FORMATS: Record<LightboxFormatId, LightboxFormatSpec> = {
   '2x2m': {
     id: '2x2m',
     label: '2×2m',
-    modelCode: 'SN-RGB-K1 ×2',
+    modelCode: 'PXT-RGB-K1 ×2',
     widthMm: 2000,
     heightMm: 2000,
     depthMm: 80,
@@ -95,7 +95,7 @@ export const LIGHTBOX_FORMATS: Record<LightboxFormatId, LightboxFormatSpec> = {
   '1x2.5m': {
     id: '1x2.5m',
     label: '1×2.5m',
-    modelCode: 'SN-RGB-K2',
+    modelCode: 'PXT-RGB-K2',
     widthMm: 1000,
     heightMm: 2500,
     depthMm: 80,
@@ -109,7 +109,7 @@ export const LIGHTBOX_FORMATS: Record<LightboxFormatId, LightboxFormatSpec> = {
   '2x2.5m': {
     id: '2x2.5m',
     label: '2×2.5m',
-    modelCode: 'SN-RGB-K2 ×2',
+    modelCode: 'PXT-RGB-K2 ×2',
     widthMm: 2000,
     heightMm: 2500,
     depthMm: 80,

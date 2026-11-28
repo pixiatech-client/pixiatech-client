@@ -44,7 +44,9 @@ export default function App() {
   const [cameraPreset, setCameraPreset] = useState<CameraPresetId>(
     readProduct3DParam(params, 'cameraPreset', 'perspective', ['perspective', 'front', 'profile', 'rear'])
   );
-  const [backgroundPhase, setBackgroundPhase] = useState<BackgroundPhaseId>('phase1');
+  const [backgroundPhase, setBackgroundPhase] = useState<BackgroundPhaseId>(
+    readProduct3DParam(params, 'backgroundPhase', 'phase1', ['phase1', 'phase2', 'phase3'])
+  );
   const [curveLeftDeg, setCurveLeftDeg] = useState<number>(
     readProduct3DNumber(params, 'curveLeftDeg', 0, -30, 30)
   );

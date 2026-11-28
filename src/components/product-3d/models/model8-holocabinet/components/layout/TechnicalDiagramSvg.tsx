@@ -127,7 +127,7 @@ export const TechnicalDiagramSvg: React.FC<TechnicalDiagramSvgProps> = ({
             ? 'MODULE 615'
             : modelId === 'multi-splicing'
               ? 'GRAND BOX 6×3 (18 ROTORS)'
-              : 'SN-1×3 (3 MODULES)'}{' '}
+              : 'PXT-1×3 (3 MODULES)'}{' '}
           ·{' '}
           <span className={isHologram ? 'text-sky-400' : isSpinning ? 'text-[var(--accent,#FF9900)]' : 'text-[#9ca3af]'}>
             {statusText}
@@ -141,7 +141,7 @@ export const TechnicalDiagramSvg: React.FC<TechnicalDiagramSvgProps> = ({
           viewBox="0 0 420 210"
           className="w-full h-full block"
           role="img"
-          aria-label="Schéma technique interactif de face et de profil du meuble SANNAN SN-1x3"
+          aria-label="Schéma technique interactif de face et de profil du meuble PIXIATECH PXT-1x3"
         >
           <defs>
             <pattern id="techGrid" width="20" height="20" patternUnits="userSpaceOnUse">
@@ -253,7 +253,7 @@ export const TechnicalDiagramSvg: React.FC<TechnicalDiagramSvgProps> = ({
               <line x1="85" y1="181" x2="85" y2="187" stroke="#4b5563" strokeWidth="0.8" />
               <line x1="155" y1="181" x2="155" y2="187" stroke="#4b5563" strokeWidth="0.8" />
               <text x="120" y="198" textAnchor="middle" fill="#777d85" fontSize="8" fontFamily="JetBrains Mono, monospace">
-                SN-1×3 — 730 × 1796 × 170 mm
+                PXT-1×3 — 730 × 1796 × 170 mm
               </text>
             </g>
           )}
@@ -266,7 +266,7 @@ export const TechnicalDiagramSvg: React.FC<TechnicalDiagramSvgProps> = ({
               width="68"
               height="38"
               rx="4"
-              fill={syncActive ? 'rgba(255,153,0,0.12)' : '#121519'}
+              fill={syncActive ? 'rgba(var(--accent-rgb, 255, 153, 0), 0.12)' : '#121519'}
               stroke={syncActive ? 'var(--accent, #ff9900)' : '#3f4652'}
               strokeWidth={syncActive ? 1.3 : 1}
             />
@@ -278,7 +278,7 @@ export const TechnicalDiagramSvg: React.FC<TechnicalDiagramSvgProps> = ({
               fontSize="7.5"
               fontFamily="JetBrains Mono, monospace"
             >
-              SN-SYNC
+              PXT-SYNC
             </text>
             <text x="34" y="25" textAnchor="middle" fill="#777d85" fontSize="7" fontFamily="JetBrains Mono, monospace">
               216W · BT
@@ -373,7 +373,7 @@ export const TechnicalDiagramSvg: React.FC<TechnicalDiagramSvgProps> = ({
         <button
           type="button"
           onClick={onInspectSyncBox}
-          aria-label="Inspecter le boîtier contrôleur SN-SYNC"
+          aria-label="Inspecter le boîtier contrôleur PXT-SYNC"
           aria-pressed={syncActive}
           className="absolute cursor-pointer rounded focus-visible:outline focus-visible:outline-[var(--accent,#FF9900)] hover:bg-white/[0.04] transition-colors"
           style={{ left: '48.5%', top: '60%', width: '16.5%', height: '18.5%' }}

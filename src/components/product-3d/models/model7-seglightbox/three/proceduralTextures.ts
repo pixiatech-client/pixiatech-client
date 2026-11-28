@@ -1307,7 +1307,7 @@ export function createLedBarPcbTexture(): THREE.CanvasTexture {
   // Silkscreen part code (Image 1)
   ctx.fillStyle = '#334155';
   ctx.font = '600 11px "JetBrains Mono", monospace';
-  ctx.fillText('SN-DG-2835-1709', 124, 36);
+  ctx.fillText('PXT-DG-2835-1709', 124, 36);
 
   // Central black IC driver package + tiny SMD components
   ctx.fillStyle = '#0F172A';

@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BACKGROUND_THEMES,
   MODEL_CONFIGURATIONS,
@@ -123,7 +123,7 @@ export const ViewerPanel: React.FC<ViewerPanelProps> = ({
 
   return (
     <section
-      aria-label="Visualiseur 3D interactif SANNAN SN-1×3"
+      aria-label="Visualiseur 3D interactif PIXIATECH PXT-1×3"
       data-state={telemetry.operationalState}
       data-model={modelId}
       data-theme={backgroundTheme}

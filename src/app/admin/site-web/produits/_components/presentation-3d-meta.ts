@@ -58,7 +58,7 @@ export const PRESENTATION_3D_META: Record<Product3DModelId, Presentation3DMeta> 
   },
   'model8-holocabinet': {
     indexLabel: '07',
-    fallbackName: 'Meuble Holographique SN-1×3',
+    fallbackName: 'Meuble Holographique PXT-1×3',
     dimensions: '73 × 180 cm · 3 × 615 mm',
     category: 'Caisson holographique 3D',
   },

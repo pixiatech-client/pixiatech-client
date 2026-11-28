@@ -102,3 +102,66 @@ export function readProduct3DBoolean(
   const raw = params?.[key];
   return typeof raw === 'boolean' ? raw : fallback;
 }
+
+export type Product3DBackgroundPhase = 'phase1' | 'phase2' | 'phase3';
+
+export const PRODUCT_3D_BACKGROUND_PHASES: ReadonlyArray<{
+  id: Product3DBackgroundPhase;
+  number: 1 | 2 | 3;
+  label: string;
+  colorHex: string;
+}> = [
+  { id: 'phase1', number: 1, label: 'Nuit ambrée', colorHex: '#FF9900' },
+  { id: 'phase2', number: 2, label: 'Glace prisme', colorHex: '#22D3EE' },
+  { id: 'phase3', number: 3, label: 'Émeraude boréale', colorHex: '#10B981' },
+];
+
+/** Lit la phase d'arrière-plan par défaut configurée pour un modèle donné. */
+export function getModelBackgroundPhase(
+  config: Product3DConfigValue | null | undefined,
+  modelId: string
+): Product3DBackgroundPhase {
+  const params = config?.modelParams?.[modelId];
+  if (modelId === 'model7-seglightbox') {
+    return readProduct3DParam(params, 'ambianceId', 'phase1', ['phase1', 'phase2', 'phase3']);
+  }
+  if (modelId === 'model8-holocabinet') {
+    const theme = readProduct3DParam(params, 'backgroundTheme', 'amber-night', [
+      'amber-night',
+      'ice-prism',
+      'boreal-emerald',
+    ]);
+    if (theme === 'ice-prism') return 'phase2';
+    if (theme === 'boreal-emerald') return 'phase3';
+    return 'phase1';
+  }
+  return readProduct3DParam(params, 'backgroundPhase', 'phase1', ['phase1', 'phase2', 'phase3']);
+}
+
+/** Retourne une nouvelle config avec la couleur d'arrière-plan par défaut mise à jour pour un modèle. */
+export function withModelBackgroundPhase(
+  config: Product3DConfigValue | null | undefined,
+  modelId: string,
+  phase: Product3DBackgroundPhase
+): Product3DConfigValue {
+  const prev = config ?? {};
+  const prevParams = prev.modelParams ?? {};
+  const currentModelParams = prevParams[modelId] ?? {};
+  let patch: Product3DParamValues;
+  if (modelId === 'model7-seglightbox') {
+    patch = { ...currentModelParams, ambianceId: phase };
+  } else if (modelId === 'model8-holocabinet') {
+    const theme =
+      phase === 'phase2' ? 'ice-prism' : phase === 'phase3' ? 'boreal-emerald' : 'amber-night';
+    patch = { ...currentModelParams, backgroundTheme: theme };
+  } else {
+    patch = { ...currentModelParams, backgroundPhase: phase };
+  }
+  return {
+    ...prev,
+    modelParams: {
+      ...prevParams,
+      [modelId]: patch,
+    },
+  };
+}

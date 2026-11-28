@@ -64,9 +64,11 @@ import { SpecsMatrixEditor } from './SpecsMatrixEditor';
 import { Product3DConfigCards } from './Product3DConfigCards';
 import { presentation3DMeta, presentation3DName } from './presentation-3d-meta';
 import './presentation-3d-admin.css';
-import { getProduct3DDefinition } from '@/components/product-3d/catalog';
+import { getProduct3DDefinition, type Product3DModelId } from '@/components/product-3d/catalog';
 import {
   withExclusiveModel,
+  withModelBackgroundPhase,
+  type Product3DBackgroundPhase,
   type Product3DConfigValue,
 } from '@/components/product-3d/config-context';
 import Product3DPreview from '@/components/product-3d/Product3DPreview';
@@ -2092,6 +2094,23 @@ function ProductForm({
     }
   };
 
+  const select3DModelBackground = (id: Product3DModelId, phase: Product3DBackgroundPhase) => {
+    const nextModelId = getProduct3DDefinition(id).id;
+    const withBg = withModelBackgroundPhase(threeDConfig, nextModelId, phase);
+    const nextConfig =
+      nextModelId === model3dId ? withBg : withExclusiveModel(withBg, nextModelId);
+    setModel3dId(nextModelId);
+    setThreeDConfig(nextConfig);
+    if (existing && existing.slug) {
+      void saveProduct(existing.slug, {
+        ...product3DModelPatch(nextModelId),
+        '3dConfig': nextConfig,
+      } as unknown as Partial<Product>).catch((err) => {
+        toast.error((err as Error).message || 'La couleur d’arrière-plan n’a pas pu être enregistrée.');
+      });
+    }
+  };
+
   /** Persiste la galerie et la répercute immédiatement à l'écran. */
   const persistPhotos = async (next: ProductMediaItem[], message: string) => {
     setMediaPhotos(next);
@@ -3570,7 +3589,9 @@ function ProductForm({
                         <Product3DConfigCards
                           selectedModelId={model3dId}
                           names={model3dCustomNames}
+                          config={threeDConfig}
                           onModelChange={select3DModel}
+                          onBackgroundChange={select3DModelBackground}
                         />
                       </ul>
                     </div>

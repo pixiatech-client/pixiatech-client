@@ -73,11 +73,11 @@ export const SCENE_SCALE = {
 } as const;
 
 export const PRODUCT_HEADER_META = {
-  kicker: '02 / SÉRIE SN-1×3 · MEUBLE HOLOGRAPHIQUE DYNAMIQUE',
-  title: 'Meuble Holographique SANNAN SN-1×3',
-  manufacturer: 'SANNAN',
-  reference: 'SN-1×3',
-  serialCode: 'SN-1×3-HOLO-CABINET',
+  kicker: '02 / SÉRIE PXT-1×3 · MEUBLE HOLOGRAPHIQUE DYNAMIQUE',
+  title: 'Meuble Holographique PXT-1×3',
+  manufacturer: 'PIXIATECH',
+  reference: 'PXT-1×3',
+  serialCode: 'PXT-1×3-HOLO-CABINET',
   subtitle: 'Caisson transparent à trois modules LED rotatifs superposés & matrice multi-ventilateurs',
   specsLine: '730 × 1796 × 170 mm · 216 W · 2166 LED',
 } as const;
@@ -127,9 +127,9 @@ export const BACKGROUND_THEMES: Record<BackgroundThemeId, BackgroundThemeMeta> =
 export const MODEL_CONFIGURATIONS: Record<ModelConfigurationId, ModelConfigurationMeta> = {
   'sn-1x3': {
     id: 'sn-1x3',
-    shortLabel: 'SN-1×3',
-    title: 'Caisson complet SN-1×3',
-    reference: 'SN-1×3 · FENÊTRES TRANSPARENTES',
+    shortLabel: 'PXT-1×3',
+    title: 'Caisson complet PXT-1×3',
+    reference: 'PXT-1×3 · FENÊTRES TRANSPARENTES',
     dimensionsLabel: '730 × 1796 × 170 mm · 3 modules · 216 W',
     description: 'Trois modules holographiques 615 × 615 mm superposés dans le caisson transparent sur socle.',
   },
@@ -191,11 +191,11 @@ export const TECHNICAL_SPEC_ITEMS: TechnicalSpecItem[] = [
   {
     index: '04.',
     focusId: '04',
-    title: 'Connectivité & synchronisation SN-SYNC',
+    title: 'Connectivité & synchronisation PXT-SYNC',
     summary: 'Bluetooth · Télécommande · Assemblage multiplateforme',
     rightMetric: 'Sync / BT',
     details: [
-      'Pilotage à distance par télécommande et module Bluetooth intégré SN-SYNC',
+      'Pilotage à distance par télécommande et module Bluetooth intégré PXT-SYNC',
       'Synchronisation précise des phases entre les rotors et matrices multi-ventilateurs',
       'Compatible avec l’assemblage multiplateforme dans un caisson ouvert unifié',
     ],

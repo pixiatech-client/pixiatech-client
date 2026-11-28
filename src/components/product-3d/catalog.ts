@@ -89,9 +89,9 @@ export const PRODUCT_3D_MODELS: Product3DDefinition[] = [
   {
     id: 'model8-holocabinet',
     number: 8,
-    label: 'Meuble Holographique SN-1×3',
+    label: 'Meuble Holographique PXT-1×3',
     sourceFolder: '0Meuble-Holographique-SANNAN-SN-1×3',
-    appearance: 'Caisson holographique 3 hélices 615 mm SANNAN SN-1×3 & multi-splicing, rendu vidéo alpha, vue éclatée 3D et télémétrie temps réel.',
+    appearance: 'Caisson holographique 3 hélices 615 mm PIXIATECH PXT-1×3 & multi-splicing, rendu vidéo alpha, vue éclatée 3D et télémétrie temps réel.',
     thumbnail: '/product-3d/model8-holocabinet/assets/aistudio/favicon_f9979c15.png',
     supportsInstallationModes: false,
     supportsCurvature: false,

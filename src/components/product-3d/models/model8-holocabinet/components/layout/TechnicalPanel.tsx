@@ -48,7 +48,7 @@ export const TechnicalPanel: React.FC<TechnicalPanelProps> = ({
 
   return (
     <section
-      aria-label="Fiche technique SANNAN SN-1×3"
+      aria-label="Fiche technique PIXIATECH PXT-1×3"
       className="h-full min-h-[650px] bg-[#0a0c10]/45 backdrop-blur-md border border-white/[0.09] rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3"
     >
       {/* Top card header */}

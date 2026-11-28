@@ -8,6 +8,12 @@ import {
   type Product3DModelId,
 } from '@/components/product-3d/catalog';
 import type { Product3DModelNames } from '@/components/product-3d/model-names';
+import {
+  PRODUCT_3D_BACKGROUND_PHASES,
+  getModelBackgroundPhase,
+  type Product3DBackgroundPhase,
+  type Product3DConfigValue,
+} from '@/components/product-3d/config-context';
 import { Switch } from '@/components/ui/switch';
 import {
   PRESENTATION_3D_META,
@@ -17,7 +23,9 @@ import {
 interface Product3DConfigCardsProps {
   selectedModelId: string;
   names: Product3DModelNames;
+  config?: Product3DConfigValue | null;
   onModelChange: (id: Product3DModelId) => void;
+  onBackgroundChange?: (id: Product3DModelId, phase: Product3DBackgroundPhase) => void;
 }
 
 /**
@@ -28,7 +36,9 @@ interface Product3DConfigCardsProps {
 export function Product3DConfigCards({
   selectedModelId,
   names,
+  config,
   onModelChange,
+  onBackgroundChange,
 }: Product3DConfigCardsProps) {
   const [activationPulses, setActivationPulses] = useState<
     Partial<Record<Product3DModelId, number>>
@@ -110,6 +120,40 @@ export function Product3DConfigCards({
               </div>
 
               <div className="relative z-10 flex shrink-0 items-center gap-2 sm:gap-3">
+                {onBackgroundChange && (
+                  <div
+                    role="group"
+                    aria-label={`Couleur d'arrière-plan par défaut pour ${name}`}
+                    className="relative z-20 flex items-center gap-1 rounded-full border border-white/10 bg-black/40 px-1.5 py-1"
+                  >
+                    {PRODUCT_3D_BACKGROUND_PHASES.map((bg) => {
+                      const currentPhase = getModelBackgroundPhase(config, model.id);
+                      const isPhaseSelected = currentPhase === bg.id;
+                      return (
+                        <button
+                          key={bg.id}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onBackgroundChange(model.id, bg.id);
+                          }}
+                          aria-label={`${bg.number} · ${bg.label}`}
+                          aria-pressed={isPhaseSelected}
+                          title={`${bg.number} · ${bg.label}`}
+                          style={{ backgroundColor: bg.colorHex }}
+                          className={`flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold text-[#050608] transition-all cursor-pointer ${
+                            isPhaseSelected
+                              ? 'scale-110 ring-2 ring-white ring-offset-1 ring-offset-[#090B0E] opacity-100'
+                              : 'opacity-55 hover:opacity-100 hover:scale-105'
+                          }`}
+                        >
+                          {bg.number}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
                 <span
                   data-testid="admin-3d-on-off-indicator"
                   data-state={active ? 'on' : 'off'}
@@ -122,16 +166,18 @@ export function Product3DConfigCards({
                   {active ? 'ON' : 'OFF'}
                 </span>
 
-                <Switch
-                  checked={active}
-                  onCheckedChange={(next) => {
-                    if (next && !active) onModelChange(model.id);
-                  }}
-                  size="sm"
-                  sound={!active}
-                  aria-label={active ? `${name} est le modèle actif` : `Activer ${name}`}
-                  className="shrink-0 after:absolute after:-inset-y-2.5 after:inset-x-0 after:content-['']"
-                />
+                <div className="relative flex items-center">
+                  <Switch
+                    checked={active}
+                    onCheckedChange={(next) => {
+                      if (next && !active) onModelChange(model.id);
+                    }}
+                    size="sm"
+                    sound={!active}
+                    aria-label={active ? `${name} est le modèle actif` : `Activer ${name}`}
+                    className="shrink-0 after:absolute after:-inset-y-2.5 after:inset-x-0 after:content-['']"
+                  />
+                </div>
               </div>
             </div>
           </li>
