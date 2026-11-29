@@ -153,7 +153,7 @@ export default function App() {
             />
           </div>
 
-          <div className="lg:col-span-7 flex flex-col">
+          <div className="order-first lg:order-none lg:col-span-7 flex flex-col">
             <ViewerPanel
               modelId={modelId}
               onSelectModel={handleSelectModel}

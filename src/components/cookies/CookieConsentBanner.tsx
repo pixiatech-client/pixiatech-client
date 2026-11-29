@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
 import { MobileBottomSheet, useIsMobile } from '@/components/ui/bottom-sheet';
 import { GooSwitch } from '@/components/ui/goo-switch';
@@ -63,12 +62,7 @@ export interface CookiePreferences {
 const STORAGE_KEY = 'pixiatech_cookie_consent_v2';
 const CONSENT_DURATION_DAYS = 180; // 6 months as recommended by CNIL
 
-export function CookieConsentBanner() {
-  const pathname = usePathname();
-  // Accueil de l'application : pas de nav basse, cookies et robot Pixia se
-  // partagent les deux coins inférieurs. Toutes les autres pages (boutique,
-  // compte, web…) conservent la colonne flottante droite historique.
-  const isAppHome = pathname === '/';
+export function CookieConsentBanner({ hasBottomNav = false }: { hasBottomNav?: boolean } = {}) {
   const [mounted, setMounted] = useState(false);
   const [showBanner, setShowBanner] = useState(false);
   const [showModal, setShowModal] = useState(false);
@@ -378,17 +372,18 @@ export function CookieConsentBanner() {
 
       {/* 3. Raccourci de réouverture des préférences.
              PC : emplacement historique inchangé (bas gauche, z-40, fond /90).
-             Mobile (< 768px) : accueil = coin bas gauche (en face du robot),
-             autres pages = colonne flottante droite au-dessus de la nav basse. */}
+             Mobile (< 768px) : sans nav basse (accueil, pages web, produits…) = coin bas gauche
+             (en face du robot et du bouton retour en haut) ; avec nav basse (boutique, compte) =
+             colonne flottante droite au-dessus de la nav basse. */}
       {!showBanner && !showModal && (
         <button
           type="button"
           onClick={() => setShowModal(true)}
           className={cn(
             'fixed h-11 w-11 rounded-full bg-[#11110f]/90 hover:bg-[#1a1a17] text-[#a3a3a3] border border-[#272725] backdrop-blur-md shadow-lg flex items-center justify-center transition-all cursor-pointer group',
-            isAppHome
-              ? 'bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 right-auto z-[110]'
-              : 'bottom-[var(--pixia-floating-bottom)] right-[var(--pixia-page-gutter)] z-[110]',
+            hasBottomNav
+              ? 'bottom-[var(--pixia-floating-bottom)] right-[var(--pixia-page-gutter)] z-[110]'
+              : 'bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 right-auto z-[110]',
             'md:bottom-[max(1rem,env(safe-area-inset-bottom))] md:right-auto md:left-4 md:z-40'
           )}
           style={{ '--hover-color': 'var(--accent)' } as React.CSSProperties}

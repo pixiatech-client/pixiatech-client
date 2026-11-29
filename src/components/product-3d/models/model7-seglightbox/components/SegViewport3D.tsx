@@ -627,7 +627,7 @@ export const SegViewport3D: React.FC<SegViewport3DProps> = ({
       data-feet={showFeet ? 'on' : 'off'}
       data-cad={showCad ? 'on' : 'off'}
       data-hero-loaded={heroLoaded ? 'true' : 'false'}
-      className="relative h-full min-h-[420px] sm:min-h-[480px] lg:min-h-[540px] w-full overflow-hidden rounded-2xl border border-white/[0.12]"
+      className="order-first lg:order-none relative h-full min-h-[420px] sm:min-h-[480px] lg:min-h-[540px] w-full overflow-hidden rounded-2xl border border-white/[0.12]"
       style={{
         background: `radial-gradient(65% 58% at 52% 62%, ${currentAmbiance.blobB}, rgba(6, 8, 12, 0.96) 72%)`,
       }}

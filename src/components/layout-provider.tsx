@@ -237,7 +237,7 @@ export function LayoutProvider({
           </CartProvider>
           </ProfileProvider>
         </ThemeProvider>
-        {!isAdminPage && <CookieConsentBanner />}
+        {!isAdminPage && <CookieConsentBanner hasBottomNav={showBottomNav} />}
         {!isAdminPage && <AnalyticsTracker />}
         {/* Bouton retour en haut — visible sur toutes les pages.
             Sur mobile avec bottom nav, le bouton remonte de 80px pour ne pas chevaucher la nav. */}

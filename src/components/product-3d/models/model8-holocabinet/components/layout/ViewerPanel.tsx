@@ -127,7 +127,7 @@ export const ViewerPanel: React.FC<ViewerPanelProps> = ({
       data-state={telemetry.operationalState}
       data-model={modelId}
       data-theme={backgroundTheme}
-      className="relative h-full min-h-[600px] lg:h-[650px] bg-[#0a0c10]/38 border border-white/[0.09] rounded-2xl overflow-hidden flex flex-col"
+      className="relative h-full min-h-[440px] sm:min-h-[540px] lg:min-h-[600px] lg:h-[650px] bg-[#0a0c10]/38 border border-white/[0.09] rounded-2xl overflow-hidden flex flex-col"
     >
       <div
         ref={mountRef}
