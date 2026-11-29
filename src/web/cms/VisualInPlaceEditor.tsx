@@ -28,7 +28,9 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import {
+  findMediaViewport,
   findSectionKey,
+  findViewportMedia,
   getElementLinkKey,
   getRegisteredSections,
   getSectionNode,
@@ -436,18 +438,31 @@ export const VisualInPlaceEditor: React.FC = () => {
       .pixia-el-selected:not([data-cms-preview-state="hover"]):not([data-cms-preview-state="active"]) {
         box-shadow: 0 0 0 4px rgba(var(--ui-accent-rgb), 0.15) !important;
       }
+      /* Média sélectionné : ORANGE. Le cadre extérieur reste CYAN (voir ci-dessous). */
       .pixia-el-selected.pixia-el-media {
-        outline-color: #00E5FF !important;
-        box-shadow: 0 0 0 4px rgba(0, 229, 255, 0.18) !important;
+        outline-color: #FF9900 !important;
+        box-shadow: 0 0 0 4px rgba(255, 153, 0, 0.2) !important;
       }
       .pixia-el-selected.pixia-el-anchor {
         cursor: pointer !important;
       }
       .pixia-editable-img-hover {
-        outline: 3px dashed #00E5FF !important;
+        outline: 3px dashed #FF9900 !important;
         outline-offset: 3px !important;
         cursor: pointer !important;
         filter: brightness(1.08) !important;
+      }
+      /* Viewport (cadre extérieur) : CYAN, distinct de l'image à tous les niveaux. */
+      .pixia-cms-viewport-hover {
+        outline: 2px dashed #00E5FF !important;
+        outline-offset: 2px !important;
+        cursor: pointer !important;
+      }
+      .pixia-cms-viewport-selected {
+        outline: 2px solid #00E5FF !important;
+        outline-offset: 2px !important;
+        box-shadow: 0 0 0 4px rgba(0, 229, 255, 0.16) !important;
+        cursor: pointer !important;
       }
       [contenteditable="true"] {
         -webkit-text-fill-color: currentColor !important;
@@ -495,7 +510,32 @@ export const VisualInPlaceEditor: React.FC = () => {
       return isInsideCmsUi(el);
     };
 
-    type PickedTarget = { el: HTMLElement; sectionKey: string; media: boolean };
+    type PickedTarget = {
+      el: HTMLElement;
+      sectionKey: string;
+      media: boolean;
+      /** 'viewport' = cadre extérieur clippé, 'element' = image / texte historique. */
+      level: 'viewport' | 'element';
+      viewportEl?: HTMLElement;
+      imageEl?: HTMLElement;
+    };
+
+    // Mise en cache locale : findMediaViewport() lit getComputedStyle, inutile de
+    // le refaire à chaque mousemove sur la même image ou le même conteneur.
+    const mediaViewportCache = new WeakMap<HTMLElement, HTMLElement | null>();
+    const containerMediaCache = new WeakMap<HTMLElement, HTMLElement | null>();
+    const viewportForMedia = (media: HTMLElement, root: HTMLElement | null): HTMLElement | null => {
+      if (mediaViewportCache.has(media)) return mediaViewportCache.get(media) ?? null;
+      const vp = findMediaViewport(media, root);
+      mediaViewportCache.set(media, vp);
+      return vp;
+    };
+    const mediaForContainer = (container: HTMLElement, root: HTMLElement | null): HTMLElement | null => {
+      if (containerMediaCache.has(container)) return containerMediaCache.get(container) ?? null;
+      const media = findViewportMedia(container, root);
+      containerMediaCache.set(container, media);
+      return media;
+    };
 
     /**
      * Cible réellement sous le curseur, indépendamment des overlays
@@ -521,6 +561,33 @@ export const VisualInPlaceEditor: React.FC = () => {
         const contactKey = raw.getAttribute('data-contact-key');
         const sectionKey = getSectionKey(raw);
         if (!sectionKey && !contactKey) continue;
+        const root = sectionKey ? getSectionNode(sectionKey) : null;
+
+        // Zone VIDE du cadre : on teste le nœud SOUS le curseur AVANT de
+        // remonter vers une clé CMS explicite (ex. `project-card-N`). Sans cet
+        // ordre, la carte englobante volait la sélection du viewport intérieur.
+        // `mediaForContainer()` vérifie que le média a bien CE nœud pour cadre,
+        // donc un simple wrapper de texte ne peut pas être pris pour un viewport.
+        if (sectionKey && !contactKey && !isMediaElement(raw)) {
+          const frameMedia = mediaForContainer(raw, root);
+          if (frameMedia) {
+            const mr = frameMedia.getBoundingClientRect();
+            // La photo reste prioritaire sur son cadre quand le curseur est
+            // dessus (même si un overlay de texte est au-dessus dans la pile).
+            // La zone VIDE du cadre, elle, sélectionne bien le conteneur.
+            if (x >= mr.left && x <= mr.right && y >= mr.top && y <= mr.bottom) {
+              return {
+                el: frameMedia,
+                sectionKey,
+                media: true,
+                level: 'element',
+                viewportEl: raw,
+                imageEl: frameMedia,
+              };
+            }
+            return { el: raw, sectionKey, media: false, level: 'viewport', viewportEl: raw, imageEl: frameMedia };
+          }
+        }
 
         if (isMediaElement(raw)) {
           if (sectionKey) {
@@ -541,24 +608,39 @@ export const VisualInPlaceEditor: React.FC = () => {
                 continue;
               }
             }
-            return { el: raw, sectionKey, media: true };
+            return {
+              el: raw,
+              sectionKey,
+              media: true,
+              level: 'element',
+              viewportEl: viewportForMedia(raw, root) ?? undefined,
+              imageEl: raw,
+            };
           }
           continue;
         }
 
-        const root = sectionKey ? getSectionNode(sectionKey) : null;
         const keyed = closestExplicitKeyElement(raw, root);
-        if (keyed) return { el: keyed, sectionKey: sectionKey || '', media: false };
+        if (keyed) {
+          // Le conteneur porte parfois une clé CMS explicite : c'est toujours
+          // le viewport qu'on veut sélectionner, pas un texte parasite.
+          const keyedMedia = mediaForContainer(keyed, root);
+          if (keyedMedia) {
+            return { el: keyed, sectionKey: sectionKey || '', media: false, level: 'viewport', viewportEl: keyed, imageEl: keyedMedia };
+          }
+          return { el: keyed, sectionKey: sectionKey || '', media: false, level: 'element' };
+        }
 
         if (sectionKey && isSimpleTextElement(raw)) {
-          return { el: raw, sectionKey, media: false };
+          return { el: raw, sectionKey, media: false, level: 'element' };
         }
 
         const clickable = (raw.closest('button, a, [role="button"]') as HTMLElement | null) ||
           (raw.tagName === 'BUTTON' || raw.tagName === 'A' ? raw : null);
         if (sectionKey && clickable) {
-          return { el: raw.innerText ? raw : clickable, sectionKey, media: false };
+          return { el: raw.innerText ? raw : clickable, sectionKey, media: false, level: 'element' };
         }
+
       }
       return null;
     };
@@ -567,7 +649,11 @@ export const VisualInPlaceEditor: React.FC = () => {
     const clearHover = () => {
       const prev = hoveredElementRef.current;
       if (prev) {
-        prev.classList.remove('pixia-editable-img-hover', 'pixia-editable-text-hover');
+        prev.classList.remove(
+          'pixia-editable-img-hover',
+          'pixia-editable-text-hover',
+          'pixia-cms-viewport-hover'
+        );
         hoveredElementRef.current = null;
       }
     };
@@ -578,18 +664,38 @@ export const VisualInPlaceEditor: React.FC = () => {
       const picked = pickAtPoint(e.clientX, e.clientY);
       if (!picked) return;
       hoveredElementRef.current = picked.el;
-      picked.el.classList.add(
-        picked.media ? 'pixia-editable-img-hover' : 'pixia-editable-text-hover'
-      );
+      if (picked.level === 'viewport') {
+        picked.el.classList.add('pixia-cms-viewport-hover');
+      } else {
+        picked.el.classList.add(
+          picked.media ? 'pixia-editable-img-hover' : 'pixia-editable-text-hover'
+        );
+      }
     };
 
     const handleMouseOut = (e: MouseEvent) => {
       const prev = hoveredElementRef.current;
       const rel = e.relatedTarget as HTMLElement | null;
       if (prev && (!rel || !prev.contains(rel))) {
-        prev.classList.remove('pixia-editable-img-hover', 'pixia-editable-text-hover');
+        prev.classList.remove(
+          'pixia-editable-img-hover',
+          'pixia-editable-text-hover',
+          'pixia-cms-viewport-hover'
+        );
         hoveredElementRef.current = null;
       }
+    };
+
+    /** Nettoie les deux niveaux de sélection (image ET viewport) en un seul geste. */
+    const clearSelectionClasses = () => {
+      document.querySelectorAll('.pixia-el-selected, .pixia-cms-viewport-selected').forEach((el) => {
+        el.classList.remove(
+          'pixia-el-selected',
+          'pixia-el-anchor',
+          'pixia-el-media',
+          'pixia-cms-viewport-selected'
+        );
+      });
     };
 
     // 2. Click Handler Universel avec interception de navigation
@@ -705,14 +811,38 @@ export const VisualInPlaceEditor: React.FC = () => {
       const clickableElementKey = clickableParent ? resolveElementKey(clickableParent, sectionRoot) : undefined;
       const isMediaTarget = picked.media;
 
+      // Mode A — Cadre extérieur sélectionné. Clic dans la zone VIDE du viewport :
+      // on ne touche ni à l'image ni à ses dimensions. Les poignées de la barre
+      // flottante porteront alors sur CE conteneur (clé DOM propre, stockage
+      // `_elements[clé].width/height`) et jamais sur le média intérieur.
+      if (picked.level === 'viewport') {
+        e.preventDefault();
+        e.stopPropagation();
+        setSelectedBlockId(sectionKey);
+        clearSelectionClasses();
+        target.classList.add('pixia-cms-viewport-selected');
+        setSelectedElement({
+          el: target,
+          clickableEl: null,
+          sectionKey,
+          elementKey,
+          clickableElementKey: undefined,
+          linkKey: null,
+          clickableLinkKey: null,
+          kind: 'text',
+          level: 'viewport',
+          viewportEl: target,
+          imageEl: picked.imageEl ?? null,
+        });
+        return;
+      }
+
       // Sélection de la section
       setSelectedBlockId(sectionKey);
 
       // Ancrage visuel : la barre flottante doit pointer sur un élément
       // identifiable. On nettoie l'ancienne sélection puis on marque la nouvelle.
-      for (const prev of Array.from(document.querySelectorAll('.pixia-el-selected'))) {
-        prev.classList.remove('pixia-el-selected', 'pixia-el-anchor', 'pixia-el-media');
-      }
+      clearSelectionClasses();
       target.classList.add('pixia-el-selected');
       if (clickableParent) target.classList.add('pixia-el-anchor');
       if (isMediaTarget) target.classList.add('pixia-el-media');
@@ -725,25 +855,32 @@ export const VisualInPlaceEditor: React.FC = () => {
         ? 'button'
         : 'text';
 
-      // Sélection de l'élément pour la toolbar flottante
+      // Sélection de l'élément pour la toolbar flottante.
+      // Pour un média, le lien/bouton englobant n'est PAS une cible de style :
+      // sinon redimensionner la photo étirait aussi la carte et son cadre.
       setSelectedElement({
         el: target,
-        clickableEl: clickableParent,
+        clickableEl: isMediaTarget ? null : clickableParent,
         sectionKey,
         elementKey,
-        clickableElementKey,
+        clickableElementKey: isMediaTarget ? undefined : clickableElementKey,
         // Seul `data-cms-link-key` désigne une destination. `data-slide-field`
         // sert uniquement à distinguer la sélection d'un slide à l'autre.
         linkKey: getElementLinkKey(target),
         clickableLinkKey: clickableParent ? getElementLinkKey(clickableParent) : null,
         kind: resolvedKind,
+        level: 'element',
+        viewportEl: picked.viewportEl ?? null,
+        imageEl: picked.imageEl ?? (isMediaTarget ? target : null),
       });
 
-      // Cas 1: Clic sur une image ou vidéo
+      // Cas 1: Clic sur une image ou vidéo — on GARDE la sélection et ses
+      // poignées de redimensionnement. Le remplacement du média reste une action
+      // explicite via le bouton « Remplacer l'image » de la barre flottante :
+      // l'ouverture automatique de la modale empêchait d'atteindre les poignées.
       if (isMediaTarget) {
         e.preventDefault();
         e.stopPropagation();
-        openImageModalForElement(target);
         return;
       }
 
@@ -798,7 +935,11 @@ export const VisualInPlaceEditor: React.FC = () => {
             editableTarget.tagName === 'TEXTAREA' ||
             computedWs === 'pre-line' ||
             computedWs === 'pre-wrap' ||
-            editableTarget.hasAttribute('data-multiline');
+            editableTarget.hasAttribute('data-multiline') ||
+            // Titres sur deux lignes (`<br>` dans le JSX) : Entrée doit créer
+            // une vraie ligne, pas valider l'édition prématurément.
+            editableTarget.querySelector('br, wbr') !== null ||
+            (editableTarget.textContent || '').includes('\n');
           if (!isMultiLine && !ev.shiftKey) {
             ev.preventDefault();
             editableTarget.blur();
@@ -863,6 +1004,8 @@ export const VisualInPlaceEditor: React.FC = () => {
     // 3. Désélection : Échap ou clic sur une zone neutre.
     const handleDeselectKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        clearSelectionClasses();
+        clearHover();
         setSelectedElement(null);
         setGroupItems([]);
         setGroupBox(null);
@@ -873,6 +1016,8 @@ export const VisualInPlaceEditor: React.FC = () => {
       const target = e.target as Element | null;
       if (target && isCmsTarget(target)) return;
       if (!target || target === document.body) {
+        clearSelectionClasses();
+        clearHover();
         setSelectedElement(null);
         setGroupItems([]);
         setGroupBox(null);

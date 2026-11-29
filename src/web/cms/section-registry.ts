@@ -206,6 +206,67 @@ export function isMediaElement(el: HTMLElement): boolean {
 }
 
 /**
+ * Cadre extérieur (viewport) d'un média.
+ *
+ * On remonte depuis l'image vers la racine de section et on s'arrête au premier
+ * ancêtre qui CLIPPE son contenu (`overflow: hidden`) : c'est la fenêtre de
+ * visualisation. À défaut, on retient le premier ancêtre positionné, qui joue
+ * le même rôle de repère. On ne franchit jamais la section ni l'UI d'admin.
+ *
+ * Aucun wrapper n'est créé : le nœud existe déjà dans le composant React, donc
+ * la sélection reste stable après re-render (contrairement à un div injecté).
+ */
+export function findMediaViewport(el: HTMLElement, sectionRoot?: HTMLElement | null): HTMLElement | null {
+  if (typeof window === 'undefined') return null;
+  let cur: HTMLElement | null = el.parentElement;
+  let positioned: HTMLElement | null = null;
+
+  while (cur && cur !== sectionRoot && cur !== document.body) {
+    if (isInsideCmsUi(cur)) return positioned;
+    let cs: CSSStyleDeclaration;
+    try {
+      cs = window.getComputedStyle(cur);
+    } catch {
+      break;
+    }
+    if (cs.overflowX === 'hidden' || cs.overflowY === 'hidden') {
+      // Les sections enveloppent souvent l'image dans un calque
+      // `position:absolute; inset:0` : il suit la taille du parent et ne clippe
+      // donc rien de visible. Le "cadre" que l'administrateur veut redimensionner
+      // est le conteneur suivant, celui qui porte la hauteur visible.
+      const isStretchWrapper =
+        cs.position === 'absolute' &&
+        cs.top === '0px' && cs.right === '0px' &&
+        cs.bottom === '0px' && cs.left === '0px';
+      if (!isStretchWrapper) return cur;
+    }
+    if (
+      !positioned &&
+      cur.tagName !== 'SECTION' &&
+      (cs.position === 'relative' || cs.position === 'absolute')
+    ) {
+      positioned = cur;
+    }
+    cur = cur.parentElement;
+  }
+
+  return positioned;
+}
+
+/**
+ * Inverse de `findMediaViewport` : média dont le conteneur donné est le cadre.
+ * Utilisé quand le clic porte sur la zone VIDE du viewport (pas sur l'image).
+ */
+export function findViewportMedia(container: HTMLElement, sectionRoot?: HTMLElement | null): HTMLElement | null {
+  const media = Array.from(container.querySelectorAll('img, video')) as HTMLElement[];
+  for (const el of media) {
+    if (isInsideCmsUi(el)) continue;
+    if (findMediaViewport(el, sectionRoot) === container) return el;
+  }
+  return null;
+}
+
+/**
  * Décoratif / technique : jamais éditable (icônes SVG, contenus cachés aux
  * lecteurs d'écran, balises non textuelles). L'utilisateur a demandé d'exclure
  * les libellés SVG/canvas du périmètre CMS.
@@ -228,14 +289,20 @@ function hasDirectVisibleText(el: HTMLElement): boolean {
 }
 
 /**
- * Élément « feuille de texte » éditable directement : porteur de texte direct
- * et sans enfant élément. La contrainte `childElementCount === 0` garantit
- * qu'écrire `textContent` ne détruit jamais de <br>/<span> (aucun conflit avec
- * la réconciliation React).
+ * Élément « feuille de texte » éditable directement : porteur de texte direct,
+ * sans autre enfant élément que des sauts de ligne. Ainsi écrire `textContent`
+ * ne détruit jamais de <span>/<a> (aucun conflit avec la réconciliation React),
+ * tout en autorisant les titres sur deux lignes.
  */
 export function isSimpleTextElement(el: HTMLElement): boolean {
   if (isDecorativeOrTechnical(el)) return false;
-  if (el.childElementCount > 0) return false;
+  // Un `<br>` (ou `<wbr>`) n'est qu'un saut de ligne, pas du balisage de
+  // mise en forme : un titre tel que « Donnons vie à <br>votre affichage. »
+  // reste une feuille de texte éditable. Sans cette exception, le clic
+  // sélectionnait tout au plus la section et le titre restait figé.
+  for (const child of Array.from(el.children)) {
+    if (child.tagName !== 'BR' && child.tagName !== 'WBR') return false;
+  }
   return hasDirectVisibleText(el);
 }
 
@@ -293,6 +360,16 @@ export type SelectedElement = {
   linkKey?: string | null;
   clickableLinkKey?: string | null;
   kind: 'text' | 'media' | 'button' | 'link';
+  /**
+   * Niveau de sélection d'un média.
+   * - 'element' : l'image elle-même (contour orange, poignées qui modifient l'image).
+   * - 'viewport' : le cadre extérieur qui la contient (contour cyan, poignées qui
+   *   modifient uniquement la fenêtre de visualisation).
+   * Par défaut 'element' : tout le comportement historique reste inchangé.
+   */
+  level?: 'viewport' | 'element';
+  viewportEl?: HTMLElement | null;
+  imageEl?: HTMLElement | null;
 };
 
 let selectedElement: SelectedElement | null = null;
@@ -324,6 +401,7 @@ export function setSelectedElement(next: SelectedElement | null): void {
       next !== null &&
       selectedElement.el === next.el &&
       selectedElement.elementKey === next.elementKey &&
+      selectedElement.level === next.level &&
       contextKey(selectedElement, false) === contextKey(next, false) &&
       contextKey(selectedElement, true) === contextKey(next, true));
   if (same) return;

@@ -48,32 +48,45 @@ export const FeaturesSection: React.FC<FeaturesSectionProps> = ({ lang = 'FR', d
   // grille passe en pleine largeur au lieu d'afficher un cadre noir vide.
   const hasStageImages = Boolean(visualUrl) || featureList.some((item) => item.img);
 
-  // IntersectionObserver tracking which step is at eye level (~45% of viewport)
-  // Avoids per-scroll getBoundingClientRect() layout thrashing.
+  // Suit l'étape la plus proche du niveau des yeux pendant le défilement.
+  // L'ancien IntersectionObserver (rootMargin -42%/-48%) ne déclenchait aucun
+  // changement d'état au scroll dans le navigateur : les 7 visuels restaient
+  // figés sur la première image. Le calcul direct reste fiable (7 étapes
+  // seulement) et reste throttlé pour éviter de lire la géométrie à chaque event.
   useEffect(() => {
-    if (typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') return;
-    const els = stepRefs.current;
-    if (!els.length) return;
+    if (typeof window === 'undefined') return;
+    let lastRun = 0;
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (isClickingRef.current) return;
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          const idx = els.indexOf(entry.target as HTMLDivElement);
-          if (idx !== -1) {
-            setActiveIndex((prev) => (prev !== idx ? idx : prev));
-          }
+    const syncActiveFromScroll = () => {
+      if (isClickingRef.current) return;
+      const now = Date.now();
+      if (now - lastRun < 50) return;
+      lastRun = now;
+
+      const els = stepRefs.current.filter(Boolean) as HTMLDivElement[];
+      if (!els.length) return;
+
+      const eyeLine = window.innerHeight * 0.47;
+      let bestIndex = 0;
+      let bestDistance = Infinity;
+      els.forEach((el, idx) => {
+        const r = el.getBoundingClientRect();
+        const distance = Math.abs(r.top + r.height / 2 - eyeLine);
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          bestIndex = idx;
         }
-      },
-      { rootMargin: '-42% 0px -48% 0px', threshold: 0 }
-    );
+      });
+      setActiveIndex((prev) => (prev === bestIndex ? prev : bestIndex));
+    };
 
-    els.forEach((el) => {
-      if (el) observer.observe(el);
-    });
-
-    return () => observer.disconnect();
+    syncActiveFromScroll();
+    window.addEventListener('scroll', syncActiveFromScroll, { passive: true });
+    window.addEventListener('resize', syncActiveFromScroll);
+    return () => {
+      window.removeEventListener('scroll', syncActiveFromScroll);
+      window.removeEventListener('resize', syncActiveFromScroll);
+    };
   }, [featureList.length]);
 
   const handleStepClick = (index: number) => {

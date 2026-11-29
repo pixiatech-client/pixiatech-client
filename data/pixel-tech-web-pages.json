@@ -3652,12 +3652,19 @@
       "id": "product__ecrans-led-interieurs",
       "name": "Nouveau produit 2",
       "slug": "/web/product/ecrans-led-interieurs",
-      "updatedAt": "2026-11-29T12:38:16.794Z",
+      "updatedAt": "2026-11-29T16:59:10.653Z",
       "sections": {
         "next": {
           "_elements": {
             "div:2/section:1/div:1/div:2/h2:1": {
               "text": "Donnons vie à\nvotre affichage. Ça c'est bien je peux je vais prendre ça ça ça marche parfaitement c'est intuitif c'est correct on va prendre cette logique là et la mélanger avec cette ce style là attends voir je vais je vais faire un truc"
+            }
+          },
+          "_responsive": {
+            "tablet": {
+              "height": 671,
+              "minHeight": 671,
+              "paddingBottom": 82
             }
           }
         },
@@ -3736,13 +3743,32 @@
           "subtitle": "",
           "primaryCta": "CONFIGURER MON PROJET",
           "minHeight": 833,
-          "paddingBottom": 184
+          "paddingBottom": 184,
+          "_responsive": {
+            "mobile": {
+              "height": 841,
+              "minHeight": 841,
+              "paddingBottom": 53
+            }
+          }
         },
         "overview": {
           "_elements": {
             "description": {
               "width": "642px",
-              "offsetX": -70
+              "offsetX": -70,
+              "_responsive": {
+                "tablet": {
+                  "offsetX": 3,
+                  "offsetY": -22,
+                  "width": "678px"
+                },
+                "mobile": {
+                  "width": "326px",
+                  "offsetX": 12,
+                  "offsetY": -3
+                }
+              }
             },
             "title": {
               "offsetX": -3,
@@ -3754,6 +3780,11 @@
                   "width": "343px",
                   "offsetX": 6,
                   "offsetY": 17
+                },
+                "tablet": {
+                  "offsetX": -4,
+                  "offsetY": -15,
+                  "width": "700px"
                 }
               }
             },
@@ -3833,9 +3864,14 @@
           "paddingBottom": 79,
           "_responsive": {
             "mobile": {
-              "height": 2000,
-              "minHeight": 2000,
-              "paddingBottom": 774
+              "height": 2483,
+              "minHeight": 2483,
+              "paddingBottom": 1257
+            },
+            "tablet": {
+              "height": 2382,
+              "minHeight": 2382,
+              "paddingBottom": 904
             }
           }
         },
@@ -3898,6 +3934,38 @@
             },
             "section:1/div:1/div:3/div:2/div:3/div:2": {
               "text_fr": " Intégration sur mesure"
+            },
+            "div:1/div:1/div:1/main:1/div:1/div:1/section:1/div:2/div:1/div:1/div:1/span:2": {
+              "_responsive": {
+                "mobile": {
+                  "offsetX": 39,
+                  "offsetY": 1
+                }
+              }
+            },
+            "div:1/div:1/div:1/main:1/div:1/div:1/section:1/div:2/div:1/div:1/div:1/span:1": {
+              "_responsive": {
+                "mobile": {
+                  "offsetX": 32,
+                  "offsetY": 0
+                }
+              }
+            },
+            "div:1/div:1/div:1/div:1/main:1/div:1/div:1/section:1/div:2/div:1/div:2/span:2": {
+              "_responsive": {
+                "mobile": {
+                  "offsetX": -32,
+                  "offsetY": 2
+                }
+              }
+            },
+            "div:1/div:1/div:1/main:1/div:1/div:1/section:1/div:2/div:1/div:1/div:3/p:1": {
+              "_responsive": {
+                "mobile": {
+                  "offsetX": 30,
+                  "offsetY": 2
+                }
+              }
             }
           },
           "bgParallax": false,
@@ -3906,14 +3974,14 @@
           "paddingBottom": 0,
           "_responsive": {
             "tablet": {
-              "height": 1243,
-              "minHeight": 1243,
-              "paddingBottom": 226
+              "height": 1295,
+              "minHeight": 1295,
+              "paddingBottom": 0
             },
             "mobile": {
-              "height": 1110,
-              "minHeight": 1110,
-              "paddingBottom": 0
+              "height": 1378,
+              "minHeight": 1378,
+              "paddingBottom": 132
             }
           }
         },
@@ -4063,7 +4131,19 @@
                 "gradientEndColor": "#000000",
                 "gradientEndOpacity": 85,
                 "gradientDirection": "to bottom"
-              }
+              },
+              "_responsive": {
+                "tablet": {
+                  "width": "100%",
+                  "offsetX": 0,
+                  "height": "419px"
+                }
+              },
+              "width": "723px",
+              "offsetX": 0,
+              "height": "453px",
+              "minHeight": "453px",
+              "overflow": "hidden"
             },
             "section:1/div:1/div:2/div:1/div:1/div:2/img:1": {
               "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2FImage_ChatGPT_7_oct._2026__09_21_08_2589d.png?alt=media",
@@ -4078,7 +4158,11 @@
                 "gradientEndColor": "#000000",
                 "gradientEndOpacity": 85,
                 "gradientDirection": "to bottom"
-              }
+              },
+              "width": "723px",
+              "height": "453px",
+              "minHeight": "453px",
+              "overflow": "hidden"
             },
             "section:1/div:1/div:2/div:1/div:1/div:3/img:1": {
               "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2F622558f1-6708-48f7-83de-09f33db2a3ea_p6maw.webp?alt=media",
@@ -4093,7 +4177,11 @@
                 "gradientEndColor": "#000000",
                 "gradientEndOpacity": 85,
                 "gradientDirection": "to bottom"
-              }
+              },
+              "width": "723px",
+              "height": "453px",
+              "minHeight": "453px",
+              "overflow": "hidden"
             },
             "section:1/div:1/div:2/div:1/div:1/div:4/img:1": {
               "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2FImage_ChatGPT_7_oct._2026__09_37_58_5nmw8.png?alt=media",
@@ -4108,7 +4196,11 @@
                 "gradientEndColor": "#000000",
                 "gradientEndOpacity": 85,
                 "gradientDirection": "to bottom"
-              }
+              },
+              "width": "723px",
+              "height": "453px",
+              "minHeight": "453px",
+              "overflow": "hidden"
             },
             "section:1/div:1/div:2/div:1/div:1/div:5/img:1": {
               "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2F0eb9c5bf-5b24-49e3-b7a4-83f25e9782b0_7z5cs.png?alt=media",
@@ -4123,7 +4215,11 @@
                 "gradientEndColor": "#000000",
                 "gradientEndOpacity": 85,
                 "gradientDirection": "to bottom"
-              }
+              },
+              "width": "723px",
+              "height": "453px",
+              "minHeight": "453px",
+              "overflow": "hidden"
             },
             "section:1/div:1/div:2/div:1/div:1/div:6/img:1": {
               "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2F58814e3e-9854-49cb-991e-5057556a17ae_ctozi.png?alt=media",
@@ -4138,7 +4234,11 @@
                 "gradientEndColor": "#000000",
                 "gradientEndOpacity": 85,
                 "gradientDirection": "to bottom"
-              }
+              },
+              "width": "723px",
+              "height": "453px",
+              "minHeight": "453px",
+              "overflow": "hidden"
             },
             "section:1/div:1/div:2/div:1/div:1/div:7/img:1": {
               "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2Fd9f7ae8c-10f9-467a-b289-dda5dcc9f452_ouwjz.png?alt=media",
@@ -4153,10 +4253,68 @@
                 "gradientEndColor": "#000000",
                 "gradientEndOpacity": 85,
                 "gradientDirection": "to bottom"
-              }
+              },
+              "width": "723px",
+              "height": "453px",
+              "minHeight": "453px",
+              "overflow": "hidden"
             },
             "title": {
               "fontSize": "43.546px"
+            },
+            "section:1/div:1/div:2/div:1/div:1": {
+              "_responsive": {
+                "tablet": {
+                  "width": "700px",
+                  "overflow": "hidden"
+                }
+              },
+              "width": "723px",
+              "overflow": "hidden",
+              "minHeight": "453px",
+              "height": "441px"
+            },
+            "section:1/div:1/div:2/div:2/div:1/div:1/img:1": {
+              "width": "723px",
+              "height": "453px",
+              "minHeight": "453px",
+              "overflow": "hidden"
+            },
+            "section:1/div:1/div:2/div:2/div:2/div:1/img:1": {
+              "width": "723px",
+              "height": "453px",
+              "minHeight": "453px",
+              "overflow": "hidden"
+            },
+            "section:1/div:1/div:2/div:2/div:3/div:1/img:1": {
+              "width": "723px",
+              "height": "453px",
+              "minHeight": "453px",
+              "overflow": "hidden"
+            },
+            "section:1/div:1/div:2/div:2/div:4/div:1/img:1": {
+              "width": "723px",
+              "height": "453px",
+              "minHeight": "453px",
+              "overflow": "hidden"
+            },
+            "section:1/div:1/div:2/div:2/div:5/div:1/img:1": {
+              "width": "723px",
+              "height": "453px",
+              "minHeight": "453px",
+              "overflow": "hidden"
+            },
+            "section:1/div:1/div:2/div:2/div:6/div:1/img:1": {
+              "width": "723px",
+              "height": "453px",
+              "minHeight": "453px",
+              "overflow": "hidden"
+            },
+            "section:1/div:1/div:2/div:2/div:7/div:1/img:1": {
+              "width": "723px",
+              "height": "453px",
+              "minHeight": "453px",
+              "overflow": "hidden"
             }
           },
           "title": "Des solutions LED pour chaque environnement professionnel.",
@@ -4173,7 +4331,14 @@
           "feature_5_title": "Centres de contrôle",
           "feature_5_desc": "Visualisation des données, supervision et affichage opérationnel.",
           "feature_6_title": "Espaces événementiels permanents",
-          "feature_6_desc": "Décors numériques et installations visuelles intégrées."
+          "feature_6_desc": "Décors numériques et installations visuelles intégrées.",
+          "_responsive": {
+            "tablet": {
+              "height": 1970,
+              "minHeight": 1970,
+              "paddingBottom": 40
+            }
+          }
         },
         "header": {
           "_elements": {
@@ -4257,6 +4422,170 @@
                 "gradientEndColor": "#000000",
                 "gradientEndOpacity": 85,
                 "gradientDirection": "to bottom"
+              }
+            }
+          }
+        },
+        "footer": {
+          "_elements": {
+            "footer_col1_title": {
+              "_responsive": {
+                "tablet": {
+                  "offsetX": 0,
+                  "offsetY": 29
+                }
+              }
+            },
+            "footer_col1_link_1": {
+              "_responsive": {
+                "tablet": {
+                  "offsetX": 0,
+                  "offsetY": 29
+                }
+              }
+            },
+            "footer_col1_link_2": {
+              "_responsive": {
+                "tablet": {
+                  "offsetX": 0,
+                  "offsetY": 29
+                }
+              }
+            },
+            "footer_col1_link_3": {
+              "_responsive": {
+                "tablet": {
+                  "offsetX": 0,
+                  "offsetY": 29
+                }
+              }
+            },
+            "footer_col1_link_4": {
+              "_responsive": {
+                "tablet": {
+                  "offsetX": 0,
+                  "offsetY": 29
+                }
+              }
+            },
+            "footer_col1_all_series": {
+              "_responsive": {
+                "tablet": {
+                  "offsetX": 0,
+                  "offsetY": 29
+                }
+              }
+            },
+            "footer_col2_title": {
+              "_responsive": {
+                "tablet": {
+                  "offsetX": 0,
+                  "offsetY": 29
+                }
+              }
+            },
+            "footer_col2_link_1": {
+              "_responsive": {
+                "tablet": {
+                  "offsetX": 0,
+                  "offsetY": 29
+                }
+              }
+            },
+            "footer_col2_link_2": {
+              "_responsive": {
+                "tablet": {
+                  "offsetX": 0,
+                  "offsetY": 29
+                }
+              }
+            },
+            "footer_col2_link_3": {
+              "_responsive": {
+                "tablet": {
+                  "offsetX": 0,
+                  "offsetY": 29
+                }
+              }
+            },
+            "footer_col2_link_4": {
+              "_responsive": {
+                "tablet": {
+                  "offsetX": 0,
+                  "offsetY": 29
+                }
+              }
+            },
+            "footer_col3_title": {
+              "_responsive": {
+                "tablet": {
+                  "offsetX": 0,
+                  "offsetY": 29
+                }
+              }
+            },
+            "footer_col3_link_1": {
+              "_responsive": {
+                "tablet": {
+                  "offsetX": 0,
+                  "offsetY": 29
+                }
+              }
+            },
+            "footer_col3_link_2": {
+              "_responsive": {
+                "tablet": {
+                  "offsetX": 0,
+                  "offsetY": 29
+                }
+              }
+            },
+            "footer_col3_link_3": {
+              "_responsive": {
+                "tablet": {
+                  "offsetX": 0,
+                  "offsetY": 29
+                }
+              }
+            },
+            "footer_col3_start_project": {
+              "_responsive": {
+                "tablet": {
+                  "offsetX": 0,
+                  "offsetY": 29
+                }
+              }
+            },
+            "footer_col4_title": {
+              "_responsive": {
+                "tablet": {
+                  "offsetX": 0,
+                  "offsetY": 29
+                }
+              }
+            },
+            "footer_col4_address": {
+              "_responsive": {
+                "tablet": {
+                  "offsetX": 0,
+                  "offsetY": 29
+                }
+              }
+            },
+            "footer_col4_linkedin": {
+              "_responsive": {
+                "tablet": {
+                  "offsetX": 0,
+                  "offsetY": 29
+                }
+              }
+            },
+            "footer_col4_instagram": {
+              "_responsive": {
+                "tablet": {
+                  "offsetX": 0,
+                  "offsetY": 29
+                }
               }
             }
           }
@@ -5031,5 +5360,5 @@
     "backendApiUrl": "/api/site-web",
     "cmsEditorAutoSave": false
   },
-  "updatedAt": "2026-11-29T12:44:56.750Z"
+  "updatedAt": "2026-11-29T16:59:10.739Z"
 }

@@ -178,11 +178,10 @@ export function DimensionsConfiguratorStep({
               key={opt.id}
               type="button"
               onClick={() => setShape(opt.id)}
-              className={`flex flex-col items-center justify-center gap-1 rounded-xl border px-2 py-2 text-center transition-all cursor-pointer ${
-                active
-                  ? 'border-[#38BDF8]/70 bg-[#38BDF8]/14 text-white shadow-[0_0_12px_rgba(56,189,248,0.18)]'
-                  : 'border-white/10 bg-[#151519] text-[#A1A1AA] hover:border-white/25 hover:text-white'
-              }`}
+              className={`flex flex-col items-center justify-center gap-1 rounded-xl border px-2 py-2 text-center transition-all cursor-pointer ${active
+                ? 'border-[#38BDF8]/70 bg-[#38BDF8]/14 text-white shadow-[0_0_12px_rgba(56,189,248,0.18)]'
+                : 'border-white/10 bg-[#151519] text-[#A1A1AA] hover:border-white/25 hover:text-white'
+                }`}
             >
               <span className={active ? 'text-[#38BDF8]' : 'text-[#8E8E98]'}>
                 {renderShapeIcon(opt.id)}
@@ -245,11 +244,10 @@ export function DimensionsConfiguratorStep({
                 setWidthStr(String(preset.w));
                 setHeightStr(String(preset.h));
               }}
-              className={`rounded-lg border px-2 py-1 text-[10.5px] font-mono tabular-nums transition-colors cursor-pointer ${
-                isCurrent
-                  ? 'border-[#38BDF8] bg-[#38BDF8]/15 text-[#BAE6FD] font-semibold'
-                  : 'border-white/10 bg-[#141417] text-[#A1A1AA] hover:text-white hover:border-white/25'
-              }`}
+              className={`rounded-lg border px-2 py-1 text-[10.5px] font-mono tabular-nums transition-colors cursor-pointer ${isCurrent
+                ? 'border-[#38BDF8] bg-[#38BDF8]/15 text-[#BAE6FD] font-semibold'
+                : 'border-white/10 bg-[#141417] text-[#A1A1AA] hover:text-white hover:border-white/25'
+                }`}
             >
               {preset.label}
             </button>

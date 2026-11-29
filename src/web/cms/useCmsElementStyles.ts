@@ -105,6 +105,8 @@ export type ElementStyle = {
   width?: string;
   height?: string;
   minHeight?: string;
+  /** Cadrage du viewport d'un média : `hidden` quand la fenêtre doit couper l'image. */
+  overflow?: string;
   offsetX?: number;
   offsetY?: number;
   cloneOf?: string;
@@ -729,6 +731,16 @@ export function applyElementStyle(el: HTMLElement, style: ElementStyle, lang?: s
   if (resolvedText !== undefined && el.textContent !== resolvedText) {
     el.textContent = resolvedText;
   }
+  // Un texte CMS issu d'un titre coupé par un `<br>` est enregistré avec un
+  // saut de ligne (`\n`). Sans `white-space: pre-line`, `textContent` écraserait
+  // les deux lignes en une seule à l'affichage public.
+  if (resolvedText !== undefined && /[\r\n]/.test(resolvedText)) {
+    el.style.setProperty('white-space', 'pre-line');
+    el.setAttribute('data-cms-multiline', '1');
+  } else if (el.getAttribute('data-cms-multiline') === '1') {
+    el.style.removeProperty('white-space');
+    el.removeAttribute('data-cms-multiline');
+  }
   if (style.src !== undefined && el.getAttribute('src') !== style.src) {
     el.setAttribute('src', style.src);
     if (el.tagName === 'IMG') {
@@ -816,6 +828,16 @@ export function applyElementStyle(el: HTMLElement, style: ElementStyle, lang?: s
     if (el.parentElement && (el.parentElement.tagName === 'P' || el.parentElement.classList.contains('ct-hero-lede'))) {
       el.parentElement.style.removeProperty('max-width');
     }
+  }
+
+  // Viewport d'un média : le contenu doit être coupé aux limites du cadre quand
+  // on le réduit. On ne touche à `overflow` que si c'est bien le CMS qui l'a posé.
+  if (style.overflow !== undefined) {
+    el.style.setProperty('overflow', style.overflow, 'important');
+    el.setAttribute('data-cms-overflow', '1');
+  } else if (el.getAttribute('data-cms-overflow') === '1') {
+    el.style.removeProperty('overflow');
+    el.removeAttribute('data-cms-overflow');
   }
 
   // Propriétés qui peuvent être surchargées par hover/active :
@@ -1094,8 +1116,11 @@ export function useCmsElementStyles(): void {
       }
     }
 
-    // Deux passes : la seconde attend le rendu des sections qui viennent de
-    // s'insérer dans le même commit que le changement de langue.
+    // Passage synchrone : les sections sont déjà dans le DOM quand l'effet
+    // s'exécute. Les rAF suivants couvrent les rendus qui s'insèrent plus tard
+    // (changement de langue), sans faire dépendre le premier paint d'un rAF :
+    // dans un onglet en arrière-plan / une iframe, rAF peut ne jamais tirer.
+    apply();
     raf1 = requestAnimationFrame(() => {
       raf2 = requestAnimationFrame(apply);
     });
@@ -1108,6 +1133,7 @@ export function useCmsElementStyles(): void {
     // section se (re)monte ou que le mode édition change. `apply()` ne lit et
     // n'écrit que le DOM : il ne déclenche aucun `setState`, donc aucune boucle.
     const unsubscribe = subscribeSections(() => {
+      apply();
       cancelAnimationFrame(raf3);
       raf3 = requestAnimationFrame(apply);
       attachObservers();

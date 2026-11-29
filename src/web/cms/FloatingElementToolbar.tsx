@@ -40,10 +40,14 @@ import {
   AlertTriangle,
   EyeOff,
   Copy,
+  Maximize2,
   type LucideIcon,
 } from 'lucide-react';
 import {
+  getSectionNode,
   getSelectedElement,
+  isInsideCmsUi,
+  resolveElementKey,
   setSelectedElement,
   subscribeSelectedElement,
   type SelectedElement,
@@ -587,10 +591,39 @@ export const FloatingElementToolbar: React.FC<{
       const elementKey = selected.elementKey;
       const clickableElementKey = selected.clickableElementKey;
 
+      // Mode A (viewport) : le cadre est un conteneur React dont les dimensions
+      // viennent souvent d'un style INLINE (`height:250px`, etc.). `applyElementStyle`
+      // retire toute propriété absente du style CMS : sans garde-fou, modifier
+      // seulement la largeur supprimerait la hauteur d'origine et ferait
+      // s'effondrer le cadre. On recopie donc les dimensions inline encore
+      // présentes dans le style CMS avant toute écriture. L'image intérieure,
+      // elle, garde ses propres clés et n'est jamais touchée.
+      const isViewportSelection = selected.level === 'viewport';
+      const isBoxPatch = 'width' in patch || 'height' in patch;
+      const preserveViewportBox: Partial<ElementStyle> = {};
+      if (isViewportSelection) {
+        if (style.width === undefined && selected.el.style.width) {
+          preserveViewportBox.width = selected.el.style.width;
+        }
+        if (style.height === undefined && selected.el.style.height) {
+          preserveViewportBox.height = selected.el.style.height;
+        }
+        if (style.minHeight === undefined && selected.el.style.minHeight) {
+          preserveViewportBox.minHeight = selected.el.style.minHeight;
+        }
+        // Dès qu'on pose une taille, la fenêtre doit couper ce qui dépasse.
+        if (isBoxPatch && (patch.width !== undefined || patch.height !== undefined)) {
+          preserveViewportBox.overflow = 'hidden';
+        }
+      }
+      const effectivePatch: Partial<ElementStyle> = isViewportSelection
+        ? { ...preserveViewportBox, ...patch }
+        : patch;
+
       // Une URL appartient à la clé de destination du bouton, jamais à la clé
       // de style partagée. Les autres propriétés gardent leur comportement.
-      const linkPatch = selectedLinkKey ? linkStyleFrom(patch) : ({} as ElementStyle);
-      const visualPatch = selectedLinkKey ? withoutLinkStyle(patch) : patch;
+      const linkPatch = selectedLinkKey ? linkStyleFrom(effectivePatch) : ({} as ElementStyle);
+      const visualPatch = selectedLinkKey ? withoutLinkStyle(effectivePatch) : effectivePatch;
 
       // Utilise updateElementStyle du contexte (lit depuis pagesRef synchrone,
       // jamais périmé) pour éviter d'écraser des modifications concurrentes.
@@ -1151,6 +1184,104 @@ export const FloatingElementToolbar: React.FC<{
     [selected, style.offsetX, style.offsetY, commit, updateCoords]
   );
 
+  const toggleFullWidth = useCallback(() => {
+    if (!selected) return;
+    if (style.width === '100%') {
+      commit({ width: undefined });
+    } else {
+      commit({ width: '100%', offsetX: 0 });
+    }
+    requestAnimationFrame(() => requestAnimationFrame(updateCoords));
+  }, [selected, style.width, commit, updateCoords]);
+
+  /**
+   * Choix explicite IMAGE / CADRE pour une photo. Les deux nœuds DOM existent
+   * déjà : on change uniquement la cible de la barre (et donc des poignées),
+   * sans toucher aux dimensions de l'autre niveau.
+   */
+  const switchSelectionLevel = useCallback(
+    (nextLevel: 'viewport' | 'element') => {
+      if (!selected) return;
+      const imageEl = selected.imageEl ?? (selected.kind === 'media' ? selected.el : null);
+      const viewportEl = selected.viewportEl ?? (selected.level === 'viewport' ? selected.el : null);
+      if (!imageEl || !viewportEl) return;
+      const target = nextLevel === 'viewport' ? viewportEl : imageEl;
+      if (!target.isConnected) return;
+
+      document.querySelectorAll('.pixia-el-selected, .pixia-cms-viewport-selected').forEach((el) => {
+        el.classList.remove('pixia-el-selected', 'pixia-el-anchor', 'pixia-el-media', 'pixia-cms-viewport-selected');
+      });
+      if (nextLevel === 'viewport') {
+        target.classList.add('pixia-cms-viewport-selected');
+      } else {
+        target.classList.add('pixia-el-selected', 'pixia-el-media');
+      }
+
+      setSelectedElement({
+        el: target,
+        clickableEl: null,
+        sectionKey: selected.sectionKey,
+        elementKey: resolveElementKey(target, getSectionNode(selected.sectionKey)),
+        clickableElementKey: undefined,
+        linkKey: null,
+        clickableLinkKey: null,
+        kind: nextLevel === 'viewport' ? 'text' : 'media',
+        level: nextLevel,
+        viewportEl,
+        imageEl,
+      });
+      updateCoords();
+    },
+    [selected, updateCoords]
+  );
+
+  /**
+   * Applique la boîte courante (largeur / hauteur / cadrage) à TOUS les médias
+   * de la section, sans toucher à leur position ni à leur source. Évite de
+   * refaire 7 fois le même réglage sur une section de 7 photos.
+   */
+  const applySizeToAllMedia = useCallback(() => {
+    if (!selected) return;
+    const root = getSectionNode(selected.sectionKey);
+    if (!root) return;
+
+    const patch: Partial<ElementStyle> = {};
+    (['width', 'height', 'minHeight', 'overflow'] as const).forEach((key) => {
+      const value = style[key];
+      if (value !== undefined) patch[key] = value;
+    });
+    // Aucune taille CMS encore enregistrée : on prend celle réellement affichée.
+    if (patch.width === undefined && patch.height === undefined) {
+      const r = selected.el.getBoundingClientRect();
+      if (r.width > 0) patch.width = `${Math.round(r.width)}px`;
+      if (r.height > 0) patch.height = `${Math.round(r.height)}px`;
+    }
+    if (Object.keys(patch).length === 0) return;
+
+    const media = Array.from(root.querySelectorAll<HTMLElement>('img, video')).filter(
+      (el) => !isInsideCmsUi(el)
+    );
+    media.forEach((el) => {
+      const key = resolveElementKey(el, root);
+      const next = updateElementStyle(selected.sectionKey, key, patch as Record<string, unknown>) as ElementStyle;
+      applyElementStyle(el, next, normalizeLang(currentLang), makeElementStyledId(selected.sectionKey, key));
+    });
+    updateCoords();
+
+    if (autoSave) {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      setSaveState('saving');
+      saveTimer.current = setTimeout(() => {
+        void saveCurrentPage().then((ok) => {
+          setSaveState(ok ? 'saved' : 'error');
+          setTimeout(() => setSaveState('idle'), 2500);
+        });
+      }, SAVE_DEBOUNCE_MS);
+    } else {
+      setSaveState('idle');
+    }
+  }, [selected, style, updateElementStyle, currentLang, updateCoords, autoSave, saveCurrentPage]);
+
   /** Cycle de casse du texte : Normal -> Majuscules -> Minuscules -> Normal */
   const cycleTextTransform = useCallback(() => {
     const cur = style.textTransform;
@@ -1549,8 +1680,8 @@ export const FloatingElementToolbar: React.FC<{
           className="px-2 py-1 rounded-md border font-mono text-[10px] font-bold tracking-wider uppercase whitespace-nowrap shrink-0"
           title={`${selected.sectionKey} → ${selected.elementKey}`}
         >
-          {isMedia
-            ? (isMediaVideo(selected.el.getAttribute('src')) ? 'VIDÉO' : 'IMAGE')
+          {isMedia || (selected.level === 'viewport' && selected.imageEl)
+            ? (isMediaVideo((selected.imageEl ?? selected.el).getAttribute('src')) ? 'VIDÉO' : 'IMAGE')
             : isAnchor
             ? 'LIEN'
             : isButton
@@ -1583,17 +1714,67 @@ export const FloatingElementToolbar: React.FC<{
           </button>
         </div>
 
-        {/* Cas Image / Média : Bouton Remplacer */}
-        {isMedia && (
-          <div className="flex items-center gap-1 pl-1 border-l border-[#2b2b28] shrink-0">
+        {/* Photo : choix IMAGE / CADRE + remplacement explicite + pleine largeur */}
+        {(isMedia || selected.level === 'viewport') && (
+          <div className="flex items-center gap-1.5 pl-1 border-l border-[#2b2b28] shrink-0">
+            {selected.imageEl && selected.viewportEl && (
+              <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-[#141412] border border-[#2b2b28]">
+                <button
+                  type="button"
+                  onClick={() => switchSelectionLevel('element')}
+                  className="px-2 py-1 rounded-md font-mono text-[10px] font-bold transition-all cursor-pointer"
+                  style={{
+                    background: selected.level === 'element' ? '#FF9900' : 'transparent',
+                    color: selected.level === 'element' ? '#080808' : '#FF9900',
+                  }}
+                  title="Sélectionner la photo : les poignées redimensionnent l'image uniquement"
+                >
+                  IMAGE
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchSelectionLevel('viewport')}
+                  className="px-2 py-1 rounded-md font-mono text-[10px] font-bold transition-all cursor-pointer"
+                  style={{
+                    background: selected.level === 'viewport' ? '#00E5FF' : 'transparent',
+                    color: selected.level === 'viewport' ? '#080808' : '#00E5FF',
+                  }}
+                  title="Sélectionner le cadre : les poignées redimensionnent le conteneur uniquement"
+                >
+                  CADRE
+                </button>
+              </div>
+            )}
             <button
               type="button"
-              onClick={() => onOpenImageModal?.(selected.el)}
+              onClick={() => onOpenImageModal?.(selected.imageEl ?? selected.el)}
               className="flex items-center gap-1.5 bg-[color:var(--ui-accent)] hover:bg-[color:var(--ui-accent-hover)] text-[#080808] px-3 py-1.5 rounded-lg font-mono text-xs font-bold transition-all cursor-pointer shadow-md"
               title="Remplacer cette image / média"
             >
               <ImageIcon className="w-3.5 h-3.5" />
               <span>REMPLACER L&apos;IMAGE</span>
+            </button>
+            <button
+              type="button"
+              onClick={toggleFullWidth}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-mono text-xs font-bold transition-all cursor-pointer border ${
+                style.width === '100%'
+                  ? 'bg-[color:var(--ui-accent)] text-[#080808] border-[color:var(--ui-accent)] shadow-sm'
+                  : 'bg-[#141412] text-[#ddd] border-[#2b2b28] hover:border-[color:var(--ui-accent)] hover:text-white'
+              }`}
+              title="Ajuster automatiquement à 100% de la largeur de l'appareil actif (Desktop, Tablette ou Mobile)"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+              <span>Pleine largeur</span>
+            </button>
+            <button
+              type="button"
+              onClick={applySizeToAllMedia}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-mono text-xs font-bold transition-all cursor-pointer border border-[#2b2b28] bg-[#141412] text-[#ddd] hover:border-[color:var(--ui-accent)] hover:text-white"
+              title="Appliquer la taille courante à TOUTES les photos / vidéos de cette section"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              <span>Appliquer à toutes</span>
             </button>
           </div>
         )}
@@ -2179,6 +2360,20 @@ export const FloatingElementToolbar: React.FC<{
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
+              <div className="w-[1px] h-4 bg-[#262624] mx-0.5" />
+              <button
+                type="button"
+                onClick={toggleFullWidth}
+                className={`flex items-center gap-1 px-2 py-1 rounded font-mono text-[10px] font-bold transition-all cursor-pointer ${
+                  style.width === '100%'
+                    ? 'bg-[color:var(--ui-accent)] text-[#080808]'
+                    : 'text-[#aaa] hover:text-white hover:bg-[#1f1f1d]'
+                }`}
+                title="Ajuster automatiquement à 100% de la largeur de l'appareil actif (Desktop, Tablette ou Mobile)"
+              >
+                <Maximize2 className="w-3 h-3" />
+                <span>100%</span>
+              </button>
             </div>
 
             {/* Alignement horizontal de l'objet / média / groupe */}
@@ -2443,10 +2638,40 @@ export const FloatingElementToolbar: React.FC<{
     </div>
 
       {/* Poignées de redimensionnement et poignée centrale de déplacement libre (4 flèches) */}
-      {selected && !isMedia && selected.el.isConnected && coords && (() => {
+      {selected && selected.el.isConnected && coords && (() => {
         const rect = selected.el.getBoundingClientRect();
+        // Deux niveaux, deux couleurs : CYAN pour le viewport, ORANGE pour l'image.
+        const isViewportSelection = selected.level === 'viewport';
+        const frameColor = isViewportSelection
+          ? '#00E5FF'
+          : isMedia
+          ? '#FF9900'
+          : 'var(--accent, var(--ui-accent))';
+        const frameLabel = isViewportSelection ? 'VIEWPORT' : isMedia ? 'IMAGE' : 'ÉLÉMENT';
         return (
           <>
+            {/* Badge de niveau : rappelle en permanence CE qui est sélectionné. */}
+            <div
+              data-cms-ui
+              style={{
+                position: 'fixed',
+                top: rect.top + 6,
+                left: rect.left + 6,
+                zIndex: 380,
+                pointerEvents: 'none',
+                padding: '2px 6px',
+                borderRadius: 4,
+                background: 'rgba(9, 11, 17, 0.88)',
+                border: `1px solid ${frameColor}`,
+                color: frameColor,
+                font: '700 9px/1.2 var(--font-mono, monospace)',
+                letterSpacing: '0.08em',
+                boxShadow: '0 2px 8px rgba(0,0,0,0.6)',
+              }}
+            >
+              {frameLabel}
+            </div>
+
             {/* Poignée centrale de déplacement libre (4 flèches croisées) */}
             <div
               data-cms-ui
@@ -2463,13 +2688,13 @@ export const FloatingElementToolbar: React.FC<{
                 justifyContent: 'center',
                 borderRadius: 5,
                 background: '#0e0e0d',
-                border: '1.5px solid var(--accent, var(--ui-accent))',
+                border: `1.5px solid ${frameColor}`,
                 boxShadow: '0 4px 12px rgba(0,0,0,0.7)',
               }}
               onMouseDown={handleElementDragStart}
               title="Glisser-déposer : Déplacer librement cet élément (haut, bas, gauche, droite)"
             >
-              <Move className="w-3.5 h-3.5 text-[color:var(--ui-accent)] pointer-events-none" />
+              <Move className="w-3.5 h-3.5 pointer-events-none" style={{ color: frameColor }} />
             </div>
 
             {/* Poignée haut (étirement vertical) */}
@@ -2488,13 +2713,13 @@ export const FloatingElementToolbar: React.FC<{
                 justifyContent: 'center',
                 borderRadius: 4,
                 background: '#0e0e0d',
-                border: '1px solid var(--accent, var(--ui-accent))',
+                border: `1px solid ${frameColor}`,
               }}
               onMouseDown={(e) => handleHeightResizeStart(e, 'top')}
               onDoubleClick={resetElementHeight}
               title="Redimensionner verticalement (haut) — Double-cliquer pour supprimer immédiatement l'espace vide"
             >
-              <svg width="14" height="8" viewBox="0 0 14 8" fill="none"><path d="M1 2L13 2M1 6L13 6" stroke="var(--accent, var(--ui-accent))" strokeWidth="1.5" strokeLinecap="round"/></svg>
+              <svg width="14" height="8" viewBox="0 0 14 8" fill="none"><path d="M1 2L13 2M1 6L13 6" stroke={frameColor} strokeWidth="1.5" strokeLinecap="round"/></svg>
             </div>
 
             {/* Poignée bas (étirement vertical) */}
@@ -2513,13 +2738,13 @@ export const FloatingElementToolbar: React.FC<{
                 justifyContent: 'center',
                 borderRadius: 4,
                 background: '#0e0e0d',
-                border: '1px solid var(--accent, var(--ui-accent))',
+                border: `1px solid ${frameColor}`,
               }}
               onMouseDown={(e) => handleHeightResizeStart(e, 'bottom')}
               onDoubleClick={resetElementHeight}
               title="Redimensionner verticalement (bas) — Double-cliquer pour supprimer immédiatement l'espace vide"
             >
-              <svg width="14" height="8" viewBox="0 0 14 8" fill="none"><path d="M1 2L13 2M1 6L13 6" stroke="var(--accent, var(--ui-accent))" strokeWidth="1.5" strokeLinecap="round"/></svg>
+              <svg width="14" height="8" viewBox="0 0 14 8" fill="none"><path d="M1 2L13 2M1 6L13 6" stroke={frameColor} strokeWidth="1.5" strokeLinecap="round"/></svg>
             </div>
 
             {/* Poignée gauche (étirement horizontal) */}
@@ -2538,13 +2763,13 @@ export const FloatingElementToolbar: React.FC<{
                 justifyContent: 'center',
                 borderRadius: 4,
                 background: '#0e0e0d',
-                border: '1px solid var(--accent, var(--ui-accent))',
+                border: `1px solid ${frameColor}`,
               }}
               onMouseDown={(e) => handleWidthResizeStart(e, 'left')}
               onDoubleClick={resetElementWidth}
               title="Redimensionner horizontalement (gauche) — double-clic pour largeur auto"
             >
-              <svg width="8" height="14" viewBox="0 0 8 14" fill="none"><path d="M2 1L2 13M6 1L6 13" stroke="var(--accent, var(--ui-accent))" strokeWidth="1.5" strokeLinecap="round"/></svg>
+              <svg width="8" height="14" viewBox="0 0 8 14" fill="none"><path d="M2 1L2 13M6 1L6 13" stroke={frameColor} strokeWidth="1.5" strokeLinecap="round"/></svg>
             </div>
 
             {/* Poignée droite (étirement horizontal) */}
@@ -2563,13 +2788,13 @@ export const FloatingElementToolbar: React.FC<{
                 justifyContent: 'center',
                 borderRadius: 4,
                 background: '#0e0e0d',
-                border: '1px solid var(--accent, var(--ui-accent))',
+                border: `1px solid ${frameColor}`,
               }}
               onMouseDown={(e) => handleWidthResizeStart(e, 'right')}
               onDoubleClick={resetElementWidth}
               title="Redimensionner horizontalement (droite) — double-clic pour largeur auto"
             >
-              <svg width="8" height="14" viewBox="0 0 8 14" fill="none"><path d="M2 1L2 13M6 1L6 13" stroke="var(--accent, var(--ui-accent))" strokeWidth="1.5" strokeLinecap="round"/></svg>
+              <svg width="8" height="14" viewBox="0 0 8 14" fill="none"><path d="M2 1L2 13M6 1L6 13" stroke={frameColor} strokeWidth="1.5" strokeLinecap="round"/></svg>
             </div>
           </>
         );
