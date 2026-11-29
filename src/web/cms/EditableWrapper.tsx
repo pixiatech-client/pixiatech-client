@@ -165,7 +165,10 @@ export const EditableWrapper: React.FC<EditableWrapperProps> = ({
     const effHeight = liveMinHeight !== null ? liveMinHeight : savedHeight;
     if (effHeight !== undefined && effHeight > 0) {
       sec.style.height = `${effHeight}px`;
-      sec.style.overflow = 'hidden';
+      // `clip` rogne comme `hidden` mais ne crée pas de scroll container :
+      // les enfants `position:sticky` (ex. le visuel de #features) restent
+      // épinglés au viewport sur mobile/tablette.
+      sec.style.overflow = 'clip';
       sec.dataset.cmsHeightApplied = 'true';
     } else if (sec.dataset.cmsHeightApplied === 'true') {
       sec.style.removeProperty('height');
@@ -421,7 +424,7 @@ export const EditableWrapper: React.FC<EditableWrapperProps> = ({
         ...style,
         minHeight: hasMinHeight && !hasExplicitHeight ? `${effectiveMinHeight}px` : undefined,
         height: hasExplicitHeight ? `${effectiveHeight}px` : undefined,
-        overflow: hasExplicitHeight ? 'hidden' : undefined,
+        overflow: hasExplicitHeight ? 'clip' : undefined,
         display: hasMinHeight && !hasExplicitHeight ? 'flex' : undefined,
         flexDirection: hasMinHeight && !hasExplicitHeight ? 'column' : undefined,
         zIndex: isEditing

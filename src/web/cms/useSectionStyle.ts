@@ -125,7 +125,10 @@ export function useSectionStyle(rawCmsData: Record<string, unknown>): SectionSty
     ...(marginTop     !== undefined && { marginTop }),
     ...(marginBottom  !== undefined && { marginBottom }),
     ...(minHeight     !== undefined && { minHeight }),
-    ...(height        !== undefined && { height, overflow: 'hidden' as const }),
+    // `clip` remplace `hidden` : cela conserve le rognage de la hauteur fixe
+    // SANS créer un conteneur de défilement, ce qui casse le `position:sticky`
+    // du visuel dans #features sur mobile/tablette.
+    ...(height        !== undefined && { height, overflow: 'clip' as const }),
     ...(bgColor       !== undefined && { backgroundColor: bgColor }),
     ...(textColor     !== undefined && { color: textColor }),
     ...(bgImage ? {

@@ -209,7 +209,7 @@ export function isMediaElement(el: HTMLElement): boolean {
  * Cadre extérieur (viewport) d'un média.
  *
  * On remonte depuis l'image vers la racine de section et on s'arrête au premier
- * ancêtre qui CLIPPE son contenu (`overflow: hidden`) : c'est la fenêtre de
+ * ancêtre qui CLIPPE son contenu (`overflow: hidden` ou `clip`) : c'est la fenêtre de
  * visualisation. À défaut, on retient le premier ancêtre positionné, qui joue
  * le même rôle de repère. On ne franchit jamais la section ni l'UI d'admin.
  *
@@ -229,7 +229,10 @@ export function findMediaViewport(el: HTMLElement, sectionRoot?: HTMLElement | n
     } catch {
       break;
     }
-    if (cs.overflowX === 'hidden' || cs.overflowY === 'hidden') {
+    if (
+      cs.overflowX === 'hidden' || cs.overflowY === 'hidden' ||
+      cs.overflowX === 'clip' || cs.overflowY === 'clip'
+    ) {
       // Les sections enveloppent souvent l'image dans un calque
       // `position:absolute; inset:0` : il suit la taille du parent et ne clippe
       // donc rien de visible. Le "cadre" que l'administrateur veut redimensionner

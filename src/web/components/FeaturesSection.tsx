@@ -16,6 +16,8 @@ interface FeaturesSectionProps {
 export const FeaturesSection: React.FC<FeaturesSectionProps> = ({ lang = 'FR', data }) => {
   const [activeIndex, setActiveIndex] = useState(0);
   const stepRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const fstageRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const isClickingRef = useRef(false);
 
   const { pages, currentPageId } = useCms();
@@ -48,6 +50,33 @@ export const FeaturesSection: React.FC<FeaturesSectionProps> = ({ lang = 'FR', d
   // grille passe en pleine largeur au lieu d'afficher un cadre noir vide.
   const hasStageImages = Boolean(visualUrl) || featureList.some((item) => item.img);
 
+  /**
+   * Sur mobile/tablette, le visuel est au-dessus des textes et reste épinglé.
+   * On pilote alors l'étape par la progression réelle dans la zone collante :
+   * 01 au début, 07 juste avant que le visuel ne se décolle, puis le scroll
+   * reprend normalement. En desktop (colonnes côte à côte), on garde la
+   * détection « étape la plus proche du regard » ci-dessous.
+   */
+  const getStickyScrollRange = () => {
+    if (typeof window === 'undefined') return null;
+    const fstage = fstageRef.current;
+    const stage = stageRef.current;
+    const firstStep = stepRefs.current.find(Boolean) as HTMLDivElement | undefined;
+    if (!fstage || !stage || !firstStep) return null;
+
+    const stageRect = stage.getBoundingClientRect();
+    const stepRect = firstStep.getBoundingClientRect();
+    // Même largeur = mise en page empilée (mobile/tablette). En desktop, le
+    // visuel occupe une colonne nettement plus large que la colonne de textes.
+    if (Math.abs(stageRect.width - stepRect.width) > 24) return null;
+
+    const stickyTop = parseFloat(window.getComputedStyle(stage).top) || 0;
+    const fRect = fstage.getBoundingClientRect();
+    const start = fRect.top + window.scrollY - stickyTop;
+    const end = fRect.bottom + window.scrollY - stageRect.height - stickyTop;
+    return end > start ? { start, end } : null;
+  };
+
   // Suit l'étape la plus proche du niveau des yeux pendant le défilement.
   // L'ancien IntersectionObserver (rootMargin -42%/-48%) ne déclenchait aucun
   // changement d'état au scroll dans le navigateur : les 7 visuels restaient
@@ -65,6 +94,17 @@ export const FeaturesSection: React.FC<FeaturesSectionProps> = ({ lang = 'FR', d
 
       const els = stepRefs.current.filter(Boolean) as HTMLDivElement[];
       if (!els.length) return;
+
+      const range = getStickyScrollRange();
+      if (range) {
+        const progress = Math.min(
+          1,
+          Math.max(0, (window.scrollY - range.start) / (range.end - range.start))
+        );
+        const index = Math.min(els.length - 1, Math.floor(progress * els.length));
+        setActiveIndex((prev) => (prev === index ? prev : index));
+        return;
+      }
 
       const eyeLine = window.innerHeight * 0.47;
       let bestIndex = 0;
@@ -92,10 +132,18 @@ export const FeaturesSection: React.FC<FeaturesSectionProps> = ({ lang = 'FR', d
   const handleStepClick = (index: number) => {
     setActiveIndex(index);
     isClickingRef.current = true;
-    const target = stepRefs.current[index];
-    if (target) {
-      const top = target.getBoundingClientRect().top + window.scrollY - 140;
+    const range = getStickyScrollRange();
+    if (range && featureList.length > 0) {
+      // Sur mobile/tablette, viser la position de scroll qui correspond à
+      // cette étape dans la zone épinglée (et non le texte, masqué derrière).
+      const top = range.start + ((index + 0.55) / featureList.length) * (range.end - range.start);
       window.scrollTo({ top, behavior: 'smooth' });
+    } else {
+      const target = stepRefs.current[index];
+      if (target) {
+        const top = target.getBoundingClientRect().top + window.scrollY - 140;
+        window.scrollTo({ top, behavior: 'smooth' });
+      }
     }
     setTimeout(() => {
       isClickingRef.current = false;
@@ -130,11 +178,12 @@ export const FeaturesSection: React.FC<FeaturesSectionProps> = ({ lang = 'FR', d
         )}
 
         {/* Feature Stage Grid */}
-        <div className="fstage">
+        <div className="fstage" ref={fstageRef}>
           {/* Sticky Visual Stage — masqué s'il n'y a aucun visuel à afficher */}
           {hasStageImages && (
           <div
             className="fstage-stage"
+            ref={stageRef}
             style={{
               top: 'calc(var(--nav-h, 88px) + var(--admin-bar-h, 0px) + var(--preview-bar-h, 0px) + var(--cms-section-bar-h, 0px) + clamp(48px, 10vh, 110px))',
             }}

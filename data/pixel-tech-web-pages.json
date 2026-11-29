@@ -3652,19 +3652,38 @@
       "id": "product__ecrans-led-interieurs",
       "name": "Nouveau produit 2",
       "slug": "/web/product/ecrans-led-interieurs",
-      "updatedAt": "2026-11-29T16:59:10.653Z",
+      "updatedAt": "2026-11-29T17:06:54.176Z",
       "sections": {
         "next": {
           "_elements": {
             "div:2/section:1/div:1/div:2/h2:1": {
               "text": "Donnons vie à\nvotre affichage. Ça c'est bien je peux je vais prendre ça ça ça marche parfaitement c'est intuitif c'est correct on va prendre cette logique là et la mélanger avec cette ce style là attends voir je vais je vais faire un truc"
+            },
+            "section:1/div:1/div:2/h2:1": {
+              "_responsive": {
+                "tablet": {
+                  "width": "389px",
+                  "height": "78px",
+                  "text_fr": "Donnons vie à votre affichage."
+                },
+                "mobile": {
+                  "offsetX": -1,
+                  "offsetY": 0,
+                  "textAlign": "center"
+                }
+              }
             }
           },
           "_responsive": {
             "tablet": {
-              "height": 671,
-              "minHeight": 671,
-              "paddingBottom": 82
+              "height": 641,
+              "minHeight": 641,
+              "paddingBottom": 52
+            },
+            "mobile": {
+              "height": 748,
+              "minHeight": 748,
+              "paddingBottom": 159
             }
           }
         },
@@ -4137,6 +4156,12 @@
                   "width": "100%",
                   "offsetX": 0,
                   "height": "419px"
+                },
+                "mobile": {
+                  "height": "336px",
+                  "offsetY": -45,
+                  "offsetX": 0,
+                  "width": "334px"
                 }
               },
               "width": "723px",
@@ -4267,6 +4292,13 @@
                 "tablet": {
                   "width": "700px",
                   "overflow": "hidden"
+                },
+                "mobile": {
+                  "overflow": "hidden",
+                  "width": "336px",
+                  "offsetX": 3,
+                  "offsetY": 17,
+                  "height": "285px"
                 }
               },
               "width": "723px",
@@ -5360,5 +5392,5 @@
     "backendApiUrl": "/api/site-web",
     "cmsEditorAutoSave": false
   },
-  "updatedAt": "2026-11-29T16:59:10.739Z"
+  "updatedAt": "2026-11-29T17:06:54.268Z"
 }
