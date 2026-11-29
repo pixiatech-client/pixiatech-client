@@ -410,6 +410,8 @@ export function PixiaGlobalAnimation({
 
   /* --- Animation --- */
   const heroRef = useRef<HTMLElement | null>(null);
+  const heroMetricsRef = useRef<{ node: HTMLElement; top: number; range: number } | null>(null);
+  const anchorCacheRef = useRef<{ key: string; cx: number; top: number } | null>(null);
   const rafRef = useRef(0);
   const sizeRef = useRef(154);
   const iconSizeRef = useRef(76);
@@ -490,10 +492,17 @@ export function PixiaGlobalAnimation({
       // Pages sans Hero (ou mode édition) : tête flottante directement.
       p = 1;
     } else {
-      const rect = hero.getBoundingClientRect();
-      const heroTop = rect.top + window.scrollY;
-      const range = clamp(rect.height * 0.5, 260, 620);
-      p = clamp((window.scrollY - heroTop) / range, 0, 1);
+      let metrics = heroMetricsRef.current;
+      if (!metrics || metrics.node !== hero) {
+        const rect = hero.getBoundingClientRect();
+        metrics = {
+          node: hero,
+          top: rect.top + window.scrollY,
+          range: clamp(rect.height * 0.5, 260, 620),
+        };
+        heroMetricsRef.current = metrics;
+      }
+      p = clamp((window.scrollY - metrics.top) / metrics.range, 0, 1);
     }
     if (reduceMotion) p = p >= 0.5 ? 1 : 0;
     const t = reduceMotion ? p : easeInOutCubic(p);
@@ -508,9 +517,15 @@ export function PixiaGlobalAnimation({
        mobile, elle prend la place du bouton cookies (en miroir, à droite) ;
        sinon elle reste au-dessus du bouton « retour en haut ». --- */
     const headH = ICON_HEAD_H * D;
-    const anchor = dockBarSelector
-      ? readCookieMirrorAnchor(dockBottomInset, headH)
-      : readBackToTop(dockBottomInset);
+    const anchorKey = `${dockBarSelector ?? 'btt'}:${dockBottomInset}:${headH}:${vw}:${vh}`;
+    let anchor = anchorCacheRef.current;
+    if (!anchor || anchor.key !== anchorKey) {
+      const measured = dockBarSelector
+        ? readCookieMirrorAnchor(dockBottomInset, headH)
+        : readBackToTop(dockBottomInset);
+      anchor = { key: anchorKey, cx: measured.cx, top: measured.top };
+      anchorCacheRef.current = anchor;
+    }
     // Jamais coupée par un bord (zoom, petite fenêtre, barre de défilement) :
     // on borne le centre de la tête à l'intérieur de la zone visible.
     const headX = clamp(anchor.cx, D / 2 + 4, Math.max(D / 2 + 4, vw - D / 2 - 4));
@@ -779,6 +794,8 @@ export function PixiaGlobalAnimation({
       iconSizeRef.current = d;
       setIconSize(d);
       setHome(homeFor(vw, vh, s, homeAtBottomRightOnMobile));
+      heroMetricsRef.current = null;
+      anchorCacheRef.current = null;
     };
     sync();
     window.addEventListener('resize', sync);
@@ -803,6 +820,8 @@ export function PixiaGlobalAnimation({
   /* --- Détection du Hero de la page courante (montages CMS tardifs inclus) --- */
   useEffect(() => {
     heroRef.current = null;
+    heroMetricsRef.current = null;
+    anchorCacheRef.current = null;
     clearGreetingTimers();
     bubbleActiveRef.current = false;
     /* Pas de réarmement ici : le salut est unique par ACTUALISATION, même lors

@@ -48,55 +48,32 @@ export const FeaturesSection: React.FC<FeaturesSectionProps> = ({ lang = 'FR', d
   // grille passe en pleine largeur au lieu d'afficher un cadre noir vide.
   const hasStageImages = Boolean(visualUrl) || featureList.some((item) => item.img);
 
-  // Scroll listener tracking which step is at eye level (~45% of viewport)
+  // IntersectionObserver tracking which step is at eye level (~45% of viewport)
+  // Avoids per-scroll getBoundingClientRect() layout thrashing.
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') return;
+    const els = stepRefs.current;
+    if (!els.length) return;
 
-    let rafId: number | null = null;
-
-    const updateActiveOnScroll = () => {
-      if (isClickingRef.current) return;
-      if (!stepRefs.current.length) return;
-
-      const triggerY = window.innerHeight * 0.45;
-      let closestIdx = 0;
-      let minDistance = Infinity;
-
-      stepRefs.current.forEach((el, idx) => {
-        if (!el) return;
-        const rect = el.getBoundingClientRect();
-        // If element spans across the trigger line
-        if (rect.top <= triggerY && rect.bottom >= triggerY) {
-          closestIdx = idx;
-          minDistance = 0;
-        } else if (minDistance !== 0) {
-          const dist = Math.abs(rect.top - triggerY);
-          if (dist < minDistance) {
-            minDistance = dist;
-            closestIdx = idx;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (isClickingRef.current) return;
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const idx = els.indexOf(entry.target as HTMLDivElement);
+          if (idx !== -1) {
+            setActiveIndex((prev) => (prev !== idx ? idx : prev));
           }
         }
-      });
+      },
+      { rootMargin: '-42% 0px -48% 0px', threshold: 0 }
+    );
 
-      setActiveIndex((prev) => (prev !== closestIdx ? closestIdx : prev));
-    };
+    els.forEach((el) => {
+      if (el) observer.observe(el);
+    });
 
-    const onScroll = () => {
-      if (rafId) return;
-      rafId = window.requestAnimationFrame(() => {
-        rafId = null;
-        updateActiveOnScroll();
-      });
-    };
-
-    window.addEventListener('scroll', onScroll, { passive: true });
-    // Run once on mount / update
-    updateActiveOnScroll();
-
-    return () => {
-      window.removeEventListener('scroll', onScroll);
-      if (rafId) window.cancelAnimationFrame(rafId);
-    };
+    return () => observer.disconnect();
   }, [featureList.length]);
 
   const handleStepClick = (index: number) => {

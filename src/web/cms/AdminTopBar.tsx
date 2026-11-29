@@ -2,8 +2,25 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useCms } from '@/lib/site-web/cms-context';
-import { Edit3, Eye, Save, CheckCircle2, AlertTriangle, LogOut, Layers, Palette } from 'lucide-react';
+import {
+  Edit3,
+  Eye,
+  Save,
+  CheckCircle2,
+  AlertTriangle,
+  LogOut,
+  Palette,
+  Monitor,
+  Tablet,
+  Smartphone,
+} from 'lucide-react';
 import { ThemePanel } from './ThemePanel';
+import {
+  CMS_VIEWPORT_LABELS,
+  isInsideCmsPreviewIframe,
+  useCmsViewportMode,
+  type CmsViewportMode,
+} from './responsive-mode';
 
 interface AdminTopBarProps {
   /** Ouvre la console développeur. Volontairement hors de la barre visible. */
@@ -11,10 +28,12 @@ interface AdminTopBarProps {
   currentPageTitle: string;
 }
 
-export const AdminTopBar: React.FC<AdminTopBarProps> = ({ onOpenBackendModal, currentPageTitle }) => {
+export const AdminTopBar: React.FC<AdminTopBarProps> = ({ onOpenBackendModal }) => {
   const { isAdmin, isEditing, setIsEditing, saveCurrentPage, saveStatus, settings } = useCms();
   const [showThemePanel, setShowThemePanel] = useState<boolean>(false);
   const [, setAccentTick] = useState(0);
+  const [viewportMode, setViewportMode] = useCmsViewportMode();
+  const isIframe = isInsideCmsPreviewIframe();
 
   // Écouter les changements de thème en direct
   useEffect(() => {
@@ -44,7 +63,13 @@ export const AdminTopBar: React.FC<AdminTopBarProps> = ({ onOpenBackendModal, cu
     };
   }, []);
 
-  if (!isAdmin) return null;
+  if (!isAdmin || isIframe) return null;
+
+  const deviceButtons: Array<{ id: CmsViewportMode; label: string; Icon: React.ComponentType<{ className?: string }> }> = [
+    { id: 'desktop', label: CMS_VIEWPORT_LABELS.desktop, Icon: Monitor },
+    { id: 'tablet', label: CMS_VIEWPORT_LABELS.tablet, Icon: Tablet },
+    { id: 'mobile', label: CMS_VIEWPORT_LABELS.mobile, Icon: Smartphone },
+  ];
 
   return (
     <>
@@ -53,24 +78,60 @@ export const AdminTopBar: React.FC<AdminTopBarProps> = ({ onOpenBackendModal, cu
       data-cms-ui="true"
       aria-label="Barre d'administration CMS"
       ref={barRef}
-      style={{ minHeight: 42, boxSizing: 'border-box' }}
-      className="fixed top-0 left-0 right-0 z-[280] bg-[#0A0A09]/95 backdrop-blur-md border-b border-[#262624] text-[#F5F4F0] px-4 text-xs font-mono select-none shadow-2xl transition-all duration-200 flex items-center"
+      style={{ minHeight: 36, boxSizing: 'border-box' }}
+      className="fixed top-0 left-0 right-0 z-[280] bg-[#0A0A09]/95 backdrop-blur-md border-b border-[#262624] text-[#F5F4F0] px-4 py-1 text-xs font-mono select-none shadow-2xl transition-all duration-200 flex items-center"
     >
       <div className="w-full max-w-[1920px] mx-auto flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 bg-[#171715] px-2.5 py-1 rounded border border-[#2B2B28]">
-            <span
-              data-accent-badge
-              className="w-2 h-2 rounded-full animate-pulse"
-              style={{ backgroundColor: 'var(--accent, var(--ui-accent))' }}
-            />
-            <span className="font-bold tracking-wider text-[#F5F4F0]">{settings.companyName} CMS</span>
-            <span className="text-[#7A7A76] text-[10px] border-l border-[#333] pl-2">Site Web v3</span>
-          </div>
-          <div className="hidden sm:flex items-center gap-1.5 text-[#9A9A94] bg-[#121211] px-2 py-1 rounded">
-            <Layers data-accent-icon className="w-3.5 h-3.5" style={{ color: 'var(--accent, var(--ui-accent))' }} />
-            <span>Page active :</span>
-            <span className="text-white font-semibold">{currentPageTitle}</span>
+        <div className="flex items-center">
+          <div className="inline-flex items-center bg-[#141413] rounded-md border border-[#2B2B28] p-0.5 h-[30px]">
+            <div className="flex items-center gap-2 px-2.5">
+              <span
+                data-accent-badge
+                className="w-2 h-2 rounded-full animate-pulse"
+                style={{ backgroundColor: 'var(--accent, var(--ui-accent))' }}
+              />
+              <span className="font-bold tracking-wider text-[#F5F4F0] whitespace-nowrap">
+                {settings.companyName} CMS
+              </span>
+            </div>
+
+            <span className="w-px h-4 bg-[#2B2B28] mx-0.5" aria-hidden="true" />
+
+            <div className="flex items-center" role="group" aria-label="Prévisualisation responsive">
+              {deviceButtons.map(({ id, label, Icon }, idx) => {
+                const isActive = viewportMode === id;
+                return (
+                  <React.Fragment key={id}>
+                    {idx > 0 && !isActive && viewportMode !== deviceButtons[idx - 1].id && (
+                      <span className="w-px h-3.5 bg-[#262624]" aria-hidden="true" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setViewportMode(id)}
+                      title={label}
+                      aria-label={label}
+                      aria-pressed={isActive}
+                      className="flex items-center justify-center w-8 h-[24px] rounded-[5px] transition-all duration-150 cursor-pointer border"
+                      style={
+                        isActive
+                          ? {
+                              borderColor: 'var(--accent, var(--ui-accent))',
+                              backgroundColor: 'rgba(var(--ui-accent-rgb), 0.12)',
+                              color: 'var(--accent, var(--ui-accent))',
+                            }
+                          : {
+                              borderColor: 'transparent',
+                              backgroundColor: 'transparent',
+                              color: '#A1A1AA',
+                            }
+                      }
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                    </button>
+                  </React.Fragment>
+                );
+              })}
+            </div>
           </div>
         </div>
 

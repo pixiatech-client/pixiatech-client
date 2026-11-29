@@ -1,11 +1,27 @@
 'use client';
 
 import React from 'react';
-import { CmsProvider } from '@/lib/site-web/cms-context';
+import { CmsProvider, useCms } from '@/lib/site-web/cms-context';
 import { ProductsProvider } from '@/lib/products/products-context';
 import { WebCmsBridge } from '@/web/cms/WebCmsBridge';
+import { ResponsivePreviewStage } from '@/web/cms/ResponsivePreviewStage';
+import { isInsideCmsPreviewIframe, useCmsViewportMode } from '@/web/cms/responsive-mode';
 
 import type { CmsPageData, CmsBackendSettings } from '@/lib/site-web/cms-types';
+
+function WebCmsContentGate({ children }: { children: React.ReactNode }) {
+  const { isAdmin } = useCms();
+  const [viewportMode] = useCmsViewportMode();
+  const isIframe = isInsideCmsPreviewIframe();
+  const hideParentContent = isAdmin && !isIframe && viewportMode !== 'desktop';
+
+  return (
+    <>
+      <ResponsivePreviewStage />
+      {hideParentContent ? <div className="hidden" aria-hidden="true">{children}</div> : children}
+    </>
+  );
+}
 
 // Wrapper client : monte le provider CMS et l'interface d'édition pour l'univers /web.
 // Le layout reste un server component ; les children RSC sont passés tels quels,
@@ -27,7 +43,7 @@ export function WebCmsShell({
       <ProductsProvider>
         <WebCmsBridge />
       </ProductsProvider>
-      {children}
+      <WebCmsContentGate>{children}</WebCmsContentGate>
     </CmsProvider>
   );
 }

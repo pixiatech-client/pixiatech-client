@@ -40,6 +40,20 @@ export function toSerializableProduct(value: unknown): unknown {
   return out;
 }
 
+const OFFLINE_COOLDOWN_MS = 15_000;
+let _firestoreOfflineUntil = 0;
+
+function isTransientFirestoreError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error ?? '');
+  return (
+    msg.includes('14 UNAVAILABLE') ||
+    msg.includes('ETIMEDOUT') ||
+    msg.includes('ENOTFOUND') ||
+    msg.includes('ECONNREFUSED') ||
+    msg.includes('Name resolution failed')
+  );
+}
+
 /** Firestore publié → seed du même slug → null. */
 export async function resolvePublicProduct(slug: string): Promise<Product | null> {
   // Firestore est une dépendance optionnelle, pas une condition d'affichage.
@@ -47,13 +61,22 @@ export async function resolvePublicProduct(slug: string): Promise<Product | null
   // sortir une 500 : le seed du même slug est une réponse/publication valable.
   // Une panne de Firestore ne doit donc jamais rendre le site public illisible.
   let firestoreProduct: Product | null = null;
-  try {
-    firestoreProduct = await getProductBySlug(slug);
-  } catch (error) {
-    console.error(
-      `[products] Lecture Firestore impossible pour « ${slug} », repli sur le seed.`,
-      error
-    );
+  if (Date.now() >= _firestoreOfflineUntil) {
+    try {
+      firestoreProduct = await getProductBySlug(slug);
+    } catch (error) {
+      if (isTransientFirestoreError(error)) {
+        _firestoreOfflineUntil = Date.now() + OFFLINE_COOLDOWN_MS;
+        console.warn(
+          `[products] Firestore indisponible pour « ${slug} », repli sur le seed.`
+        );
+      } else {
+        console.error(
+          `[products] Lecture Firestore impossible pour « ${slug} », repli sur le seed.`,
+          error
+        );
+      }
+    }
   }
   if (isPubliclyVisible(firestoreProduct)) {
     return toSerializableProduct(firestoreProduct) as Product;
@@ -73,16 +96,25 @@ export async function resolvePublicProduct(slug: string): Promise<Product | null
  * est strictement une lecture.
  */
 export async function resolveProductForPreview(slug: string): Promise<Product | null> {
-  try {
-    const firestoreProduct = await getProductBySlug(slug);
-    if (firestoreProduct) {
-      return toSerializableProduct(firestoreProduct) as Product;
+  if (Date.now() >= _firestoreOfflineUntil) {
+    try {
+      const firestoreProduct = await getProductBySlug(slug);
+      if (firestoreProduct) {
+        return toSerializableProduct(firestoreProduct) as Product;
+      }
+    } catch (error) {
+      if (isTransientFirestoreError(error)) {
+        _firestoreOfflineUntil = Date.now() + OFFLINE_COOLDOWN_MS;
+        console.warn(
+          `[products] Firestore indisponible pour « ${slug} » (prévisualisation), repli sur le seed.`
+        );
+      } else {
+        console.error(
+          `[products] Lecture Firestore impossible pour « ${slug} » (prévisualisation), repli sur le seed.`,
+          error
+        );
+      }
     }
-  } catch (error) {
-    console.error(
-      `[products] Lecture Firestore impossible pour « ${slug} » (prévisualisation), repli sur le seed.`,
-      error
-    );
   }
   return getSeedProductBySlug(slug);
 }

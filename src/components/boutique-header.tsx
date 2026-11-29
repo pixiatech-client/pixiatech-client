@@ -174,7 +174,7 @@ export function BoutiqueHeader({
       className={cn(
         isFixed ? "fixed top-0 z-40" : "relative z-30",
         "w-full pt-2 pb-2 transition-all duration-300",
-        "bg-[#F8FAFC]/80 backdrop-blur-2xl supports-[backdrop-filter]:bg-[#F8FAFC]/75",
+        "bg-[#F8FAFC]/80 backdrop-blur-lg supports-[backdrop-filter]:bg-[#F8FAFC]/75",
         isFixed && !isBoutiquePage ? "border-b border-gray-200/50 shadow-xs" : "",
         className
       )}

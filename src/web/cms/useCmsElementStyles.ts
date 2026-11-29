@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { useCms } from '@/lib/site-web/cms-context';
+import { resolveElementStyleForDevice, useEffectiveViewportMode } from './responsive-mode';
 import { CMS_SOURCE_LANG, normalizeLang } from '@/lib/site-web/cms-i18n';
 import {
   CMS_LINK_KEY_ATTRIBUTE,
@@ -984,7 +985,8 @@ export function applyElementStyle(el: HTMLElement, style: ElementStyle, lang?: s
  * édition (public ↔ édition) et à chaque (re)montage de section.
  */
 export function useCmsElementStyles(): void {
-  const { isEditing, currentPageId, currentPageData, currentLang, pages } = useCms();
+  const { isAdmin, isEditing, currentPageId, currentPageData, currentLang, pages } = useCms();
+  const effectiveDevice = useEffectiveViewportMode(isAdmin);
 
   useEffect(() => {
     let raf1 = 0;
@@ -1009,14 +1011,15 @@ export function useCmsElementStyles(): void {
         );
         for (const cloneEl of existingClones) {
           const cKey = cloneEl.getAttribute('data-cms-clone-key');
-          if (!cKey || !bag[cKey] || bag[cKey].hidden) {
+          const resolvedClone = cKey ? resolveElementStyleForDevice(bag[cKey], effectiveDevice) : undefined;
+          if (!cKey || !bag[cKey] || resolvedClone?.hidden) {
             cloneEl.remove();
           }
         }
 
-        const cloneEntries = Object.entries(bag).filter(
-          ([, st]) => Boolean(st && st.cloneOf && !st.hidden)
-        );
+        const cloneEntries = Object.entries(bag)
+          .map(([k, st]) => [k, resolveElementStyleForDevice(st, effectiveDevice)] as const)
+          .filter(([, st]) => Boolean(st && st.cloneOf && !st.hidden));
         if (cloneEntries.length > 0) {
           const sourceMap = new Map<string, HTMLElement>();
           forEachElementInSection(node, (el, key) => {
@@ -1053,7 +1056,8 @@ export function useCmsElementStyles(): void {
         }
 
         forEachElementInSection(node, (el, key) => {
-          const style = bag[key];
+          const rawStyle = bag[key];
+          const style = rawStyle ? resolveElementStyleForDevice(rawStyle, effectiveDevice) : undefined;
           const styledId = makeElementStyledId(sectionKey, key);
           const linkKey = getElementLinkKey(el);
 
@@ -1167,5 +1171,5 @@ export function useCmsElementStyles(): void {
       }
       window.removeEventListener('resize', reapplyOnViewportChange);
     };
-  }, [isEditing, currentPageId, currentPageData, currentLang, pages]);
+  }, [isAdmin, isEditing, currentPageId, currentPageData, currentLang, pages, effectiveDevice]);
 }

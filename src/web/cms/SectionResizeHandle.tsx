@@ -14,7 +14,7 @@ interface SectionResizeHandleProps {
 }
 
 const MIN_HEIGHT = 0;
-const MAX_HEIGHT = 2000;
+const MAX_HEIGHT = 4500;
 
 export const SectionResizeHandle: React.FC<SectionResizeHandleProps> = ({
   sectionKey,

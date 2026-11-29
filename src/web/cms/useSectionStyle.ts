@@ -1,5 +1,10 @@
 import type React from 'react';
 import { fluidFontSizePx } from './fluid-font-size';
+import {
+  getWindowViewportMode,
+  resolveSectionForDevice,
+  useCmsViewportMode,
+} from './responsive-mode';
 
 export type StyleKey =
   | 'paddingTop'
@@ -77,7 +82,10 @@ function numOrUndef(val: unknown): number | undefined {
   return n;
 }
 
-export function useSectionStyle(cmsData: Record<string, unknown>): SectionStyleResult {
+export function useSectionStyle(rawCmsData: Record<string, unknown>): SectionStyleResult {
+  const [cmsMode] = useCmsViewportMode();
+  const effectiveDevice = cmsMode !== 'desktop' ? cmsMode : getWindowViewportMode();
+  const cmsData = resolveSectionForDevice(rawCmsData, effectiveDevice);
   const paddingTop    = px(cmsData.paddingTop);
   const paddingBottom = px(cmsData.paddingBottom);
   const paddingLeft   = px(cmsData.paddingLeft);

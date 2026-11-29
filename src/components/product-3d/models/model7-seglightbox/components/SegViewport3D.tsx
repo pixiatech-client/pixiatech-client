@@ -102,6 +102,13 @@ export const SegViewport3D: React.FC<SegViewport3DProps> = ({
   const [webglError, setWebglError] = useState(false);
   const [heroLoaded, setHeroLoaded] = useState(false);
 
+  // Sur mobile (< 768px), masquer la fenêtre des contrôles par défaut
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      setControlsOpen(false);
+    }
+  }, []);
+
   const format = LIGHTBOX_FORMATS[formatId];
   const pose = INSTALL_POSES[poseId];
   const topBadge = formatTopBadgeSpecs(format, pose);
@@ -225,7 +232,8 @@ export const SegViewport3D: React.FC<SegViewport3DProps> = ({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 768;
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, isMobileViewport ? 1.5 : 2));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.style.display = 'block';
@@ -299,10 +307,11 @@ export const SegViewport3D: React.FC<SegViewport3DProps> = ({
 
     // Polished Satin Slate-Silver Studio Mirror Floor matching pixiatech.com (Capture 4)
     const mirrorGeo = new THREE.CircleGeometry(12, 48);
+    const reflSize = isSoftwareGl ? 384 : isMobileViewport ? 512 : 1024;
     const reflector = new Reflector(mirrorGeo, {
       clipBias: 0.003,
-      textureWidth: isSoftwareGl ? 384 : 1024,
-      textureHeight: isSoftwareGl ? 384 : 1024,
+      textureWidth: reflSize,
+      textureHeight: reflSize,
       color: 0x9aa3b2,
     });
     reflector.rotation.x = -Math.PI / 2;
@@ -543,8 +552,14 @@ export const SegViewport3D: React.FC<SegViewport3DProps> = ({
       return needsAnotherFrame;
     };
 
+    let isInViewport = true;
+
     const requestRender = () => {
       if (disposed) return;
+      if (!isInViewport) {
+        renderDirty = true;
+        return;
+      }
       if (renderBusy) {
         renderDirty = true;
         return;
@@ -556,7 +571,7 @@ export const SegViewport3D: React.FC<SegViewport3DProps> = ({
         const keepGoing = stepAndRender(nowMs);
         const done = () => {
           renderBusy = false;
-          if (!disposed && (renderDirty || keepGoing)) {
+          if (!disposed && isInViewport && (renderDirty || keepGoing)) {
             requestRender();
           }
         };
@@ -582,12 +597,37 @@ export const SegViewport3D: React.FC<SegViewport3DProps> = ({
     });
     resizeObserver.observe(container);
 
+    const intersectionObserver =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              const entry = entries[entries.length - 1];
+              if (!entry) return;
+              const visible = entry.isIntersecting;
+              if (visible === isInViewport) return;
+              isInViewport = visible;
+              if (visible) {
+                if (renderDirty || stateRef.current.animateRgb) {
+                  requestRender();
+                }
+              } else {
+                cancelAnimationFrame(frameId);
+                clearTimeout(frameId);
+                renderBusy = false;
+              }
+            },
+            { rootMargin: '200px 0px' }
+          )
+        : null;
+    intersectionObserver?.observe(container);
+
     requestRender();
 
     return () => {
       disposed = true;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
+      intersectionObserver?.disconnect();
       resizeObserver.disconnect();
       controls.dispose();
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);

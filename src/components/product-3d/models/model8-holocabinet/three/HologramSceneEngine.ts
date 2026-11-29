@@ -93,6 +93,8 @@ export class HologramSceneEngine {
 
   private toggledFans: [boolean, boolean, boolean] = [true, true, true];
   private inspectedSubsystem: SubsystemFocusId = null;
+  private isInViewport = true;
+  private intersectionObserver: IntersectionObserver | null = null;
   private currentFanSlides = [0, 0, 0];
   private targetFanSlides = [0, 0, 0];
   private currentBezelInspect = 0;
@@ -136,7 +138,8 @@ export class HologramSceneEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    const maxDpr = typeof window !== 'undefined' && window.innerWidth < 768 ? 1.5 : 2;
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, maxDpr));
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -201,6 +204,31 @@ export class HologramSceneEngine {
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(this.container);
 
+    if (typeof IntersectionObserver !== 'undefined') {
+      this.intersectionObserver = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[entries.length - 1];
+          if (!entry) return;
+          const visible = entry.isIntersecting;
+          if (visible === this.isInViewport) return;
+          this.isInViewport = visible;
+          if (visible) {
+            if (this.continuousActive) {
+              this.lastTimestamp = performance.now();
+              this.scheduleNextTick();
+            } else if (this.renderDirty) {
+              this.requestRender();
+            }
+          } else {
+            cancelAnimationFrame(this.frameId);
+            clearTimeout(this.frameId);
+          }
+        },
+        { rootMargin: '200px 0px' }
+      );
+      this.intersectionObserver.observe(this.container);
+    }
+
     this.renderer.domElement.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       this.stopLoop();
@@ -212,7 +240,8 @@ export class HologramSceneEngine {
   private setupStudioEnvironment(initialTheme: (typeof BACKGROUND_THEMES)['amber-night']) {
     // Planar mirror reflector floor fading radially into the transparent card background (pixiatech.com)
     const reflectorGeo = new THREE.CircleGeometry(3.2, 64);
-    const reflSize = this.isSoftwareGl ? 256 : 1024;
+    const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+    const reflSize = this.isSoftwareGl ? 256 : isMobile ? 512 : 1024;
     this.floorReflector = new Reflector(reflectorGeo, {
       clipBias: 0.003,
       textureWidth: reflSize,
@@ -606,7 +635,7 @@ export class HologramSceneEngine {
   }
 
   private scheduleNextTick() {
-    if (this.disposed) return;
+    if (this.disposed || !this.isInViewport) return;
     if (this.isSoftwareGl) {
       this.afterDraw(() => {
         if (!this.disposed && this.continuousActive) {
@@ -636,7 +665,7 @@ export class HologramSceneEngine {
   }
 
   private requestRender() {
-    if (this.disposed || this.renderBusy) {
+    if (this.disposed || this.renderBusy || !this.isInViewport) {
       this.renderDirty = true;
       return;
     }
@@ -870,6 +899,8 @@ export class HologramSceneEngine {
     this.disposed = true;
     this.stopLoop();
     this.resizeObserver.disconnect();
+    this.intersectionObserver?.disconnect();
+    this.intersectionObserver = null;
     this.controls.dispose();
     this.clearActiveModels();
     this.sharedResources.dispose();

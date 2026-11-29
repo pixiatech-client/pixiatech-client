@@ -873,12 +873,14 @@ export function createSegCanvasRenderer(
     poseId: InstallPoseId
   ) => {
     const palettes: Record<VisualPresetId, [string, string, string, string]> = {
-      perfume: ['#1E0B02', '#9A3412', '', '#FEF08A'],
-      amber_bottle: ['#1A0B04', '#78350F', '#D97706', ''],
+      perfume: ['#1E0B02', '#9A3412', '#F59E0B', '#FEF08A'],
+      amber_bottle: ['#1A0B04', '#78350F', '#D97706', '#FDE68A'],
       azur_bottle: ['#031527', '#0369A1', '#38BDF8', '#E0F2FE'],
       fizz_bottle: ['#220408', '#991B1B', '#EF4444', '#FDBA74'],
     };
-    const [deep, mid, bright, peak] = palettes[preset];
+    const [deep, mid, rawBright, rawPeak] = palettes[preset] ?? palettes.perfume;
+    const bright = rawBright || mid || '#F59E0B';
+    const peak = rawPeak || bright || '#FEF08A';
 
     const base = targetCtx.createLinearGradient(0, 0, w, h);
     base.addColorStop(0, deep);

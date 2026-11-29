@@ -3,6 +3,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
+import {
+  getOptimalPixelRatio,
+  getOptimalReflectorSize,
+  observeViewportVisibility,
+} from '../../../viewportPerformance';
 import { ChevronDown, ChevronUp, Layers, Maximize2, RotateCcw } from 'lucide-react';
 import {
   ASSEMBLY_LAYERS,
@@ -278,7 +283,7 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.18;
     renderer.setClearColor(0x000000, 0);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(getOptimalPixelRatio(isSoftwareGl));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -385,8 +390,8 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
     // so Reflector.js transforms its (0,0,1) normal into true horizontal mirror normal (0,1,0)!
     const reflectorGeo = new THREE.CircleGeometry(12.0, 64);
     const concreteReflector = new Reflector(reflectorGeo, {
-      textureWidth: isSoftwareGl ? 768 : 1024,
-      textureHeight: isSoftwareGl ? 768 : 1024,
+      textureWidth: getOptimalReflectorSize(isSoftwareGl, 768),
+      textureHeight: getOptimalReflectorSize(isSoftwareGl, 768),
       clipBias: 0.002,
       color: 0xeaf0f8,
       multisample: isSoftwareGl ? 0 : 4,
@@ -506,8 +511,14 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
       timerId = window.setTimeout(poll, 5);
     }
 
+    let isInViewport = true;
+
     function requestRender() {
       if (disposed) return;
+      if (!isInViewport) {
+        renderDirty = true;
+        return;
+      }
       if (renderBusy) {
         renderDirty = true;
         return;
@@ -934,6 +945,16 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
     const resizeObserver =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
     resizeObserver?.observe(mount);
+    const stopVisibilityObserver = observeViewportVisibility(mount, (visible) => {
+      isInViewport = visible;
+      if (visible) {
+        if (renderDirty) requestRender();
+      } else {
+        cancelAnimationFrame(rafId);
+        clearTimeout(timerId);
+        renderBusy = false;
+      }
+    });
 
     const onContextLost = (e: Event) => {
       e.preventDefault();
@@ -948,6 +969,7 @@ export const PhotonicsCanvas3D: React.FC<PhotonicsCanvas3DProps> = ({
       cancelAnimationFrame(rafId);
       clearTimeout(timerId);
       resizeObserver?.disconnect();
+      stopVisibilityObserver();
       window.removeEventListener('resize', onResize);
       controls.removeEventListener('start', onControlsStart);
       controls.removeEventListener('change', onControlsChange);

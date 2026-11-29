@@ -160,8 +160,18 @@ export async function getSettings(): Promise<Settings> {
       return defaultSettings;
     }
   } catch (error) {
-    console.error("Error fetching settings from Firestore:", error);
-    return defaultSettings;
+    const msg = error instanceof Error ? error.message : String(error ?? '');
+    if (
+      msg.includes('14 UNAVAILABLE') ||
+      msg.includes('ETIMEDOUT') ||
+      msg.includes('ENOTFOUND') ||
+      msg.includes('Name resolution failed')
+    ) {
+      console.warn("Firestore unavailable while fetching settings, using fallback.");
+    } else {
+      console.error("Error fetching settings from Firestore:", error);
+    }
+    return _settingsCache?.data || defaultSettings;
   }
 }
 
@@ -494,8 +504,20 @@ export async function getActiveGlobalTheme(): Promise<{ themeId: string; accentC
     _activeThemeCache = { themeId, accentColor, timestamp: Date.now() };
     return { themeId, accentColor };
   } catch (error) {
-    console.error("Error fetching active theme:", error);
-    return { themeId: defaultName };
+    const msg = error instanceof Error ? error.message : String(error ?? '');
+    if (
+      msg.includes('14 UNAVAILABLE') ||
+      msg.includes('ETIMEDOUT') ||
+      msg.includes('ENOTFOUND') ||
+      msg.includes('Name resolution failed')
+    ) {
+      console.warn("Firestore unavailable while fetching active theme, using fallback.");
+    } else {
+      console.error("Error fetching active theme:", error);
+    }
+    return _activeThemeCache
+      ? { themeId: _activeThemeCache.themeId, accentColor: _activeThemeCache.accentColor }
+      : { themeId: defaultName };
   }
 }
 

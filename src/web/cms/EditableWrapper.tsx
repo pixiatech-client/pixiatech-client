@@ -5,6 +5,7 @@ import { useCms } from '@/lib/site-web/cms-context';
 import { Eye, EyeOff } from 'lucide-react';
 import { SectionResizeHandle } from './SectionResizeHandle';
 import { SectionBackgroundControl } from './SectionBackgroundControl';
+import { resolveSectionForDevice, useEffectiveViewportMode } from './responsive-mode';
 import type { StyleKey } from './useSectionStyle';
 import { useSectionDragDrop } from './SectionDragDropManager';
 import { registerSection } from './section-registry';
@@ -33,6 +34,7 @@ export const EditableWrapper: React.FC<EditableWrapperProps> = ({
   styleCapabilities,
 }) => {
   const {
+    isAdmin,
     isEditing,
     selectedBlockId,
     setSelectedBlockId,
@@ -40,6 +42,10 @@ export const EditableWrapper: React.FC<EditableWrapperProps> = ({
     toggleSectionVisibility,
     saveCurrentPage,
   } = useCms();
+  const effectiveDevice = useEffectiveViewportMode(isAdmin);
+  const rawSectionData = currentPageData?.sections?.[sectionKey] as Record<string, unknown> | undefined;
+  const sectionData = resolveSectionForDevice(rawSectionData, effectiveDevice);
+  const layout = (sectionData?.layout as Record<string, unknown> | undefined) || {};
 
   // La visibilité est une donnée persistée : on sauvegarde réellement au lieu de
   // ne modifier que l'état local.
@@ -73,9 +79,6 @@ export const EditableWrapper: React.FC<EditableWrapperProps> = ({
     dragDrop.registerSectionRef(sectionKey, wrapperRef.current);
     return () => dragDrop.registerSectionRef(sectionKey, null);
   }, [dragDrop, sectionKey]);
-
-  const sectionData = currentPageData?.sections?.[sectionKey] as Record<string, unknown> | undefined;
-  const layout = (sectionData?.layout as Record<string, unknown> | undefined) || {};
 
   const pTop =
     sectionData?.paddingTop !== undefined
@@ -301,11 +304,18 @@ export const EditableWrapper: React.FC<EditableWrapperProps> = ({
     };
 
     let rafId = 0;
+    let isNearViewport = true;
+
+    applyParallaxModes();
+    if (trackedTransform.size === 0) {
+      return () => {
+        cleanup();
+      };
+    }
 
     const updateTransformParallax = () => {
       rafId = 0;
-      applyParallaxModes();
-      if (trackedTransform.size === 0) return;
+      if (!isNearViewport || trackedTransform.size === 0) return;
 
       const rect = sec.getBoundingClientRect();
       const vh = window.innerHeight || 1;
@@ -325,19 +335,40 @@ export const EditableWrapper: React.FC<EditableWrapperProps> = ({
     };
 
     const scheduleUpdate = () => {
+      if (!isNearViewport) return;
       if (!rafId) {
         rafId = window.requestAnimationFrame(updateTransformParallax);
       }
     };
 
+    const onResize = () => {
+      applyParallaxModes();
+      scheduleUpdate();
+    };
+
+    const visibilityObserver =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              const entry = entries[entries.length - 1];
+              if (!entry) return;
+              isNearViewport = entry.isIntersecting;
+              if (isNearViewport) scheduleUpdate();
+            },
+            { rootMargin: '100% 0px 200% 0px' }
+          )
+        : null;
+    visibilityObserver?.observe(sec);
+
     updateTransformParallax();
     window.addEventListener('scroll', scheduleUpdate, { passive: true });
-    window.addEventListener('resize', scheduleUpdate, { passive: true });
+    window.addEventListener('resize', onResize, { passive: true });
 
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
+      visibilityObserver?.disconnect();
       window.removeEventListener('scroll', scheduleUpdate);
-      window.removeEventListener('resize', scheduleUpdate);
+      window.removeEventListener('resize', onResize);
       cleanup();
     };
   }, [bgParallax, bgImage]);

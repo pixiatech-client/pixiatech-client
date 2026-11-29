@@ -4,7 +4,7 @@
       "id": "home",
       "name": "home",
       "slug": "/home",
-      "updatedAt": "2026-11-28T15:35:04.696Z",
+      "updatedAt": "2026-11-29T12:44:56.623Z",
       "sections": {
         "pixia-web": {
           "text_1790257213042": "sdsdsdsdÉDITEUR DIRECT : CLIQUEZ SUR UN TEXTE OU UNE IMAGE",
@@ -503,7 +503,14 @@
             },
             "title": {
               "width": "646px",
-              "fontSize": "60px"
+              "fontSize": "60px",
+              "_responsive": {
+                "mobile": {
+                  "width": "286px",
+                  "offsetX": 7,
+                  "offsetY": -14
+                }
+              }
             },
             "tagline": {
               "fontSize": "40px",
@@ -637,13 +644,26 @@
               "offsetY": -4,
               "width": "940px",
               "fontSize": "20px",
-              "textTransform": "lowercase"
+              "textTransform": "lowercase",
+              "_responsive": {
+                "tablet": {
+                  "offsetX": -44,
+                  "offsetY": 1
+                }
+              }
             },
             "subtitle": {
               "fontSize": "20px",
               "width": "494px",
               "offsetX": -55,
-              "offsetY": -132
+              "offsetY": -132,
+              "_responsive": {
+                "mobile": {
+                  "width": "331px",
+                  "offsetX": -61,
+                  "offsetY": -137
+                }
+              }
             },
             "badge": {
               "offsetX": 10,
@@ -659,15 +679,22 @@
               "height": "242px",
               "cloneOf": "title",
               "text": "NOUS FAISONS DE LA TECHNOLOGIE LED, UNE PARTIE INTÉGRANTE DE VOS ESPACES. ",
-              "text_fr": "NOUS FAISONS DE LA TECHNOLOGIE LED, UNE PARTIE INTÉGRANTE DE VOS ESPACES. "
+              "text_fr": "NOUS FAISONS DE LA TECHNOLOGIE LED, UNE PARTIE INTÉGRANTE DE VOS ESPACES. ",
+              "_responsive": {
+                "tablet": {
+                  "width": "730px",
+                  "offsetX": -52,
+                  "offsetY": -1
+                }
+              }
             }
           },
           "paddingTop": 0,
           "overlayColor": "#d50b0b",
           "overlayOpacity": 85,
-          "minHeight": 476,
+          "minHeight": 567,
           "marginBottom": 0,
-          "paddingBottom": 205,
+          "paddingBottom": 296,
           "visible": true,
           "layout": {
             "visible": true
@@ -722,7 +749,19 @@
           "bgColor": "#fffff",
           "paddingRight": 0,
           "paddingLeft": 72,
-          "height": 476
+          "height": 567,
+          "_responsive": {
+            "tablet": {
+              "height": 477,
+              "minHeight": 477,
+              "paddingBottom": 206
+            },
+            "mobile": {
+              "height": 409,
+              "minHeight": 409,
+              "paddingBottom": 138
+            }
+          }
         },
         "pitch": {
           "paddingTop": 16,
@@ -3613,7 +3652,7 @@
       "id": "product__ecrans-led-interieurs",
       "name": "Nouveau produit 2",
       "slug": "/web/product/ecrans-led-interieurs",
-      "updatedAt": "2026-11-28T19:09:09.661Z",
+      "updatedAt": "2026-11-29T12:38:16.794Z",
       "sections": {
         "next": {
           "_elements": {
@@ -3709,7 +3748,14 @@
               "offsetX": -3,
               "offsetY": 14,
               "fontSize": "58px",
-              "width": "733px"
+              "width": "733px",
+              "_responsive": {
+                "mobile": {
+                  "width": "343px",
+                  "offsetX": 6,
+                  "offsetY": 17
+                }
+              }
             },
             "section:1/div:1/div:4/div:1/div:1": {
               "text_fr": "7 680 Hz"
@@ -3773,18 +3819,25 @@
             },
             "title": {
               "fr": {
-                "value": "L'affichage LED flexible au service de l'architecture intérieure",
+                "value": "L'affichage LED flexible au service deX l'architecture intérieure",
                 "status": "source",
-                "updatedAt": "2026-11-25T11:14:17.508Z",
-                "sourceText": "L'affichage LED flexible au service de l'architecture intérieure"
+                "updatedAt": "2026-11-29T12:38:16.632Z",
+                "sourceText": "L'affichage LED flexible au service deX l'architecture intérieure"
               }
             }
           },
           "description": "PXT FLEX associe la technologie LED haute définition à une conception modulaire adaptée aux projets d'intégration intérieure. Selon le module choisi, la gamme permet de réaliser des surfaces d'affichage planes ou courbes, pour des installations professionnelles, commerciales, architecturales et immersives.",
-          "title": "L'affichage LED flexible au service de l'architecture intérieure",
+          "title": "L'affichage LED flexible au service deX l'architecture intérieure",
           "height": 1557,
           "minHeight": 1557,
-          "paddingBottom": 79
+          "paddingBottom": 79,
+          "_responsive": {
+            "mobile": {
+              "height": 2000,
+              "minHeight": 2000,
+              "paddingBottom": 774
+            }
+          }
         },
         "design": {
           "_elements": {
@@ -3848,9 +3901,21 @@
             }
           },
           "bgParallax": false,
-          "height": 862,
-          "minHeight": 862,
-          "paddingBottom": 70
+          "height": 815,
+          "minHeight": 815,
+          "paddingBottom": 0,
+          "_responsive": {
+            "tablet": {
+              "height": 1243,
+              "minHeight": 1243,
+              "paddingBottom": 226
+            },
+            "mobile": {
+              "height": 1110,
+              "minHeight": 1110,
+              "paddingBottom": 0
+            }
+          }
         },
         "features": {
           "_i18n": {
@@ -4966,5 +5031,5 @@
     "backendApiUrl": "/api/site-web",
     "cmsEditorAutoSave": false
   },
-  "updatedAt": "2026-11-28T19:22:49.239Z"
+  "updatedAt": "2026-11-29T12:44:56.750Z"
 }

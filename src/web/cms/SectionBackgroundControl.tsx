@@ -4,6 +4,7 @@ import React, { useRef, useState } from 'react';
 import { AlertTriangle, Image as ImageIcon, Loader2, Palette, RotateCcw, Settings, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import { useCms } from '@/lib/site-web/cms-context';
 import { GooSwitch } from '@/components/ui/goo-switch';
+import { resolveSectionForDevice, useEffectiveViewportMode } from './responsive-mode';
 
 interface SectionBackgroundControlProps {
   sectionKey: string;
@@ -16,14 +17,16 @@ export const SectionBackgroundControl: React.FC<SectionBackgroundControlProps> =
   sectionLabel,
   visible,
 }) => {
-  const { currentPageData, updateSectionField, saveCurrentPage, uploadMedia, setSelectedBlockId } = useCms();
+  const { isAdmin, currentPageData, updateSectionField, saveCurrentPage, uploadMedia, setSelectedBlockId } = useCms();
+  const effectiveDevice = useEffectiveViewportMode(isAdmin);
   const [open, setOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const sectionData = (currentPageData?.sections?.[sectionKey] as Record<string, unknown> | undefined) || {};
+  const rawSectionData = (currentPageData?.sections?.[sectionKey] as Record<string, unknown> | undefined) || {};
+  const sectionData = resolveSectionForDevice(rawSectionData, effectiveDevice);
   const layout = (sectionData.layout as Record<string, unknown> | undefined) || {};
 
   const bgColor = String(sectionData.bgColor ?? layout.bgColor ?? '');

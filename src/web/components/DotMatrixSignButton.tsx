@@ -9,7 +9,7 @@
   Seul le contenu est adapté (nom du produit, marque et sous-titre via les props).
 */
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import styles from './DotMatrixSignButton.module.css';
 
@@ -48,10 +48,26 @@ export const DotMatrixSignButton: React.FC<DotMatrixSignButtonProps> = ({
   const noteRef = useRef<HTMLParagraphElement>(null);
   const labelRef = useRef<HTMLSpanElement>(null);
   const liveRef = useRef<HTMLParagraphElement>(null);
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsMobileViewport(mq.matches);
+    sync();
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', sync);
+      return () => mq.removeEventListener('change', sync);
+    }
+    mq.addListener(sync);
+    return () => mq.removeListener(sync);
+  }, []);
 
   useEffect(() => {
     const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const HOVER = window.matchMedia('(hover: hover)').matches;
+    const MOBILE = !HOVER;
+    const MOBILE_ONLY = isMobileViewport;
     const root = rootRef.current;
     const btn = btnRef.current;
     const canvas = canvasRef.current;
@@ -196,6 +212,7 @@ export const DotMatrixSignButton: React.FC<DotMatrixSignButtonProps> = ({
       return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
     };
     const litFor = (col: number) => {
+      if (MOBILE_ONLY) return 1.1;
       if (REDUCED) return st.light;
       const span = 6;
       const pos = st.light * (W + span) - col;
@@ -236,7 +253,9 @@ export const DotMatrixSignButton: React.FC<DotMatrixSignButtonProps> = ({
       }
     }
 
-    gsap.ticker.add(draw);
+    if (!MOBILE_ONLY) {
+      gsap.ticker.add(draw);
+    }
 
     const lightOn = () => gsap.to(st, { light: 1, duration: REDUCED ? 0.25 : WAVE * (W + 6) + 0.3, ease: 'none', overwrite: 'auto' });
     const lightOff = () => gsap.to(st, { light: 0, duration: REDUCED ? 0.25 : 0.45, ease: 'power2.in', overwrite: 'auto' });
@@ -256,9 +275,17 @@ export const DotMatrixSignButton: React.FC<DotMatrixSignButtonProps> = ({
       }
     };
 
-    if (HOVER) {
+    if (MOBILE_ONLY) {
+      /* Sur mobile uniquement : affichage fixe, lumineux en permanence, sans animation. */
+      st.light = 1;
+      setLit(true);
+    } else if (HOVER) {
       btn.addEventListener('pointerenter', onEnter);
       btn.addEventListener('pointerleave', onLeave);
+    } else {
+      /* Pas de survol sur tablette tactile : l'enseigne reste allumée en permanence. */
+      st.light = 1;
+      setLit(true);
     }
 
     const swapNote = (text: string, isDone: boolean) => {
@@ -298,7 +325,7 @@ export const DotMatrixSignButton: React.FC<DotMatrixSignButtonProps> = ({
           busy = false;
           btn.setAttribute('aria-pressed', 'false');
           live.textContent = LABEL;
-          if (!hovered) {
+          if (!hovered && !MOBILE) {
             setLit(false);
             lightOff();
           }
@@ -328,7 +355,9 @@ export const DotMatrixSignButton: React.FC<DotMatrixSignButtonProps> = ({
         .to({}, { duration: 0.15 });
     };
 
-    btn.addEventListener('click', run);
+    if (!MOBILE_ONLY) {
+      btn.addEventListener('click', run);
+    }
 
     const observer = new ResizeObserver(fit);
     observer.observe(btn);
@@ -343,7 +372,7 @@ export const DotMatrixSignButton: React.FC<DotMatrixSignButtonProps> = ({
 
     /* the entrance: use gsap.context + fromTo so React StrictMode double-mount never locks opacity at 0 */
     const gsapCtx = gsap.context(() => {
-      if (!REDUCED) {
+      if (!REDUCED && !MOBILE_ONLY) {
         const sign = signRef.current;
         if (sign) {
           gsap.fromTo(
@@ -373,7 +402,7 @@ export const DotMatrixSignButton: React.FC<DotMatrixSignButtonProps> = ({
       gsapCtx.revert();
       gsap.killTweensOf([st, btn, noteEl, root]);
     };
-  }, [label, done, note, noteDone]);
+  }, [label, done, note, noteDone, isMobileViewport]);
 
   return (
     <div ref={rootRef} className={`${styles.root} ${className}`}>

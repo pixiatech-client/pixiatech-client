@@ -224,7 +224,9 @@ export class KineticWallScene {
   private isLoopTimer = false;
   private disposed = false;
   private isPageVisible = true;
+  private isInViewport = true;
   private resizeObserver: ResizeObserver | null = null;
+  private intersectionObserver: IntersectionObserver | null = null;
   private lastNow = performance.now();
   private simTime = 0;
   private telemetryElapsed = 0;
@@ -255,13 +257,47 @@ export class KineticWallScene {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
+    const maxDpr = typeof window !== 'undefined' && window.innerWidth < 768 ? 1.5 : 2;
     this.renderer.setPixelRatio(
-      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2)
+      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, maxDpr)
     );
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
+
+    if (typeof IntersectionObserver !== 'undefined') {
+      this.intersectionObserver = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[entries.length - 1];
+          if (!entry) return;
+          const visible = entry.isIntersecting;
+          if (visible === this.isInViewport) return;
+          this.isInViewport = visible;
+          if (visible) {
+            this.lastNow = performance.now();
+            if (this.config.isPlaying && this.activeVideoEl?.paused) {
+              void this.activeVideoEl.play().catch(() => {});
+            }
+            if (!this.disposed && this.frameId === 0) {
+              this.isLoopTimer = false;
+              this.frameId = requestAnimationFrame(this.tick);
+            }
+          } else {
+            if (this.activeVideoEl && !this.activeVideoEl.paused) {
+              this.activeVideoEl.pause();
+            }
+            if (this.frameId !== 0) {
+              if (this.isLoopTimer) clearTimeout(this.frameId);
+              else cancelAnimationFrame(this.frameId);
+              this.frameId = 0;
+            }
+          }
+        },
+        { rootMargin: '200px 0px' }
+      );
+      this.intersectionObserver.observe(this.container);
+    }
 
     this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLost);
 
@@ -1343,10 +1379,8 @@ export class KineticWallScene {
 
   private tick = () => {
     if (this.disposed) return;
-    if (!this.isPageVisible || document.hidden) {
-      this.lastNow = performance.now();
-      this.isLoopTimer = false;
-      this.frameId = requestAnimationFrame(this.tick);
+    if (!this.isPageVisible || document.hidden || !this.isInViewport) {
+      this.frameId = 0;
       return;
     }
 
@@ -1489,6 +1523,8 @@ export class KineticWallScene {
     window.removeEventListener('resize', this.handleResize);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+    this.intersectionObserver?.disconnect();
+    this.intersectionObserver = null;
     this.renderer.domElement.removeEventListener('pointermove', this.handlePointerMove);
     this.renderer.domElement.removeEventListener('pointerleave', this.handlePointerLeave);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);

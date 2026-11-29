@@ -9,15 +9,19 @@ import { BackendExportModal } from './BackendExportModal';
 import { VisualInPlaceEditor } from './VisualInPlaceEditor';
 import { useCmsElementStyles } from './useCmsElementStyles';
 import { DEFAULT_ACCENT, applyThemeTokens } from './ThemePanel';
+import { isInsideCmsPreviewIframe, useCmsViewportMode } from './responsive-mode';
 
 // Pont CMS pour l'univers /web.
 // L'authentification se fait UNIQUEMENT côté serveur (session admin /admin).
 // Le rendu public (/web) est strictement identique pour les visiteurs : aucune UI CMS.
 
 export const WebCmsBridge: React.FC = () => {
-  const { isAdmin, pages, currentPageId, setCurrentLang, settings } = useCms();
+  const { isAdmin, isEditing, pages, currentPageId, setCurrentLang, settings } = useCms();
   const { locale } = useI18n();
   const [isBackendModalOpen, setIsBackendModalOpen] = useState(false);
+  const [viewportMode] = useCmsViewportMode();
+  const isIframe = isInsideCmsPreviewIframe();
+  const showEditorOverlays = isIframe || viewportMode === 'desktop';
 
   // Source de vérité unique de la langue d'édition : la locale affichée par le
   // site (contexte i18n global, persisté par cookie + localStorage). Sans cela,
@@ -57,6 +61,19 @@ export const WebCmsBridge: React.FC = () => {
     return currentPageId === 'product_wp' ? 'Produit : PXT Fine' : "Page d'Accueil & Showreel";
   }, [pages, currentPageId]);
 
+  useEffect(() => {
+    const root = document.getElementById('pixia-web');
+    if (!root) return;
+    if (isAdmin && isEditing) {
+      root.style.paddingBottom = '120px';
+    } else {
+      root.style.removeProperty('padding-bottom');
+    }
+    return () => {
+      root.style.removeProperty('padding-bottom');
+    };
+  }, [isAdmin, isEditing]);
+
   // La console developpeur (JSON brut, API, export, reglages serveur) n'est
   // plus un bouton de la barre d'edition : elle reste accessible par
   // Ctrl+Shift+D, donc hors du quotidien CMS sans etre supprimee.
@@ -80,12 +97,12 @@ export const WebCmsBridge: React.FC = () => {
       {/* Interface Admin Complète lorsqu'on est connecté */}
       <>
         <AdminTopBar onOpenBackendModal={() => setIsBackendModalOpen(true)} currentPageTitle={pageTitle} />
-        <CmsSectionBar />
+        {showEditorOverlays && <CmsSectionBar />}
         <BackendExportModal isOpen={isBackendModalOpen} onClose={() => setIsBackendModalOpen(false)} />
         {/* Éditeur Visuel Direct : Clic sur n'importe quel texte ou photo pour modifier.
             Toute l'UI de style vit désormais dans la barre contextuelle
             EditableWrapper (SectionStylePanel) — l'ancien ElementorDrawer a été retiré. */}
-        <VisualInPlaceEditor />
+        {showEditorOverlays && <VisualInPlaceEditor />}
       </>
     </React.Fragment>
   );

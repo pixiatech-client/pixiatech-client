@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCms } from '@/lib/site-web/cms-context';
 import { GooSwitch } from '@/components/ui/goo-switch';
+import { resolveElementStyleForDevice, useEffectiveViewportMode } from './responsive-mode';
 import {
   Bold,
   Italic,
@@ -250,6 +251,7 @@ export const FloatingElementToolbar: React.FC<{
   onOpenImageModal?: (element: HTMLElement) => void;
 }> = ({ onOpenImageModal }) => {
   const { isEditing, isAdmin, currentPageData, currentLang, settings, updateSectionField, updateElementStyle, toggleSectionVisibility, saveCurrentPage, saveSettings } = useCms();
+  const effectiveDevice = useEffectiveViewportMode(isAdmin);
 
   const [selected, setSelected] = useState<SelectedElement | null>(getSelectedElement());
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -257,6 +259,7 @@ export const FloatingElementToolbar: React.FC<{
   const [paletteStateTab, setPaletteStateTab] = useState<'normal' | 'hover' | 'active'>('normal');
   const [effectsPreviewState, setEffectsPreviewState] = useState<'normal' | 'hover' | 'active'>('normal');
   const [coords, setCoords] = useState<{ top: number; left: number; placeBelow: boolean } | null>(null);
+  const [, setElRectTick] = useState(0);
   
   // 3 Modes d'affichage : 'floating' (flottant libre), 'pinned' (épinglé fixe), 'docked_header' (intégré au header pleine largeur)
   const [toolbarMode, setToolbarMode] = useState<'floating' | 'pinned' | 'docked_header'>(() => {
@@ -481,6 +484,7 @@ export const FloatingElementToolbar: React.FC<{
     }
 
     setCoords({ top, left, placeBelow: false });
+    setElRectTick((t) => (t + 1) % 1000000);
   }, [selected]);
 
   useEffect(() => {
@@ -495,25 +499,66 @@ export const FloatingElementToolbar: React.FC<{
       updateCoords();
     };
 
+    const el = selected.el;
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => updateCoords()) : null;
+    if (el && ro) ro.observe(el);
+
+    const mo =
+      typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(() => {
+            requestAnimationFrame(updateCoords);
+          })
+        : null;
+    if (el && mo) mo.observe(el, { attributes: true, attributeFilter: ['style', 'class'] });
+
     window.addEventListener('scroll', handleScrollOrResize, true);
     window.addEventListener('resize', handleScrollOrResize);
 
     const rId = requestAnimationFrame(updateCoords);
 
     return () => {
+      ro?.disconnect();
+      mo?.disconnect();
       window.removeEventListener('scroll', handleScrollOrResize, true);
       window.removeEventListener('resize', handleScrollOrResize);
       cancelAnimationFrame(rId);
     };
   }, [selected, updateCoords]);
 
+  // Expose la hauteur de la barre lorsqu'elle est dockée en haut (--cms-toolbar-h)
+  // pour donner du mou et éviter qu'elle ne recouvre le texte sur mobile.
+  useEffect(() => {
+    const root = document.getElementById('pixia-web') || document.documentElement;
+    const tb = toolbarRef.current;
+    if (!selected || !coords || toolbarMode !== 'docked_header' || !tb) {
+      root.style.setProperty('--cms-toolbar-h', '0px');
+      return;
+    }
+    const applyHeight = () => {
+      root.style.setProperty('--cms-toolbar-h', `${Math.round(tb.getBoundingClientRect().height)}px`);
+    };
+    applyHeight();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(applyHeight) : null;
+    ro?.observe(tb);
+    return () => {
+      ro?.disconnect();
+      root.style.setProperty('--cms-toolbar-h', '0px');
+    };
+  }, [selected, coords, toolbarMode]);
+
   const sectionData = selected
     ? ((currentPageData?.sections?.[selected.sectionKey] as Record<string, unknown>) || undefined)
     : undefined;
 
   const style: ElementStyle = useMemo(
-    () => (selected ? readElementStyle(sectionData, selected.elementKey) : {}),
-    [sectionData, selected]
+    () =>
+      selected
+        ? resolveElementStyleForDevice(
+            readElementStyle(sectionData, selected.elementKey),
+            effectiveDevice
+          )
+        : {},
+    [sectionData, selected, effectiveDevice]
   );
 
   // Destination propre au bouton sélectionné. Sur le Hero, les 3 slides
@@ -944,6 +989,7 @@ export const FloatingElementToolbar: React.FC<{
         commit({ width: `${finalWidth}px`, offsetX: finalOffsetX });
       }
       updateCoords();
+      requestAnimationFrame(() => requestAnimationFrame(updateCoords));
     };
 
     window.addEventListener('mousemove', handleMove);
@@ -1096,6 +1142,7 @@ export const FloatingElementToolbar: React.FC<{
 
         commit({ offsetX: finalX, offsetY: finalY });
         updateCoords();
+        requestAnimationFrame(() => requestAnimationFrame(updateCoords));
       };
 
       window.addEventListener('mousemove', handleMove);

@@ -11,6 +11,14 @@ import {
   normalizeLang,
   setCmsFieldTranslation,
 } from './cms-i18n';
+import {
+  isInsideCmsPreviewIframe,
+  RESPONSIVE_SECTION_STYLE_KEYS,
+  SHARED_ELEMENT_CONTENT_KEYS,
+  viewportModeStore,
+  type CmsViewportMode,
+  type ResponsiveDeviceBag,
+} from '@/web/cms/responsive-mode';
 
 const STORAGE_KEY = 'pixiatech_site_web_pages_v3';
 const SETTINGS_STORAGE_KEY = 'pixiatech_site_web_settings_v3';
@@ -122,6 +130,14 @@ export const CmsProvider: React.FC<{
    * `localStorage` reste un cache de premier paint, jamais la source de vérité :
    * la persistance réelle est le PUT vers /api/site-web/pages/[pageId].
    */
+  const isRemoteSyncRef = useRef(false);
+  const channelRef = useRef<BroadcastChannel | null>(null);
+  const windowIdRef = useRef<string>(
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+  );
+
   const commitPages = useCallback(
     (updater: (prev: Record<string, CmsPageData>) => Record<string, CmsPageData>) => {
       const next = updater(pagesRef.current);
@@ -131,6 +147,17 @@ export const CmsProvider: React.FC<{
         localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       } catch {
         // ignore quota
+      }
+      if (!isRemoteSyncRef.current && channelRef.current) {
+        try {
+          channelRef.current.postMessage({
+            type: 'PAGES_SYNC',
+            sourceId: windowIdRef.current,
+            pages: next,
+          });
+        } catch {
+          // ignore clone errors
+        }
       }
       return next;
     },
@@ -168,6 +195,97 @@ export const CmsProvider: React.FC<{
       mounted = false;
     };
   }, []);
+
+  // Synchronisation temps réel parent <-> iframe de prévisualisation responsive
+  const isEditingRef = useRef(isEditing);
+  isEditingRef.current = isEditing;
+
+  const setIsEditingSynced = useCallback((next: boolean) => {
+    setIsEditing(next);
+    if (channelRef.current) {
+      try {
+        channelRef.current.postMessage({
+          type: 'EDITING_SYNC',
+          sourceId: windowIdRef.current,
+          isEditing: next,
+        });
+      } catch {
+        // ignore
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isAdmin || typeof BroadcastChannel === 'undefined') return;
+    const ch = new BroadcastChannel('pixiatech-cms-preview');
+    channelRef.current = ch;
+
+    const onMessage = (ev: MessageEvent) => {
+      const msg = ev.data;
+      if (!msg || msg.sourceId === windowIdRef.current) return;
+
+      if (msg.type === 'HELLO' && !isInsideCmsPreviewIframe()) {
+        ch.postMessage({
+          type: 'FULL_SYNC',
+          sourceId: windowIdRef.current,
+          pages: pagesRef.current,
+          isEditing: isEditingRef.current,
+          viewportMode: viewportModeStore.get(),
+        });
+      } else if (msg.type === 'FULL_SYNC' && isInsideCmsPreviewIframe()) {
+        isRemoteSyncRef.current = true;
+        try {
+          if (msg.pages) {
+            commitPages(() => msg.pages as Record<string, CmsPageData>);
+          }
+          if (typeof msg.isEditing === 'boolean') {
+            setIsEditing(msg.isEditing);
+          }
+          if (msg.viewportMode) {
+            viewportModeStore.set(msg.viewportMode as CmsViewportMode);
+          }
+        } finally {
+          isRemoteSyncRef.current = false;
+        }
+      } else if (msg.type === 'PAGES_SYNC' && msg.pages) {
+        isRemoteSyncRef.current = true;
+        try {
+          commitPages(() => msg.pages as Record<string, CmsPageData>);
+        } finally {
+          isRemoteSyncRef.current = false;
+        }
+      } else if (msg.type === 'EDITING_SYNC' && typeof msg.isEditing === 'boolean') {
+        setIsEditing(msg.isEditing);
+      } else if (msg.type === 'VIEWPORT_SYNC' && msg.mode) {
+        viewportModeStore.set(msg.mode as CmsViewportMode);
+      } else if (msg.type === 'SAVE_STATUS_SYNC' && msg.saveStatus) {
+        setSaveStatus(msg.saveStatus);
+      }
+    };
+
+    ch.addEventListener('message', onMessage);
+
+    const unsubViewport = !isInsideCmsPreviewIframe()
+      ? viewportModeStore.subscribe(() => {
+          ch.postMessage({
+            type: 'VIEWPORT_SYNC',
+            sourceId: windowIdRef.current,
+            mode: viewportModeStore.get(),
+          });
+        })
+      : undefined;
+
+    if (isInsideCmsPreviewIframe()) {
+      ch.postMessage({ type: 'HELLO', sourceId: windowIdRef.current });
+    }
+
+    return () => {
+      unsubViewport?.();
+      ch.removeEventListener('message', onMessage);
+      ch.close();
+      if (channelRef.current === ch) channelRef.current = null;
+    };
+  }, [isAdmin, commitPages]);
 
   // 2. Charge les données CMS (public) — fallback localStorage pour le premier paint.
   useEffect(() => {
@@ -328,7 +446,31 @@ export const CmsProvider: React.FC<{
           sections: {},
         };
         const currentSection = (active.sections?.[sectionKey] as Record<string, unknown> | undefined) || {};
+        const activeDevice = viewportModeStore.get();
         let updatedSection: Record<string, unknown>;
+
+        if (activeDevice !== 'desktop' && RESPONSIVE_SECTION_STYLE_KEYS.has(fieldKey)) {
+          const prevResponsive = (currentSection._responsive as ResponsiveDeviceBag | undefined) || {};
+          const prevDeviceStyles = { ...(prevResponsive[activeDevice] || {}) };
+          if (value === undefined || value === null || value === '') {
+            delete prevDeviceStyles[fieldKey];
+          } else {
+            prevDeviceStyles[fieldKey] = value;
+          }
+          updatedSection = {
+            ...currentSection,
+            _responsive: {
+              ...prevResponsive,
+              [activeDevice]: prevDeviceStyles,
+            },
+          };
+          const updated: CmsPageData = {
+            ...active,
+            updatedAt: new Date().toISOString(),
+            sections: { ...(active.sections || {}), [sectionKey]: updatedSection },
+          };
+          return { ...prev, [currentPageId]: updated };
+        }
 
         const isLocalizedMedia = fieldKey === 'videoUrl';
 
@@ -422,11 +564,50 @@ export const CmsProvider: React.FC<{
       const bag = (section._elements as Record<string, Record<string, unknown>>) || {};
 
       const currentElStyle = { ...(bag[elementKey] || {}) };
-      for (const [k, v] of Object.entries(patch)) {
-        if (v === undefined || v === null || v === '' || v === 'auto') {
-          delete currentElStyle[k];
-        } else {
-          currentElStyle[k] = v;
+      const activeDevice = viewportModeStore.get();
+
+      if (activeDevice === 'desktop') {
+        for (const [k, v] of Object.entries(patch)) {
+          if (v === undefined || v === null || v === '' || v === 'auto') {
+            delete currentElStyle[k];
+          } else {
+            currentElStyle[k] = v;
+          }
+        }
+      } else {
+        const prevResponsive = (currentElStyle._responsive as ResponsiveDeviceBag | undefined) || {};
+        const deviceStyles = { ...(prevResponsive[activeDevice] || {}) };
+        let touchedDevice = false;
+
+        for (const [k, v] of Object.entries(patch)) {
+          if (SHARED_ELEMENT_CONTENT_KEYS.has(k)) {
+            if (v === undefined || v === null || v === '' || v === 'auto') {
+              delete currentElStyle[k];
+            } else {
+              currentElStyle[k] = v;
+            }
+          } else {
+            touchedDevice = true;
+            if (v === undefined || v === null || v === '' || v === 'auto') {
+              delete deviceStyles[k];
+            } else {
+              deviceStyles[k] = v;
+            }
+          }
+        }
+
+        if (touchedDevice) {
+          const nextResponsive: ResponsiveDeviceBag = { ...prevResponsive };
+          if (Object.keys(deviceStyles).length === 0) {
+            delete nextResponsive[activeDevice];
+          } else {
+            nextResponsive[activeDevice] = deviceStyles;
+          }
+          if (!nextResponsive.tablet && !nextResponsive.mobile) {
+            delete currentElStyle._responsive;
+          } else {
+            currentElStyle._responsive = nextResponsive;
+          }
         }
       }
 
@@ -939,7 +1120,7 @@ export const CmsProvider: React.FC<{
         currentLang,
         setCurrentLang,
         getText,
-        setIsEditing,
+        setIsEditing: setIsEditingSynced,
         setSelectedBlockId,
         setCurrentPageId,
         updateSectionField,
