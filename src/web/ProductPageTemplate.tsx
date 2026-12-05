@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import { PixiaHeader } from './pixiatech/PixiaHeader';
 import { HeroSection } from './components/HeroSection';
 import { OverviewSection } from './components/OverviewSection';
@@ -90,7 +90,10 @@ function ProductView({ slug, fallbackProduct, isPreview = false }: ProductPageTe
   const { getBySlug, products } = useProducts();
 
   // Page id synthétique : chaque fiche produit a sa propre page CMS persistée.
-  useEffect(() => {
+  // useLayoutEffect s'exécute AVANT les useEffect enfants (EditableWrapper /
+  // useCmsElementStyles) afin que currentPageId et currentPageData soient déjà
+  // alignés sur le nouveau produit lors d'une navigation client sans F5.
+  useLayoutEffect(() => {
     setCurrentPageId(`product__${slug}`);
   }, [slug, setCurrentPageId]);
 
@@ -242,6 +245,7 @@ function ProductView({ slug, fallbackProduct, isPreview = false }: ProductPageTe
             <OverviewSection
               data={sectionsProduct?.overview}
               lang={effectiveLang}
+              cmsPageId={`product__${slug}`}
             />
           ),
         }
@@ -265,7 +269,11 @@ function ProductView({ slug, fallbackProduct, isPreview = false }: ProductPageTe
       ? {
           label: effectiveLang === 'FR' ? 'Points Clés' : 'Key Features',
           render: () => (
-            <FeaturesSection data={product?.features} lang={effectiveLang} />
+            <FeaturesSection
+              data={product?.features}
+              lang={effectiveLang}
+              cmsPageId={`product__${slug}`}
+            />
           ),
         }
       : null,
@@ -287,7 +295,11 @@ function ProductView({ slug, fallbackProduct, isPreview = false }: ProductPageTe
       ? {
           label: effectiveLang === 'FR' ? 'Projets Réalisés' : 'Field Projects',
           render: () => (
-            <FieldworkSection data={product?.fieldwork} lang={effectiveLang} />
+            <FieldworkSection
+              data={product?.fieldwork}
+              lang={effectiveLang}
+              cmsPageId={`product__${slug}`}
+            />
           ),
         }
       : null,
@@ -338,15 +350,16 @@ function ProductView({ slug, fallbackProduct, isPreview = false }: ProductPageTe
           ['--product-hero-top' as string]: '0px',
         }}
       >
-        <SectionDragDropProvider allSectionKeys={activeOrder}>
+        <SectionDragDropProvider key={slug} allSectionKeys={activeOrder}>
           {activeOrder.map((key) => {
             const sec = productSections[key];
             if (!sec) return null;
             return (
               <EditableWrapper
-                key={key}
+                key={`${slug}:${key}`}
                 sectionKey={key}
                 sectionLabel={sec.label}
+                cmsPageId={`product__${slug}`}
               >
                 {sec.render()}
               </EditableWrapper>

@@ -23,6 +23,8 @@ interface EditableWrapperProps {
    * `useSectionStyle` (fond, voile, typo, marges…).
    */
   styleCapabilities?: readonly StyleKey[];
+  /** Page CMS cible (évite le flash de la page précédente lors d'une navigation client). */
+  cmsPageId?: string;
 }
 
 export const EditableWrapper: React.FC<EditableWrapperProps> = ({
@@ -32,18 +34,21 @@ export const EditableWrapper: React.FC<EditableWrapperProps> = ({
   className = '',
   style,
   styleCapabilities,
+  cmsPageId,
 }) => {
   const {
     isAdmin,
     isEditing,
     selectedBlockId,
     setSelectedBlockId,
+    pages,
     currentPageData,
     toggleSectionVisibility,
     saveCurrentPage,
   } = useCms();
   const effectiveDevice = useEffectiveViewportMode(isAdmin);
-  const rawSectionData = currentPageData?.sections?.[sectionKey] as Record<string, unknown> | undefined;
+  const effectivePageData = cmsPageId ? pages[cmsPageId] : currentPageData;
+  const rawSectionData = effectivePageData?.sections?.[sectionKey] as Record<string, unknown> | undefined;
   const sectionData = resolveSectionForDevice(rawSectionData, effectiveDevice);
   const layout = (sectionData?.layout as Record<string, unknown> | undefined) || {};
 

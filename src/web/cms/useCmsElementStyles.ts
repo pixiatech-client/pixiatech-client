@@ -741,15 +741,28 @@ export function applyElementStyle(el: HTMLElement, style: ElementStyle, lang?: s
     el.style.removeProperty('white-space');
     el.removeAttribute('data-cms-multiline');
   }
-  if (style.src !== undefined && el.getAttribute('src') !== style.src) {
-    el.setAttribute('src', style.src);
-    if (el.tagName === 'IMG') {
-      (el as HTMLImageElement).src = style.src;
-    } else if (el.tagName === 'VIDEO') {
-      (el as HTMLVideoElement).src = style.src;
-      try {
-        (el as HTMLVideoElement).play().catch(() => {});
-      } catch {}
+  if (style.src !== undefined && style.src !== '') {
+    if (!el.hasAttribute('data-cms-orig-src')) {
+      el.setAttribute('data-cms-orig-src', el.getAttribute('src') ?? '');
+    }
+    if (el.getAttribute('src') !== style.src) {
+      el.setAttribute('src', style.src);
+      if (el.tagName === 'IMG') {
+        (el as HTMLImageElement).src = style.src;
+      } else if (el.tagName === 'VIDEO') {
+        (el as HTMLVideoElement).src = style.src;
+        try {
+          (el as HTMLVideoElement).play().catch(() => {});
+        } catch {}
+      }
+    }
+  } else if (el.hasAttribute('data-cms-orig-src')) {
+    const origSrc = el.getAttribute('data-cms-orig-src') || '';
+    el.removeAttribute('data-cms-orig-src');
+    if (origSrc && el.getAttribute('src') !== origSrc) {
+      el.setAttribute('src', origSrc);
+      if (el.tagName === 'IMG') (el as HTMLImageElement).src = origSrc;
+      else if (el.tagName === 'VIDEO') (el as HTMLVideoElement).src = origSrc;
     }
   }
   if (style.alt !== undefined) el.setAttribute('alt', style.alt);
@@ -1025,7 +1038,30 @@ export function useCmsElementStyles(): void {
         const isGlobal = sectionKey === 'footer' || sectionKey === 'header';
         const sectionData = sections[sectionKey] || (isGlobal ? homeSections[sectionKey] : undefined);
         const bag = sectionData?._elements as Record<string, ElementStyle> | undefined;
-        if (!bag || Object.keys(bag).length === 0) continue;
+        if (!bag || Object.keys(bag).length === 0) {
+          // Nettoyer d'éventuelles mutations DOM héritées d'une page précédente
+          // (navigation client sans rechargement) lorsque la section cible n'a
+          // aucune surcharge CMS.
+          forEachElementInSection(node, (el, key) => {
+            if (el.getAttribute('data-cms-hidden') === 'true') {
+              el.removeAttribute('data-cms-hidden');
+              if (el.style.display === 'none') el.style.removeProperty('display');
+            }
+            if (el.hasAttribute('data-cms-orig-src')) {
+              const origSrc = el.getAttribute('data-cms-orig-src') || '';
+              el.removeAttribute('data-cms-orig-src');
+              if (origSrc && el.getAttribute('src') !== origSrc) {
+                el.setAttribute('src', origSrc);
+                if (el.tagName === 'IMG') (el as HTMLImageElement).src = origSrc;
+                else if (el.tagName === 'VIDEO') (el as HTMLVideoElement).src = origSrc;
+              }
+            }
+            const styledId = el.getAttribute('data-cms-styled-id') || makeElementStyledId(sectionKey, key);
+            removeElementDynamicStyles(styledId);
+            el.removeAttribute('data-cms-styled-id');
+          });
+          continue;
+        }
 
         // 1. Synchronisation des éléments dupliqués (`cloneOf`) dans le DOM
         const existingClones = Array.from(
@@ -1109,6 +1145,22 @@ export function useCmsElementStyles(): void {
 
           if (style) {
             applyElementStyle(el, style, currentLang, styledId);
+          } else {
+            if (el.getAttribute('data-cms-hidden') === 'true') {
+              el.removeAttribute('data-cms-hidden');
+              if (el.style.display === 'none') el.style.removeProperty('display');
+            }
+            if (el.hasAttribute('data-cms-orig-src')) {
+              const origSrc = el.getAttribute('data-cms-orig-src') || '';
+              el.removeAttribute('data-cms-orig-src');
+              if (origSrc && el.getAttribute('src') !== origSrc) {
+                el.setAttribute('src', origSrc);
+                if (el.tagName === 'IMG') (el as HTMLImageElement).src = origSrc;
+                else if (el.tagName === 'VIDEO') (el as HTMLVideoElement).src = origSrc;
+              }
+            }
+            removeElementDynamicStyles(styledId);
+            el.removeAttribute('data-cms-styled-id');
           }
         });
 

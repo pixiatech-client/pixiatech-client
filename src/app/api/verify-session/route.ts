@@ -8,7 +8,16 @@ import { FieldPath } from 'firebase-admin/firestore';
 const SETTINGS_DOC_ID = 'main';
 
 export async function GET() {
-  const { adminAuth, adminDb } = getFirebaseAdmin();
+  let adminAuth, adminDb;
+  try {
+    ({ adminAuth, adminDb } = getFirebaseAdmin());
+  } catch (initError: any) {
+    console.error('[verify-session] Admin SDK unavailable:', initError?.code, initError?.message);
+    return NextResponse.json(
+      { valid: false, reason: 'service_unavailable', code: initError?.code || 'ADMIN_INIT_FAILED' },
+      { status: 503 }
+    );
+  }
   if (!adminAuth || !adminDb) {
     return NextResponse.json({ valid: false, reason: 'admin_sdk_not_initialized' }, { status: 500 });
   }

@@ -22,11 +22,24 @@ import { homedir } from 'os';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const KEY_FILE = resolve(__dirname, '..', 'serviceAccountKey.json');
-const ADC_FILE =
-  process.env.GOOGLE_APPLICATION_CREDENTIALS ||
-  resolve(homedir(), '.config', 'pixiatech', 'adc-pixiatech.json');
 
-process.env.GOOGLE_APPLICATION_CREDENTIALS = process.env.GOOGLE_APPLICATION_CREDENTIALS || ADC_FILE;
+// ADC valides, par ordre de priorité :
+//   1. GOOGLE_APPLICATION_CREDENTIALS déjà défini (fichier gcloud vérifié)
+//   2. ADC gcloud par défaut sur Windows (%APPDATA%\gcloud)
+//   3. ADC gcloud par défaut sur macOS / Linux (~/.config/gcloud)
+// L'ancien fichier .config/pixiatech/adc-pixiatech.json renvoyait invalid_grant :
+// il n'est plus jamais utilisé comme repli.
+const ADC_CANDIDATES = [
+  process.env.GOOGLE_APPLICATION_CREDENTIALS,
+  process.env.APPDATA ? resolve(process.env.APPDATA, 'gcloud', 'application_default_credentials.json') : null,
+  resolve(homedir(), '.config', 'gcloud', 'application_default_credentials.json'),
+].filter(Boolean);
+
+const ADC_FILE = ADC_CANDIDATES.find((candidate) => existsSync(candidate));
+
+if (!process.env.GOOGLE_APPLICATION_CREDENTIALS && ADC_FILE) {
+  process.env.GOOGLE_APPLICATION_CREDENTIALS = ADC_FILE;
+}
 
 function initApp() {
   if (existsSync(KEY_FILE)) {
@@ -34,11 +47,15 @@ function initApp() {
     console.log('[seed] Utilisation de serviceAccountKey.json');
     return initializeApp({ credential: cert(serviceAccount) });
   }
-  if (existsSync(process.env.GOOGLE_APPLICATION_CREDENTIALS)) {
-    console.log(`[seed] Utilisation des ADC (${process.env.GOOGLE_APPLICATION_CREDENTIALS})`);
+  const credentialsPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+  if (credentialsPath && existsSync(credentialsPath)) {
+    console.log(`[seed] Utilisation des ADC (${credentialsPath})`);
     return initializeApp({ projectId: 'pixiatech-client' });
   }
-  throw new Error('Aucun service account ni ADC trouvés (serviceAccountKey.json ou GOOGLE_APPLICATION_CREDENTIALS).');
+  throw new Error(
+    'Aucun service account ni ADC trouvés (serviceAccountKey.json ou GOOGLE_APPLICATION_CREDENTIALS). ' +
+      'Lancez `gcloud auth application-default login` puis réessayez.'
+  );
 }
 
 const db = getFirestore(initApp());

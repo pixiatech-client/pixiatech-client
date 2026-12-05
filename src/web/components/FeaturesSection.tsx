@@ -11,9 +11,10 @@ interface FeaturesSectionProps {
   lang?: Language;
   /** Données produit (template dynamique). Priorité : data ?? CMS ?? défaut. */
   data?: ProductFeatures;
+  cmsPageId?: string;
 }
 
-export const FeaturesSection: React.FC<FeaturesSectionProps> = ({ lang = 'FR', data }) => {
+export const FeaturesSection: React.FC<FeaturesSectionProps> = ({ lang = 'FR', data, cmsPageId }) => {
   const [activeIndex, setActiveIndex] = useState(0);
   const stepRefs = useRef<(HTMLDivElement | null)[]>([]);
   const fstageRef = useRef<HTMLDivElement | null>(null);
@@ -21,7 +22,7 @@ export const FeaturesSection: React.FC<FeaturesSectionProps> = ({ lang = 'FR', d
   const isClickingRef = useRef(false);
 
   const { pages, currentPageId } = useCms();
-  const cmsFeatures = (pages[currentPageId]?.sections?.features as Record<string, unknown>) || {};
+  const cmsFeatures = (pages[cmsPageId ?? currentPageId]?.sections?.features as Record<string, unknown>) || {};
   const activeLang = normalizeLang(lang);
 
   const eyebrow = getCmsText(

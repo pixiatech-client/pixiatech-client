@@ -43,7 +43,7 @@ const ADMIN_SOURCE = readFileSync(
 /** Le gabarit réel du site : le produit dont le nom est « Démo ». */
 const MASTER = {
   name: 'Démo',
-  slug: 'template-maitre',
+  slug: 'ecrans-led-interieurs',
   status: 'draft',
 } as Product;
 

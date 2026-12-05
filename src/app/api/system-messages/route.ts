@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getFirebaseAdmin, verifyAdminSession } from '@/lib/firebase-admin';
+import { getFirebaseAdmin, isFirestoreFallbackError, verifyAdminSession } from '@/lib/firebase-admin';
 
 export async function GET(req: NextRequest) {
   try {
@@ -56,6 +56,10 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json(messages);
   } catch (err: any) {
+    if (isFirestoreFallbackError(err)) {
+      console.warn('[system-messages] Firestore unavailable, returning empty list.');
+      return NextResponse.json([]);
+    }
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
 }
@@ -108,6 +112,10 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ id: ref.id, ...doc });
   } catch (err: any) {
+    if (isFirestoreFallbackError(err)) {
+      console.warn('[system-messages] Firestore unavailable, returning empty list.');
+      return NextResponse.json([]);
+    }
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
 }

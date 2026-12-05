@@ -31,7 +31,7 @@ const check = (name: string, cond: boolean, extra?: string) => {
 const MASTER: Product = {
   ...createMasterTemplateSkeleton(),
   name: 'Produit LED',
-  slug: 'template-maitre',
+  slug: MASTER_TEMPLATE_SLUG,
   status: 'draft',
   characteristics: [
     { key: 'LUMINOSITÉ', value: '5000 nits' },
@@ -289,7 +289,7 @@ async function main() {
   check('isEmptyValue : valeur pleine', !isEmptyValue('5000 nits') && !isEmptyValue([1]));
 
   // ── 10. Chargement du template : reel, ou repli structurel ─────────────
-  check('slug du template maitre', MASTER_TEMPLATE_SLUG === 'template-maitre', MASTER_TEMPLATE_SLUG);
+  check('slug du template maitre', MASTER_TEMPLATE_SLUG === 'ecrans-led-interieurs', MASTER_TEMPLATE_SLUG);
 
   const fromFirestore = await loadMasterTemplate(async (slug) => (slug === MASTER_TEMPLATE_SLUG ? clone(MASTER) : null));
   check('template reel charge depuis Firestore', fromFirestore.hero?.title === 'Produit LED', fromFirestore.hero?.title);

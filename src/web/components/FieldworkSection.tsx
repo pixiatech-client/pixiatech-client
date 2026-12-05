@@ -10,14 +10,16 @@ interface FieldworkSectionProps {
   lang?: Language;
   /** Données produit (template dynamique). Priorité : data ?? CMS. */
   data?: ProductFieldwork;
+  cmsPageId?: string;
 }
 
 export const FieldworkSection: React.FC<FieldworkSectionProps> = ({
   lang = 'FR',
   data,
+  cmsPageId,
 }) => {
   const { pages, currentPageId } = useCms();
-  const cmsFieldwork = (pages[currentPageId]?.sections?.fieldwork as Record<string, unknown>) || {};
+  const cmsFieldwork = (pages[cmsPageId ?? currentPageId]?.sections?.fieldwork as Record<string, unknown>) || {};
 
   const eyebrow =
     text(data?.eyebrow) ||
@@ -121,7 +123,8 @@ export const FieldworkSection: React.FC<FieldworkSectionProps> = ({
                     src={proj.img}
                     alt={proj.alt}
                     className="slot-img"
-                    loading="lazy"
+                    loading="eager"
+                    decoding="async"
                     style={{
                       width: '100%',
                       height: '100%',

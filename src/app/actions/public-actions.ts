@@ -27,7 +27,7 @@ import { cookies } from 'next/headers';
 import { createHash } from 'crypto';
 import { Timestamp } from 'firebase-admin/firestore';
 import type { DocumentSnapshot, Query } from 'firebase-admin/firestore';
-import { getFirebaseAdmin } from '@/lib/firebase-admin';
+import { getFirebaseAdmin, isFirestoreFallbackError, isFirestoreNotFoundError } from '@/lib/firebase-admin';
 import { normalizePrice, computeDeliveryCost, computeLaborCost } from '@/lib/pricing-engine';
 import { DEFAULT_PALETTES } from '@/lib/color-palettes';
 import type { Product, Settings, DeliverySettings, LaborSettings, PdfSettings, ProductSpec, QuoteRequest, Locations, WizardSettings, PriceSnapshot } from '@/lib/types';
@@ -160,14 +160,8 @@ export async function getSettings(): Promise<Settings> {
       return defaultSettings;
     }
   } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error ?? '');
-    if (
-      msg.includes('14 UNAVAILABLE') ||
-      msg.includes('ETIMEDOUT') ||
-      msg.includes('ENOTFOUND') ||
-      msg.includes('Name resolution failed')
-    ) {
-      console.warn("Firestore unavailable while fetching settings, using fallback.");
+    if (isFirestoreFallbackError(error)) {
+      console.warn("Firestore unavailable while fetching settings, using fallback:", error instanceof Error ? error.message : String(error));
     } else {
       console.error("Error fetching settings from Firestore:", error);
     }
@@ -202,8 +196,12 @@ export const getDeliverySettings = cache(async (): Promise<DeliverySettings> => 
     _deliveryCache = { data: result, timestamp: Date.now() };
     return result;
   } catch (error) {
-    console.error("Error fetching delivery settings from Firestore:", error);
-    return defaults;
+    if (isFirestoreFallbackError(error)) {
+      console.warn("Firestore unavailable while fetching delivery settings, using fallback:", error instanceof Error ? error.message : String(error));
+    } else {
+      console.error("Error fetching delivery settings from Firestore:", error);
+    }
+    return _deliveryCache?.data || defaults;
   }
 });
 
@@ -224,8 +222,12 @@ export const getLaborSettings = cache(async (): Promise<LaborSettings> => {
     _laborCache = { data: result, timestamp: Date.now() };
     return result;
   } catch (error) {
-    console.error("Error fetching labor settings from Firestore:", error);
-    return defaults;
+    if (isFirestoreFallbackError(error)) {
+      console.warn("Firestore unavailable while fetching labor settings, using fallback:", error instanceof Error ? error.message : String(error));
+    } else {
+      console.error("Error fetching labor settings from Firestore:", error);
+    }
+    return _laborCache?.data || defaults;
   }
 });
 
@@ -321,7 +323,11 @@ export async function getProducts(options: { page?: number; limit?: number } = {
     _productsCache.set(cacheKey, { data: result, timestamp: Date.now() });
     return result;
   } catch (error) {
-    console.error("Error fetching products from Firestore:", error);
+    if (isFirestoreFallbackError(error)) {
+      console.warn("Firestore unavailable while fetching products, using fallback:", error instanceof Error ? error.message : String(error));
+    } else {
+      console.error("Error fetching products from Firestore:", error);
+    }
     return { products: [], hasMore: false };
   }
 }
@@ -338,7 +344,11 @@ export async function getProductSpecs(): Promise<Record<string, ProductSpec[]>> 
     });
     return specs;
   } catch (error) {
-    console.error("Error fetching product specs from Firestore:", error);
+    if (isFirestoreFallbackError(error)) {
+      console.warn("Firestore unavailable while fetching product specs, using fallback:", error instanceof Error ? error.message : String(error));
+    } else {
+      console.error("Error fetching product specs from Firestore:", error);
+    }
     return {};
   }
 }
@@ -352,11 +362,20 @@ export async function getLocations(): Promise<Locations> {
     return _locationsCache.data;
   }
   const { adminDb } = getFirebaseAdmin();
-  const citiesSnapshot = await adminDb.collection('cities').get();
-  const cities = citiesSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-  const result: Locations = { villes: cities as any };
-  _locationsCache = { data: result, timestamp: Date.now() };
-  return result;
+  try {
+    const citiesSnapshot = await adminDb.collection('cities').get();
+    const cities = citiesSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    const result: Locations = { villes: cities as any };
+    _locationsCache = { data: result, timestamp: Date.now() };
+    return result;
+  } catch (error) {
+    if (isFirestoreFallbackError(error)) {
+      console.warn("Firestore unavailable while fetching locations, using fallback:", error instanceof Error ? error.message : String(error));
+    } else {
+      console.error("Error fetching locations from Firestore:", error);
+    }
+    return _locationsCache?.data || { villes: [] };
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -393,7 +412,11 @@ export async function getPdfSettings(rawUrls = false): Promise<PdfSettings> {
       return defaultSettings;
     }
   } catch (error) {
-    console.error("Error fetching PDF settings from Firestore:", error);
+    if (isFirestoreFallbackError(error)) {
+      console.warn("Firestore unavailable while fetching PDF settings, using fallback:", error instanceof Error ? error.message : String(error));
+    } else {
+      console.error("Error fetching PDF settings from Firestore:", error);
+    }
     return defaultSettings;
   }
 }
@@ -479,7 +502,11 @@ export async function getWizardSettings(): Promise<WizardSettings> {
       return defaultSettings;
     }
   } catch (error) {
-    console.error("Error fetching wizard settings from Firestore:", error);
+    if (isFirestoreFallbackError(error)) {
+      console.warn("Firestore unavailable while fetching wizard settings, using fallback:", error instanceof Error ? error.message : String(error));
+    } else {
+      console.error("Error fetching wizard settings from Firestore:", error);
+    }
     return defaultSettings;
   }
 }
@@ -504,14 +531,8 @@ export async function getActiveGlobalTheme(): Promise<{ themeId: string; accentC
     _activeThemeCache = { themeId, accentColor, timestamp: Date.now() };
     return { themeId, accentColor };
   } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error ?? '');
-    if (
-      msg.includes('14 UNAVAILABLE') ||
-      msg.includes('ETIMEDOUT') ||
-      msg.includes('ENOTFOUND') ||
-      msg.includes('Name resolution failed')
-    ) {
-      console.warn("Firestore unavailable while fetching active theme, using fallback.");
+    if (isFirestoreFallbackError(error)) {
+      console.warn("Firestore unavailable while fetching active theme, using fallback:", error instanceof Error ? error.message : String(error));
     } else {
       console.error("Error fetching active theme:", error);
     }
@@ -525,26 +546,94 @@ export async function getActiveGlobalTheme(): Promise<{ themeId: string; accentC
 // Session / statut utilisateur
 // ─────────────────────────────────────────────────────────────────────────────
 
-export async function checkUserStatus(uid: string) {
+interface UserStatusCheckResult {
+  success: boolean;
+  /** true uniquement si Firestore a réellement répondu (document trouvé ou absent). */
+  verified: boolean;
+  status?: string;
+  error?: string;
+  reason?: 'ok' | 'not-found' | 'unavailable' | 'unauthenticated' | 'config' | 'unknown';
+  code?: string;
+  technical?: string;
+}
+
+export async function checkUserStatus(uid: string): Promise<UserStatusCheckResult> {
   console.log('[checkUserStatus Action] Verifying status for UID:', uid);
-  const { adminDb } = getFirebaseAdmin();
+
+  let adminDb;
+  try {
+    ({ adminDb } = getFirebaseAdmin());
+  } catch (initError: any) {
+    console.error(
+      '[checkUserStatus Action] Admin SDK unavailable:',
+      initError?.code || 'ADMIN_INIT_FAILED',
+      initError?.message
+    );
+    return {
+      success: false,
+      verified: false,
+      reason: 'config',
+      code: initError?.code || 'ADMIN_INIT_FAILED',
+      error: 'Service temporarily unavailable. Please try again later.',
+      technical: initError?.message || 'Firebase Admin SDK initialisation failed.',
+    };
+  }
+
   if (!adminDb) {
     console.error('[checkUserStatus Action] adminDb is not initialized');
-    return { success: false, error: 'Service unavailable.' };
+    return {
+      success: false,
+      verified: false,
+      reason: 'config',
+      code: 'ADMIN_DB_UNAVAILABLE',
+      error: 'Service temporarily unavailable. Please try again later.',
+    };
   }
 
   try {
     const userDoc = await adminDb.collection('users').doc(uid).get();
     if (!userDoc.exists) {
       console.warn('[checkUserStatus Action] User document NOT FOUND for UID:', uid);
-      return { success: false, error: 'Account not found.' };
+      return {
+        success: false,
+        verified: true,
+        reason: 'not-found',
+        code: 'USER_NOT_FOUND',
+        error: 'Account not found.',
+      };
     }
     const userData = userDoc.data();
     console.log('[checkUserStatus Action] User status found:', userData?.status || 'pending');
-    return { success: true, status: userData?.status || 'pending' };
+    return {
+      success: true,
+      verified: true,
+      reason: 'ok',
+      status: userData?.status || 'pending',
+    };
   } catch (error: any) {
-    console.error('[checkUserStatus Action] Error reading user document:', error);
-    return { success: false, error: error.message };
+    const code = error?.code != null ? String(error.code) : undefined;
+    console.error('[checkUserStatus Action] Error reading user document:', error?.code, error?.message);
+
+    if (isFirestoreNotFoundError(error)) {
+      return {
+        success: false,
+        verified: true,
+        reason: 'not-found',
+        code,
+        error: 'Account not found.',
+        technical: error?.message,
+      };
+    }
+
+    const transient = isFirestoreFallbackError(error);
+    return {
+      success: false,
+      verified: false,
+      reason: transient ? 'unavailable' : 'unknown',
+      code,
+      error: 'Service temporarily unavailable. Please try again later.',
+      technical: error?.message || String(error),
+    };
   }
 }
 
@@ -730,7 +819,7 @@ async function processQuoteSnapshot(docSnap: DocumentSnapshot): Promise<QuoteReq
 
   const structuredQuote: QuoteRequest = {
     id: docSnap.id,
-    number: data.number || `EST-${docSnap.id.substring(0,6).toUpperCase()}`,
+    number: data.number || `EST-${docSnap.id.substring(0, 6).toUpperCase()}`,
     client: {
       companyName: data.client?.companyName || data.client?.name || data.companyName || '',
       email: data.client?.email || data.email || '',

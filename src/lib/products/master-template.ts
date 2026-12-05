@@ -27,8 +27,8 @@
 
 import type { Product, ProductDesign, ProductMediaItem, ProductOverview } from './types';
 
-/** Slug du produit maître officiel (`/web/product/template-maitre?preview=true`). */
-export const MASTER_TEMPLATE_SLUG = 'template-maitre';
+/** Slug du produit maître officiel (`/web/product/ecrans-led-interieurs`). */
+export const MASTER_TEMPLATE_SLUG = 'ecrans-led-interieurs';
 
 /** Champs d'identité : ils appartiennent au produit créé, jamais au template. */
 const IDENTITY_FIELDS = new Set(['name', 'slug', 'status', 'id', 'createdAt', 'updatedAt']);

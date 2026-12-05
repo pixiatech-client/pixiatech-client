@@ -2,7 +2,7 @@
 
 import type { QuoteDetails, PdfSettings, PriceSnapshot } from '@/lib/types';
 import { z } from 'zod';
-import { getFirebaseAdmin } from '@/lib/firebase-admin';
+import { getFirebaseAdmin, isFirestoreFallbackError } from '@/lib/firebase-admin';
 
 import fr from '@/lib/locales/fr.json';
 import en from '@/lib/locales/en.json';
@@ -121,7 +121,11 @@ export async function getPdfSettings(rawUrls = false): Promise<PdfSettings> {
 
     return { ...settings, logoUrl: logoDataUri, backgroundUrl: backgroundDataUri };
   } catch (error) {
-    console.error("Error fetching PDF settings from Firestore:", error);
+    if (isFirestoreFallbackError(error)) {
+      console.warn("Firestore unavailable while fetching PDF settings, using fallback.");
+    } else {
+      console.error("Error fetching PDF settings from Firestore:", error);
+    }
     return defaultSettings;
   }
 }
@@ -508,7 +512,11 @@ export async function getBlockedPeriods(): Promise<{ from: string; to: string }[
 
     return periods;
   } catch (error) {
-    console.error("Error fetching blocked periods:", error);
+    if (isFirestoreFallbackError(error)) {
+      console.warn("Firestore unavailable while fetching blocked periods, using fallback.");
+    } else {
+      console.error("Error fetching blocked periods:", error);
+    }
     return [];
   }
 }

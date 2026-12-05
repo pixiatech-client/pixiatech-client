@@ -8,7 +8,7 @@ import {
 } from '@/lib/media-upload-diag';
 import { stageFile, deleteStagedSource, sweepStaging } from '@/lib/media-stage';
 import { rateLimitExceeded } from '@/lib/rate-limit';
-import { getFirebaseAdmin } from '@/lib/firebase-admin';
+import { getFirebaseAdmin, isFirestoreFallbackError } from '@/lib/firebase-admin';
 
 const MAX_VIDEO_SIZE = 100 * 1024 * 1024;
 
@@ -48,8 +48,25 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (!userDoc.exists || !['admin', 'commercial'].includes(userDoc.data()?.role ?? '')) {
       return NextResponse.json({ error: 'Non autorisé', uploadId: 'n/a' }, { status: 403 });
     }
-  } catch {
-    return NextResponse.json({ error: 'Session invalide', uploadId: 'n/a' }, { status: 401 });
+  } catch (authError: any) {
+    // Distinguer une vraie session invalide d'une panne Firebase : dans le
+    // second cas on refuse l'accès (503) sans prétendre que la session est fausse.
+    if (isFirestoreFallbackError(authError)) {
+      console.error('[media/upload] Firebase unavailable:', authError?.code, authError?.message);
+      return NextResponse.json(
+        { error: 'Service temporairement indisponible', uploadId: 'n/a' },
+        { status: 503 }
+      );
+    }
+    const code = String(authError?.code || '');
+    if (code.startsWith('auth/')) {
+      return NextResponse.json({ error: 'Session invalide', uploadId: 'n/a' }, { status: 401 });
+    }
+    console.error('[media/upload] Unexpected auth/init error:', authError?.code, authError?.message);
+    return NextResponse.json(
+      { error: 'Service temporairement indisponible', uploadId: 'n/a' },
+      { status: 503 }
+    );
   }
 
   if (rateLimitExceeded(request, 40, 200)) {

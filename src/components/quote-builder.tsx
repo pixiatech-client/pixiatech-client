@@ -169,7 +169,6 @@ export function QuoteBuilder({
     const [mediaType, setMediaType] = useState<'video' | 'image' | null>(null);
     const [isSuccess, setIsSuccess] = useState(false);
     const [isSignatureFlowActive, setIsSignatureFlowActive] = useState(false);
-    console.log("DEBUG: QuoteBuilder Rendered", { isSuccess, currentStep });
 
     const [successQuoteId, setSuccessQuoteId] = useState<string | null>(null);
     const [submittedEmail, setSubmittedEmail] = useState<string | undefined>(undefined);

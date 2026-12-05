@@ -6,7 +6,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { cache } from 'react';
 import { cookies } from 'next/headers';
-import { getFirebaseAdmin } from '@/lib/firebase-admin';
+import { getFirebaseAdmin, isFirestoreFallbackError, isFirestoreNotFoundError } from '@/lib/firebase-admin';
 import { requireAdminFresh, requireAdminOrCommercialFresh, requireRole } from '@/lib/auth-guards';
 import { getStorage } from 'firebase-admin/storage';
 import type { DocumentReference, DocumentSnapshot, Firestore, Query } from 'firebase-admin/firestore';
@@ -528,8 +528,19 @@ export async function createSession(idToken: string) {
     console.log('[Session Action] Cookies set successfully. Session creation complete.');
     return { success: true, sessionToken };
   } catch (error: any) {
+    // Détail complet côté serveur uniquement (jamais renvoyé au navigateur :
+    // il peut contenir des URL de diagnostic Google, voire des fragments sensibles).
     console.error('[Session Action] Error creating session:', error?.code, error?.message, error);
-    return { success: false, error: 'Failed to create session: ' + (error?.message ?? String(error)) };
+    const code = typeof error?.code === 'string' ? error.code : '';
+    const credentialIssue = /credential|auth\/internal-error|invalid_grant|adc/i.test(
+      `${code} ${error?.message ?? ''}`
+    );
+    return {
+      success: false,
+      error: credentialIssue
+        ? 'Session service temporarily unavailable. Please try again in a moment.'
+        : 'Unable to create your session. Please try again.',
+    };
   }
 }
 
@@ -543,26 +554,99 @@ export async function loginAndRedirect(idToken: string) {
   return { error: result.error || 'Session creation failed.' };
 }
 
-export async function checkUserStatus(uid: string) {
+interface UserStatusCheckResult {
+  success: boolean;
+  /**
+   * true uniquement si Firestore a réellement répondu (document trouvé ou
+   * absent). false = statut NON vérifié (panne, auth, configuration).
+   */
+  verified: boolean;
+  status?: string;
+  error?: string;
+  reason?: 'ok' | 'not-found' | 'unavailable' | 'unauthenticated' | 'config' | 'unknown';
+  code?: string;
+  /** Détail technique pour les logs client — jamais affiché brut à l'utilisateur. */
+  technical?: string;
+}
+
+export async function checkUserStatus(uid: string): Promise<UserStatusCheckResult> {
   console.log('[checkUserStatus Action] Verifying status for UID:', uid);
-  const { adminDb } = getFirebaseAdmin();
+
+  let adminDb;
+  try {
+    ({ adminDb } = getFirebaseAdmin());
+  } catch (initError: any) {
+    console.error(
+      '[checkUserStatus Action] Admin SDK unavailable:',
+      initError?.code || 'ADMIN_INIT_FAILED',
+      initError?.message
+    );
+    return {
+      success: false,
+      verified: false,
+      reason: 'config',
+      code: initError?.code || 'ADMIN_INIT_FAILED',
+      error: 'Service temporarily unavailable. Please try again later.',
+      technical: initError?.message || 'Firebase Admin SDK initialisation failed.',
+    };
+  }
+
   if (!adminDb) {
     console.error('[checkUserStatus Action] adminDb is not initialized');
-    return { success: false, error: 'Service unavailable.' };
+    return {
+      success: false,
+      verified: false,
+      reason: 'config',
+      code: 'ADMIN_DB_UNAVAILABLE',
+      error: 'Service temporarily unavailable. Please try again later.',
+    };
   }
 
   try {
     const userDoc = await adminDb.collection('users').doc(uid).get();
     if (!userDoc.exists) {
+      // Firestore a répondu : le document est réellement absent.
       console.warn('[checkUserStatus Action] User document NOT FOUND for UID:', uid);
-      return { success: false, error: 'Account not found.' };
+      return {
+        success: false,
+        verified: true,
+        reason: 'not-found',
+        code: 'USER_NOT_FOUND',
+        error: 'Account not found.',
+      };
     }
     const userData = userDoc.data();
     console.log('[checkUserStatus Action] User status found:', userData?.status || 'pending');
-    return { success: true, status: userData?.status || 'pending' };
+    return {
+      success: true,
+      verified: true,
+      reason: 'ok',
+      status: userData?.status || 'pending',
+    };
   } catch (error: any) {
-    console.error('[checkUserStatus Action] Error reading user document:', error);
-    return { success: false, error: error.message };
+    const code = error?.code != null ? String(error.code) : undefined;
+    console.error('[checkUserStatus Action] Error reading user document:', error?.code, error?.message);
+
+    if (isFirestoreNotFoundError(error)) {
+      return {
+        success: false,
+        verified: true,
+        reason: 'not-found',
+        code,
+        error: 'Account not found.',
+        technical: error?.message,
+      };
+    }
+
+    const transient = isFirestoreFallbackError(error);
+    return {
+      success: false,
+      verified: false,
+      reason: transient ? 'unavailable' : 'unknown',
+      code,
+      error: 'Service temporarily unavailable. Please try again later.',
+      technical: error?.message || String(error),
+    };
   }
 }
 

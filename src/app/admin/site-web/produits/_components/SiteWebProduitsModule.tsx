@@ -581,7 +581,7 @@ export function SiteWebProduitsModule({ initial, editSlug }: SiteWebProduitsModu
       }
 
       if (!master) {
-        throw new Error('Impossible de charger le template maître (template-maitre). Veuillez vous assurer qu’il existe dans la base.');
+        throw new Error(`Impossible de charger le template maître (${SYSTEM_TEMPLATE_SLUG}). Veuillez vous assurer qu’il existe dans la base.`);
       }
 
       // 2. Générer un identifiant et slug uniques
@@ -2414,7 +2414,7 @@ function ProductForm({
 
   const cleanName = name.replace(/\s+/g, ' ').trim();
   const slug = isTemplate
-    ? (existing?.slug || 'template-maitre')
+    ? (existing?.slug || SYSTEM_TEMPLATE_SLUG)
     : (customSlug.trim() ? slugify(customSlug) : slugify(cleanName));
   const nameValid = cleanName.length > 0 && cleanName.length <= MAX_PRODUCT_NAME_LENGTH;
   const previewUrl = isNew ? photoPreview : undefined;

@@ -24,6 +24,8 @@
     "test:shop-links": "node --experimental-strip-types scripts/test-shop-links.ts",
     "test:analytics-session": "node --experimental-strip-types scripts/test-analytics-api-session.ts",
     "check:client-boundary": "node scripts/check-client-server-boundary.mjs",
+    "verify:firebase": "node scripts/verify-firebase-admin.mjs",
+    "setup:adc-impersonation": "node scripts/setup-adc-impersonation.mjs",
     "prebuild": "npm run build:info",
     "postbuild": "node scripts/copy-standalone-assets.mjs"
   },

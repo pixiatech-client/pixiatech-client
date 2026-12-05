@@ -47,10 +47,13 @@ function isTransientFirestoreError(error: unknown): boolean {
   const msg = error instanceof Error ? error.message : String(error ?? '');
   return (
     msg.includes('14 UNAVAILABLE') ||
+    msg.includes('16 UNAUTHENTICATED') ||
     msg.includes('ETIMEDOUT') ||
     msg.includes('ENOTFOUND') ||
     msg.includes('ECONNREFUSED') ||
-    msg.includes('Name resolution failed')
+    msg.includes('Name resolution failed') ||
+    msg.includes('invalid_grant') ||
+    msg.includes('Getting metadata from plugin failed')
   );
 }
 

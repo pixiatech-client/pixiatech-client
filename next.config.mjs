@@ -18,6 +18,7 @@ const nextConfig = {
     proxyClientMaxBodySize: '128mb',
   },
   images: {
+    qualities: [75, 100],
     remotePatterns: [
       {
         protocol: 'https',

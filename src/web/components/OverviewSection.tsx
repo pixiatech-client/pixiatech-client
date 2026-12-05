@@ -12,14 +12,16 @@ interface OverviewSectionProps {
   lang?: Language;
   /** Données produit (template dynamique). Priorité : CMS ?? data. */
   data?: ProductOverview;
+  cmsPageId?: string;
 }
 
 export const OverviewSection: React.FC<OverviewSectionProps> = ({
   lang = 'FR',
   data,
+  cmsPageId,
 }) => {
   const { pages, currentPageId } = useCms();
-  const cmsOverview = (pages[currentPageId]?.sections?.overview as Record<string, unknown>) || {};
+  const cmsOverview = (pages[cmsPageId ?? currentPageId]?.sections?.overview as Record<string, unknown>) || {};
   const activeLang = normalizeLang(lang);
 
   const eyebrow = getCmsText(
@@ -198,7 +200,8 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
                 src={photoUrl}
                 alt={text(data?.photo?.title) ?? text(data?.photo?.description) ?? ''}
                 className="slot-img"
-                loading="lazy"
+                loading="eager"
+                decoding="async"
                 style={{
                   width: '100%',
                   height: '100%',

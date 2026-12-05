@@ -185,6 +185,12 @@ export default function LoginPage() {
 
       if (!statusResult.success) {
         await signOut(auth);
+        if (statusResult.verified === false) {
+          if (statusResult.technical) {
+            console.error('[Login] User status could not be verified:', statusResult.code, statusResult.technical);
+          }
+          throw new Error(t('Service temporarily unavailable. Please try again later.'));
+        }
         throw new Error(statusResult.error || t('Account not found.'));
       }
 

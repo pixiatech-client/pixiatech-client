@@ -67,7 +67,7 @@ export default async function RootLayout({
     : '/favicon.png';
 
   return (
-    <html lang="en" className={`scroll-smooth${isDark ? ' dark' : ''}`} suppressHydrationWarning>
+    <html lang="en" data-scroll-behavior="smooth" className={`scroll-smooth${isDark ? ' dark' : ''}`} suppressHydrationWarning>
       <head>
         {/* Favicon : source de vérité unique — favicon admin (logoConfig.favicon) sinon fichier statique */}
         <link rel="icon" href={faviconHref} sizes="any" />

@@ -1,5 +1,5 @@
 import { cookies } from 'next/headers';
-import { getFirebaseAdmin } from '@/lib/firebase-admin';
+import { getFirebaseAdmin, isFirestoreFallbackError } from '@/lib/firebase-admin';
 import type { DocumentData } from 'firebase-admin/firestore';
 
 export class AuthError extends Error {
@@ -29,7 +29,13 @@ export async function requireSession(): Promise<AuthUser> {
     throw new AuthError('Access denied. No active session.', 401);
   }
 
-  const { adminAuth, adminDb } = getFirebaseAdmin();
+  let adminAuth, adminDb;
+  try {
+    ({ adminAuth, adminDb } = getFirebaseAdmin());
+  } catch (initError: any) {
+    console.error('[auth-guards] Firebase Admin unavailable:', initError?.code, initError?.message);
+    throw new AuthError('Service temporarily unavailable.', 503);
+  }
   if (!adminAuth || !adminDb) {
     throw new AuthError('Service unavailable.', 503);
   }
@@ -55,6 +61,11 @@ export async function requireSession(): Promise<AuthUser> {
     };
   } catch (error: any) {
     if (error instanceof AuthError) throw error;
+    if (isFirestoreFallbackError(error)) {
+      // Firestore/Auth indisponible : refus explicite, jamais une session valide.
+      console.error('[auth-guards] Session check could not reach Firebase:', error?.code, error?.message);
+      throw new AuthError('Service temporarily unavailable.', 503);
+    }
     if (error?.code === 'auth/session-cookie-revoked') {
       throw new AuthError('Access denied. Session revoked.', 401);
     }
