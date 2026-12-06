@@ -7,18 +7,36 @@ import { useCms } from '@/lib/site-web/cms-context';
 export const DEFAULT_ACCENT = '#C3F910';
 export const STORAGE_KEY = 'pixiatech_theme_accent';
 
-// Palette de couleurs prédéfinies
+// Palette de couleurs prédéfinies (24 couleurs)
 export const PRESET_COLORS = [
-  { name: 'Vert PIXIA (Défaut)', value: '#C3F910', darkText: true },
-  { name: 'Bleu Électrique', value: '#00AAFF', darkText: true },
-  { name: 'Cyan Néon', value: '#00E5FF', darkText: true },
-  { name: 'Violet Cyber', value: '#A855F7', darkText: false },
-  { name: 'Orange Ambre', value: '#FF9900', darkText: true },
-  { name: 'Rouge Laser', value: '#FF3344', darkText: false },
-  { name: 'Rose Futuriste', value: '#FF2E93', darkText: false },
-  { name: 'Jaune Solaire', value: '#FFE600', darkText: true },
-  { name: 'Émeraude', value: '#10B981', darkText: true },
-  { name: 'Blanc Pur', value: '#F5F4F0', darkText: true },
+  // Ligne 1
+  { name: 'Orange Dolcavio', value: '#FF5E00', darkText: false },
+  { name: 'Lime Électrique', value: '#B8FF00', darkText: true },
+  { name: 'Bleu Azur', value: '#0099FF', darkText: false },
+  { name: 'Cyan Lagon', value: '#00E5FF', darkText: true },
+  { name: 'Violet Iris', value: '#9D4EDD', darkText: false },
+  { name: 'Ambre Doré', value: '#FF9900', darkText: true },
+  // Ligne 2
+  { name: 'Corail Rubis', value: '#FF334B', darkText: false },
+  { name: 'Rose Fuchsia', value: '#FF2E93', darkText: false },
+  { name: 'Or Solaire', value: '#FFE600', darkText: true },
+  { name: 'Émeraude', value: '#00D084', darkText: true },
+  { name: 'Perle Claire', value: '#F5F5F7', darkText: true },
+  { name: 'Framboise', value: '#E63946', darkText: false },
+  // Ligne 3
+  { name: 'Bleu Cobalt', value: '#3A86FF', darkText: false },
+  { name: 'Menthe Turquoise', value: '#2EC4B6', darkText: true },
+  { name: 'Mandarine', value: '#FB8500', darkText: true },
+  { name: 'Indigo Royal', value: '#8338EC', darkText: false },
+  { name: 'Pêche Corail', value: '#FF6B6B', darkText: true },
+  { name: 'Vert Sauge', value: '#10B981', darkText: true },
+  // Ligne 4
+  { name: 'Lavande Douce', value: '#C084FC', darkText: true },
+  { name: 'Grenat Vif', value: '#F43F5E', darkText: false },
+  { name: 'Ciel Glacé', value: '#38BDF8', darkText: true },
+  { name: 'Caramel Cuivré', value: '#D97706', darkText: false },
+  { name: 'Vert Pistache', value: '#84CC16', darkText: true },
+  { name: 'Rose Pivoine', value: '#EC4899', darkText: false },
 ];
 
 /** Calcule les dérivées de couleur à partir d'un code HEX (#RRGGBB) */
@@ -404,9 +422,9 @@ export const ThemePanel: React.FC<ThemePanelProps> = ({ onClose }) => {
         {/* Palette de couleurs prédéfinies */}
         <div>
           <label className="block text-[10px] font-mono font-bold text-[#9A9A94] uppercase tracking-wider mb-2">
-            Palettes Prédéfinies
+            Palettes Prédéfinies ({PRESET_COLORS.length} couleurs)
           </label>
-          <div className="grid grid-cols-5 gap-2">
+          <div className="grid grid-cols-6 gap-2">
             {PRESET_COLORS.map((p) => {
               const isSelected = selectedColor.toLowerCase() === p.value.toLowerCase();
               return (
