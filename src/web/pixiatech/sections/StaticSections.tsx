@@ -197,10 +197,12 @@ export const ProjectsSection: React.FC<SectionCommonProps> = ({
           }}
         >
           {PIXIA_PROJECTS.map((p, idx) => {
-            const projectImg = (cmsData[`project_${idx}_image`] as string) || (cmsData[`image_${idx}`] as string) || p.img;
+            const projectImg = (cmsData[`project_${idx}_image`] as string) ||
+              (cmsData[`image_${idx}`] as string) ||
+              p.img;
             return (
             <div
-              key={p.title}
+              key={`${p.title}-${idx}`}
               data-element-key={`project-card-${idx}`}
               style={{ display: 'block' }}
               className="group"

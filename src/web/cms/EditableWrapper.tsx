@@ -75,8 +75,8 @@ export const EditableWrapper: React.FC<EditableWrapperProps> = ({
   useEffect(() => {
     const node = wrapperRef.current;
     if (!node) return;
-    return registerSection(node, sectionKey, sectionLabel);
-  }, [sectionKey, sectionLabel]);
+    return registerSection(node, sectionKey, sectionLabel, cmsPageId);
+  }, [sectionKey, sectionLabel, cmsPageId]);
 
   // Enregistrement du nœud pour le calcul de la destination de dépôt.
   useEffect(() => {

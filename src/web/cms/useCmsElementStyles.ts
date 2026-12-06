@@ -727,8 +727,22 @@ export function applyElementStyle(el: HTMLElement, style: ElementStyle, lang?: s
     if (el.style.display === 'none') el.style.removeProperty('display');
   }
   const neutralizeLayout = shouldNeutralizeCmsLayout(el);
+  const reactManaged = (el.getAttribute('data-cms-react-managed') || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
   const resolvedText = resolveElementText(style, lang || CMS_SOURCE_LANG);
-  if (resolvedText !== undefined && el.textContent !== resolvedText) {
+  // Ne jamais écraser un conteneur qui possède des enfants structurels (img, div, etc.) :
+  // seuls les nœuds feuilles (ou ne contenant que des <br>) peuvent recevoir textContent.
+  // Si l'élément est déjà piloté par React (data-cms-react-managed="text"), ne pas patcher textContent.
+  const hasStructuralChildren = Array.from(el.children).some((child) => child.tagName !== 'BR');
+  if (
+    resolvedText !== undefined &&
+    !hasStructuralChildren &&
+    !reactManaged.includes('text') &&
+    !el.isContentEditable &&
+    el.textContent !== resolvedText
+  ) {
     el.textContent = resolvedText;
   }
   // Un texte CMS issu d'un titre coupé par un `<br>` est enregistré avec un
@@ -741,28 +755,30 @@ export function applyElementStyle(el: HTMLElement, style: ElementStyle, lang?: s
     el.style.removeProperty('white-space');
     el.removeAttribute('data-cms-multiline');
   }
-  if (style.src !== undefined && style.src !== '') {
-    if (!el.hasAttribute('data-cms-orig-src')) {
-      el.setAttribute('data-cms-orig-src', el.getAttribute('src') ?? '');
-    }
-    if (el.getAttribute('src') !== style.src) {
-      el.setAttribute('src', style.src);
-      if (el.tagName === 'IMG') {
-        (el as HTMLImageElement).src = style.src;
-      } else if (el.tagName === 'VIDEO') {
-        (el as HTMLVideoElement).src = style.src;
-        try {
-          (el as HTMLVideoElement).play().catch(() => {});
-        } catch {}
+  if (!reactManaged.includes('src')) {
+    if (style.src !== undefined && style.src !== '') {
+      if (!el.hasAttribute('data-cms-orig-src')) {
+        el.setAttribute('data-cms-orig-src', el.getAttribute('src') ?? '');
       }
-    }
-  } else if (el.hasAttribute('data-cms-orig-src')) {
-    const origSrc = el.getAttribute('data-cms-orig-src') || '';
-    el.removeAttribute('data-cms-orig-src');
-    if (origSrc && el.getAttribute('src') !== origSrc) {
-      el.setAttribute('src', origSrc);
-      if (el.tagName === 'IMG') (el as HTMLImageElement).src = origSrc;
-      else if (el.tagName === 'VIDEO') (el as HTMLVideoElement).src = origSrc;
+      if (el.getAttribute('src') !== style.src) {
+        el.setAttribute('src', style.src);
+        if (el.tagName === 'IMG') {
+          (el as HTMLImageElement).src = style.src;
+        } else if (el.tagName === 'VIDEO') {
+          (el as HTMLVideoElement).src = style.src;
+          try {
+            (el as HTMLVideoElement).play().catch(() => {});
+          } catch {}
+        }
+      }
+    } else if (el.hasAttribute('data-cms-orig-src')) {
+      const origSrc = el.getAttribute('data-cms-orig-src') || '';
+      el.removeAttribute('data-cms-orig-src');
+      if (origSrc && el.getAttribute('src') !== origSrc) {
+        el.setAttribute('src', origSrc);
+        if (el.tagName === 'IMG') (el as HTMLImageElement).src = origSrc;
+        else if (el.tagName === 'VIDEO') (el as HTMLVideoElement).src = origSrc;
+      }
     }
   }
   if (style.alt !== undefined) el.setAttribute('alt', style.alt);
@@ -1034,9 +1050,12 @@ export function useCmsElementStyles(): void {
       const homeSections = (pages?.['home']?.sections || {}) as
         | Record<string, Record<string, unknown>>;
 
-      for (const { node, sectionKey } of getRegisteredSections()) {
+      for (const { node, sectionKey, cmsPageId } of getRegisteredSections()) {
         const isGlobal = sectionKey === 'footer' || sectionKey === 'header';
-        const sectionData = sections[sectionKey] || (isGlobal ? homeSections[sectionKey] : undefined);
+        const pageSections = cmsPageId
+          ? ((pages?.[cmsPageId]?.sections || {}) as Record<string, Record<string, unknown>>)
+          : sections;
+        const sectionData = pageSections[sectionKey] || (isGlobal ? homeSections[sectionKey] : undefined);
         const bag = sectionData?._elements as Record<string, ElementStyle> | undefined;
         if (!bag || Object.keys(bag).length === 0) {
           // Nettoyer d'éventuelles mutations DOM héritées d'une page précédente
@@ -1248,6 +1267,8 @@ export function useCmsElementStyles(): void {
         layoutQuery.removeListener(reapplyOnViewportChange);
       }
       window.removeEventListener('resize', reapplyOnViewportChange);
+      dynamicRulesMap.clear();
+      updateDynamicStylesheet();
     };
   }, [isAdmin, isEditing, currentPageId, currentPageData, currentLang, pages, effectiveDevice]);
 }

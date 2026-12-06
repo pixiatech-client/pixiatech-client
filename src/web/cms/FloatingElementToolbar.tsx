@@ -251,10 +251,22 @@ const INTERNAL_PAGES = [
   { label: 'Ancre : Haut de page (#top)', url: '#top' },
 ];
 
+type HistoryEntry = {
+  sectionKey: string;
+  elementKey: string;
+  clickableElementKey?: string;
+  el: HTMLElement | null;
+  clickableEl: HTMLElement | null;
+  kind: SelectedElement['kind'];
+  level?: SelectedElement['level'];
+  prevStyle: ElementStyle;
+  nextStyle: ElementStyle;
+};
+
 export const FloatingElementToolbar: React.FC<{
   onOpenImageModal?: (element: HTMLElement) => void;
 }> = ({ onOpenImageModal }) => {
-  const { isEditing, isAdmin, currentPageData, currentLang, settings, updateSectionField, updateElementStyle, toggleSectionVisibility, saveCurrentPage, saveSettings } = useCms();
+  const { isEditing, isAdmin, currentPageId, currentPageData, currentLang, settings, updateSectionField, updateElementStyle, toggleSectionVisibility, saveCurrentPage, saveSettings } = useCms();
   const effectiveDevice = useEffectiveViewportMode(isAdmin);
 
   const [selected, setSelected] = useState<SelectedElement | null>(getSelectedElement());
@@ -300,8 +312,8 @@ export const FloatingElementToolbar: React.FC<{
   } | null>(null);
 
   // Nouvelles fonctionnalités demandées : Historique Undo/Redo, Switch Sauvegarde auto, Déplacement libre et Dialogue Corbeille
-  const [undoStack, setUndoStack] = useState<ElementStyle[]>([]);
-  const [redoStack, setRedoStack] = useState<ElementStyle[]>([]);
+  const [undoStack, setUndoStack] = useState<HistoryEntry[]>([]);
+  const [redoStack, setRedoStack] = useState<HistoryEntry[]>([]);
   // Préférence persistée côté serveur (settings CMS) : défaut DÉSACTIVÉ.
   const [autoSave, setAutoSave] = useState<boolean>(() => settings.cmsEditorAutoSave ?? false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState<boolean>(false);
@@ -367,13 +379,17 @@ export const FloatingElementToolbar: React.FC<{
     setPaletteStateTab('normal');
     setEffectsPreviewState('normal');
     setShowDeleteConfirm(false);
-    setUndoStack([]);
-    setRedoStack([]);
     return () => {
       if (selected?.el) selected.el.removeAttribute('data-cms-preview-state');
       if (selected?.clickableEl) selected.clickableEl.removeAttribute('data-cms-preview-state');
     };
   }, [selected?.elementKey, selected?.sectionKey, selected?.linkKey, toolbarMode]);
+
+  // Réinitialiser l'historique Undo/Redo uniquement au changement de page ou en quittant le mode édition
+  useEffect(() => {
+    setUndoStack([]);
+    setRedoStack([]);
+  }, [currentPageId, isEditing]);
 
   // Déplacement haute performance façon robot Pixia : pointerdown, pointermove, pointerup avec setPointerCapture
   const handlePointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
@@ -583,10 +599,7 @@ export const FloatingElementToolbar: React.FC<{
     (patch: Partial<ElementStyle>) => {
       if (!selected) return;
 
-      // Historique Undo : on pousse l'état courant avant d'appliquer la modification
-      setUndoStack((prev) => [...prev.slice(-30), { ...style }]);
-      setRedoStack([]);
-
+      const prevSnapshot: ElementStyle = { ...style };
       const sectionKey = selected.sectionKey;
       const elementKey = selected.elementKey;
       const clickableElementKey = selected.clickableElementKey;
@@ -629,6 +642,22 @@ export const FloatingElementToolbar: React.FC<{
       // jamais périmé) pour éviter d'écraser des modifications concurrentes.
       const nextStyle = updateElementStyle(sectionKey, elementKey, visualPatch as Record<string, unknown>) as ElementStyle;
 
+      setUndoStack((prev) => [
+        ...prev.slice(-30),
+        {
+          sectionKey,
+          elementKey,
+          clickableElementKey,
+          el: selected.el,
+          clickableEl: selected.clickableEl ?? null,
+          kind: selected.kind,
+          level: selected.level,
+          prevStyle: prevSnapshot,
+          nextStyle: { ...nextStyle },
+        },
+      ]);
+      setRedoStack([]);
+
       // Si un conteneur cliquable parent existe (ex: a ou button englobant un span), on synchronise aussi sa clé
       if (clickableElementKey && clickableElementKey !== elementKey) {
         updateElementStyle(sectionKey, clickableElementKey, visualPatch as Record<string, unknown>);
@@ -668,7 +697,7 @@ export const FloatingElementToolbar: React.FC<{
       if (saveTimer.current) clearTimeout(saveTimer.current);
       setSaveState('saving');
       saveTimer.current = setTimeout(() => {
-        void saveCurrentPage().then((ok) => {
+        void saveCurrentPage(undefined, 'auto').then((ok) => {
           setSaveState(ok ? 'saved' : 'error');
           setTimeout(() => setSaveState('idle'), 2500);
         });
@@ -679,32 +708,67 @@ export const FloatingElementToolbar: React.FC<{
 
   /** Annuler la dernière modification (Undo - Ctrl+Z) */
   const handleUndo = useCallback(() => {
-    if (undoStack.length === 0 || !selected) return;
-    const previous = undoStack[undoStack.length - 1];
+    if (undoStack.length === 0) return;
+    const entry = undoStack[undoStack.length - 1];
     setUndoStack((prev) => prev.slice(0, -1));
-    setRedoStack((prev) => [...prev, { ...style }]);
+    setRedoStack((prev) => [...prev, entry]);
 
-    const sectionKey = selected.sectionKey;
-    const elementKey = selected.elementKey;
-    const clickableElementKey = selected.clickableElementKey;
+    const { sectionKey, elementKey, clickableElementKey, prevStyle, nextStyle } = entry;
+    const restorePatch: Record<string, unknown> = { ...prevStyle };
+    for (const k of Object.keys(nextStyle)) {
+      if (!(k in restorePatch)) {
+        restorePatch[k] = undefined;
+      }
+    }
+    const targetEl =
+      entry.el && entry.el.isConnected
+        ? entry.el
+        : (document.querySelector(
+            `[data-cms-section="${CSS.escape(sectionKey)}"] [data-element-key="${CSS.escape(elementKey)}"]`
+          ) as HTMLElement | null);
+    const targetClickableEl =
+      entry.clickableEl && entry.clickableEl.isConnected ? entry.clickableEl : null;
 
-    updateElementStyle(sectionKey, elementKey, previous as Record<string, unknown>);
+    updateElementStyle(sectionKey, elementKey, restorePatch);
     if (clickableElementKey && clickableElementKey !== elementKey) {
-      updateElementStyle(sectionKey, clickableElementKey, previous as Record<string, unknown>);
+      updateElementStyle(sectionKey, clickableElementKey, restorePatch);
     }
 
     const styledId = makeElementStyledId(sectionKey, elementKey);
-    applyElementStyle(selected.el, previous, normalizeLang(currentLang), styledId);
-    if (selected.clickableEl) {
-      applyElementStyle(selected.clickableEl, previous, normalizeLang(currentLang), styledId);
+    if (targetEl) {
+      if (!prevStyle.hidden) {
+        targetEl.removeAttribute('data-cms-hidden');
+        if (targetEl.style.display === 'none') targetEl.style.removeProperty('display');
+      }
+      applyElementStyle(targetEl, prevStyle, normalizeLang(currentLang), styledId);
     }
-    updateCoords();
+    if (targetClickableEl) {
+      if (!prevStyle.hidden) {
+        targetClickableEl.removeAttribute('data-cms-hidden');
+        if (targetClickableEl.style.display === 'none') targetClickableEl.style.removeProperty('display');
+      }
+      applyElementStyle(targetClickableEl, prevStyle, normalizeLang(currentLang), styledId);
+    }
+
+    if (entry.nextStyle.hidden && !prevStyle.hidden && targetEl) {
+      setSelectedElement({
+        el: targetEl,
+        clickableEl: targetClickableEl ?? undefined,
+        sectionKey,
+        elementKey,
+        clickableElementKey,
+        kind: entry.kind,
+        level: entry.level,
+      });
+    } else {
+      updateCoords();
+    }
 
     if (autoSave) {
       if (saveTimer.current) clearTimeout(saveTimer.current);
       setSaveState('saving');
       saveTimer.current = setTimeout(() => {
-        void saveCurrentPage().then((ok) => {
+        void saveCurrentPage(undefined, 'auto').then((ok) => {
           setSaveState(ok ? 'saved' : 'error');
           setTimeout(() => setSaveState('idle'), 2500);
         });
@@ -712,36 +776,50 @@ export const FloatingElementToolbar: React.FC<{
     } else {
       setSaveState('idle');
     }
-  }, [undoStack, selected, style, updateElementStyle, currentLang, updateCoords, saveCurrentPage, autoSave]);
+  }, [undoStack, updateElementStyle, currentLang, updateCoords, saveCurrentPage, autoSave]);
 
   /** Rétablir la modification annulée (Redo - Ctrl+Y) */
   const handleRedo = useCallback(() => {
-    if (redoStack.length === 0 || !selected) return;
-    const next = redoStack[redoStack.length - 1];
+    if (redoStack.length === 0) return;
+    const entry = redoStack[redoStack.length - 1];
     setRedoStack((prev) => prev.slice(0, -1));
-    setUndoStack((prev) => [...prev, { ...style }]);
+    setUndoStack((prev) => [...prev, entry]);
 
-    const sectionKey = selected.sectionKey;
-    const elementKey = selected.elementKey;
-    const clickableElementKey = selected.clickableElementKey;
+    const { sectionKey, elementKey, clickableElementKey, nextStyle } = entry;
+    const targetEl =
+      entry.el && entry.el.isConnected
+        ? entry.el
+        : (document.querySelector(
+            `[data-cms-section="${CSS.escape(sectionKey)}"] [data-element-key="${CSS.escape(elementKey)}"]`
+          ) as HTMLElement | null);
+    const targetClickableEl =
+      entry.clickableEl && entry.clickableEl.isConnected ? entry.clickableEl : null;
 
-    updateElementStyle(sectionKey, elementKey, next as Record<string, unknown>);
+    updateElementStyle(sectionKey, elementKey, nextStyle as Record<string, unknown>);
     if (clickableElementKey && clickableElementKey !== elementKey) {
-      updateElementStyle(sectionKey, clickableElementKey, next as Record<string, unknown>);
+      updateElementStyle(sectionKey, clickableElementKey, nextStyle as Record<string, unknown>);
     }
 
     const styledId = makeElementStyledId(sectionKey, elementKey);
-    applyElementStyle(selected.el, next, normalizeLang(currentLang), styledId);
-    if (selected.clickableEl) {
-      applyElementStyle(selected.clickableEl, next, normalizeLang(currentLang), styledId);
+    if (targetEl) {
+      applyElementStyle(targetEl, nextStyle, normalizeLang(currentLang), styledId);
     }
-    updateCoords();
+    if (targetClickableEl) {
+      applyElementStyle(targetClickableEl, nextStyle, normalizeLang(currentLang), styledId);
+    }
+
+    if (nextStyle.hidden) {
+      setSelectedElement(null);
+      setSelected(null);
+    } else {
+      updateCoords();
+    }
 
     if (autoSave) {
       if (saveTimer.current) clearTimeout(saveTimer.current);
       setSaveState('saving');
       saveTimer.current = setTimeout(() => {
-        void saveCurrentPage().then((ok) => {
+        void saveCurrentPage(undefined, 'auto').then((ok) => {
           setSaveState(ok ? 'saved' : 'error');
           setTimeout(() => setSaveState('idle'), 2500);
         });
@@ -749,11 +827,11 @@ export const FloatingElementToolbar: React.FC<{
     } else {
       setSaveState('idle');
     }
-  }, [redoStack, selected, style, updateElementStyle, currentLang, updateCoords, saveCurrentPage, autoSave]);
+  }, [redoStack, updateElementStyle, currentLang, updateCoords, saveCurrentPage, autoSave]);
 
   // Écouteur global pour les raccourcis clavier Ctrl+Z / Ctrl+Y
   useEffect(() => {
-    if (!selected) return;
+    if (!isEditing || !isAdmin) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       const activeEl = document.activeElement as HTMLElement | null;
       if (
@@ -777,7 +855,7 @@ export const FloatingElementToolbar: React.FC<{
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selected, handleUndo, handleRedo]);
+  }, [isEditing, isAdmin, handleUndo, handleRedo]);
 
   const switchPaletteStateTab = useCallback(
     (nextTab: 'normal' | 'hover' | 'active') => {
@@ -1272,7 +1350,7 @@ export const FloatingElementToolbar: React.FC<{
       if (saveTimer.current) clearTimeout(saveTimer.current);
       setSaveState('saving');
       saveTimer.current = setTimeout(() => {
-        void saveCurrentPage().then((ok) => {
+        void saveCurrentPage(undefined, 'auto').then((ok) => {
           setSaveState(ok ? 'saved' : 'error');
           setTimeout(() => setSaveState('idle'), 2500);
         });
@@ -1297,10 +1375,6 @@ export const FloatingElementToolbar: React.FC<{
     if (!selected) return;
     setShowDeleteConfirm(false);
 
-    // Sauvegarde l'état courant dans la pile undo pour récupération immédiate par Ctrl+Z
-    setUndoStack((prev) => [...prev.slice(-30), { ...style }]);
-    setRedoStack([]);
-
     // Masquage visuel de l'élément dans le DOM
     if (selected.el) {
       selected.el.style.display = 'none';
@@ -1311,10 +1385,11 @@ export const FloatingElementToolbar: React.FC<{
       selected.clickableEl.setAttribute('data-cms-hidden', 'true');
     }
 
-    // Mise à jour CMS avec style masqué
+    // Mise à jour CMS avec style masqué (commit pousse l'entrée sur undoStack)
     commit({ hidden: true, padding: undefined, width: undefined, height: undefined });
+    setSelectedElement(null);
     setSelected(null);
-  }, [selected, style, commit]);
+  }, [selected, commit]);
 
   /** Duplication réelle dans le DOM + persistance CMS (`cloneOf`) */
   const handleDuplicateElement = useCallback(() => {
@@ -1397,6 +1472,7 @@ export const FloatingElementToolbar: React.FC<{
       'fontSize', 'fontWeight', 'fontStyle', 'textDecoration', 'textTransform', 'textAlign', 'color',
       'backgroundColor', 'borderRadius', 'borderColor', 'borderWidth', 'borderStyle',
       'padding', 'width', 'height', 'minHeight', 'offsetX', 'offsetY', 'hover', 'active', 'buttonEffect',
+      'hidden', 'overflow',
     ];
     for (const k of styleKeys) {
       (keysToDelete as Record<string, unknown>)[k] = undefined;
@@ -1404,6 +1480,47 @@ export const FloatingElementToolbar: React.FC<{
     updateElementStyle(sectionKey, elementKey, keysToDelete as Record<string, unknown>);
     if (clickableElementKey && clickableElementKey !== elementKey) {
       updateElementStyle(sectionKey, clickableElementKey, keysToDelete as Record<string, unknown>);
+    }
+
+    // Si la zone sélectionnée contient des éléments masqués (photo supprimée dans le DOM
+    // ou absente du JSX car `hidden: true`), on les restaure également.
+    const bag = (sectionData?._elements as Record<string, ElementStyle> | undefined) || {};
+    const hiddenDomNodes = selected.el
+      ? Array.from(selected.el.querySelectorAll<HTMLElement>('[data-cms-hidden="true"]'))
+      : [];
+    for (const node of hiddenDomNodes) {
+      node.removeAttribute('data-cms-hidden');
+      if (node.style.display === 'none') node.style.removeProperty('display');
+      const childKey =
+        node.getAttribute('data-element-key') ||
+        node.getAttribute('data-image-key') ||
+        node.getAttribute('data-text-key');
+      if (childKey && bag[childKey]?.hidden) {
+        updateElementStyle(sectionKey, childKey, { hidden: undefined });
+      }
+    }
+    if (selected.imageEl) {
+      const imgKey =
+        selected.imageEl.getAttribute('data-element-key') ||
+        selected.imageEl.getAttribute('data-image-key');
+      if (imgKey && bag[imgKey]?.hidden) {
+        updateElementStyle(sectionKey, imgKey, { hidden: undefined });
+      }
+    }
+    const cardMatch = elementKey.match(/^(.*)-card-(\d+)$/);
+    if (cardMatch) {
+      const [, prefix, idx] = cardMatch;
+      const candidateKeys = [
+        `${prefix}-img-${idx}`,
+        `${prefix}-caption-${idx}`,
+        `project_${idx}_image`,
+        `image_${idx}`,
+      ];
+      for (const ck of candidateKeys) {
+        if (bag[ck]?.hidden) {
+          updateElementStyle(sectionKey, ck, { hidden: undefined });
+        }
+      }
     }
 
     const targets = [selected.el, selected.clickableEl].filter(Boolean) as HTMLElement[];
@@ -1450,7 +1567,7 @@ export const FloatingElementToolbar: React.FC<{
         setTimeout(() => setSaveState('idle'), 2500);
       });
     }, SAVE_DEBOUNCE_MS);
-  }, [selected, updateElementStyle, saveCurrentPage]);
+  }, [selected, sectionData, updateElementStyle, saveCurrentPage]);
 
   const switchEffectsPreviewState = useCallback(
     (state: 'normal' | 'hover' | 'active') => {
@@ -1527,7 +1644,50 @@ export const FloatingElementToolbar: React.FC<{
     style.active && Object.values(style.active).some((v) => v !== undefined && v !== '')
   );
 
-  if (!isEditing || !isAdmin || !selected || !coords) return null;
+  if (!isEditing || !isAdmin) return null;
+
+  if (!selected || !coords) {
+    if (undoStack.length === 0 && redoStack.length === 0) return null;
+    return (
+      <div
+        data-cms-ui
+        data-testid="cms-undo-redo-bar"
+        className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[350] flex items-center gap-1 bg-[#0e0e0d]/95 border border-[#2b2b28] text-[#f5f4f0] px-2.5 py-1.5 rounded-xl shadow-[0_12px_32px_rgba(0,0,0,0.85)] backdrop-blur-md"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={handleUndo}
+          disabled={undoStack.length === 0}
+          aria-label="Revenir en arrière (Ctrl + Z)"
+          title="Revenir en arrière (Ctrl + Z)"
+          className={`flex items-center gap-1 px-2 py-1 rounded-lg font-mono text-[11px] font-bold transition-colors cursor-pointer ${
+            undoStack.length > 0
+              ? 'text-[#EDEBE6] hover:text-[color:var(--ui-accent)] hover:bg-[#1a1a17]'
+              : 'text-[#444] cursor-not-allowed opacity-40'
+          }`}
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Annuler</span>
+        </button>
+        <button
+          type="button"
+          onClick={handleRedo}
+          disabled={redoStack.length === 0}
+          aria-label="Avancer / Rétablir (Ctrl + Y)"
+          title="Avancer / Rétablir (Ctrl + Y)"
+          className={`flex items-center gap-1 px-2 py-1 rounded-lg font-mono text-[11px] font-bold transition-colors cursor-pointer ${
+            redoStack.length > 0
+              ? 'text-[#EDEBE6] hover:text-[color:var(--ui-accent)] hover:bg-[#1a1a17]'
+              : 'text-[#444] cursor-not-allowed opacity-40'
+          }`}
+        >
+          <ArrowRight className="w-3.5 h-3.5" />
+          <span>Rétablir</span>
+        </button>
+      </div>
+    );
+  }
 
   // Détection exhaustive des liens et boutons
   const clickableNode =
@@ -1861,7 +2021,7 @@ export const FloatingElementToolbar: React.FC<{
             type="button"
             onClick={() => {
               setSaveState('saving');
-              void saveCurrentPage().then((ok) => {
+              void saveCurrentPage(undefined, 'auto').then((ok) => {
                 setSaveState(ok ? 'saved' : 'error');
                 setTimeout(() => setSaveState('idle'), 2500);
               });
@@ -2817,7 +2977,7 @@ export const FloatingElementToolbar: React.FC<{
               </div>
               <div className="flex-1">
                 <h3 className="font-mono text-sm font-bold text-white mb-1">
-                  Supprimer ou masquer un élément
+                  Êtes-vous sûr de vouloir supprimer cet élément ?
                 </h3>
                 <p className="text-xs text-[#a0a09a] leading-relaxed">
                   <span className="font-semibold text-emerald-400">Rassurez-vous :</span> c&apos;est entièrement récupérable en cas de clic par erreur via <span className="text-white font-mono font-bold">Ctrl + Z</span> (Annuler) ou via le bouton Restaurer.

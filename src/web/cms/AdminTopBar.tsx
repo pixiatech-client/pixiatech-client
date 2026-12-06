@@ -13,8 +13,11 @@ import {
   Monitor,
   Tablet,
   Smartphone,
+  History,
 } from 'lucide-react';
 import { ThemePanel } from './ThemePanel';
+import { CmsHistoryDrawer } from './CmsHistoryDrawer';
+import { CmsHistoryReplaceModal } from './CmsHistoryReplaceModal';
 import {
   CMS_VIEWPORT_LABELS,
   isInsideCmsPreviewIframe,
@@ -30,6 +33,7 @@ interface AdminTopBarProps {
 
 export const AdminTopBar: React.FC<AdminTopBarProps> = ({ onOpenBackendModal }) => {
   const { isAdmin, isEditing, setIsEditing, saveCurrentPage, saveStatus, settings } = useCms();
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [showThemePanel, setShowThemePanel] = useState<boolean>(false);
   const [, setAccentTick] = useState(0);
   const [viewportMode, setViewportMode] = useCmsViewportMode();
@@ -219,6 +223,16 @@ export const AdminTopBar: React.FC<AdminTopBarProps> = ({ onOpenBackendModal }) 
                   </>
                 )}
               </button>
+
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(true)}
+                className="flex items-center gap-1.5 bg-[#171715] hover:bg-[#20201D] text-[#EDEBE6] border border-[#2B2B28] px-3 py-1.5 rounded transition-all cursor-pointer"
+                title="Afficher l'historique des versions de cette page"
+              >
+                <History className="w-3.5 h-3.5" />
+                <span>Historique</span>
+              </button>
             </>
           )}
 
@@ -245,6 +259,8 @@ export const AdminTopBar: React.FC<AdminTopBarProps> = ({ onOpenBackendModal }) 
       </div>
     </aside>
     {showThemePanel && <ThemePanel onClose={() => setShowThemePanel(false)} />}
+    <CmsHistoryDrawer open={historyOpen} onClose={() => setHistoryOpen(false)} />
+    <CmsHistoryReplaceModal />
     </>
   );
 };

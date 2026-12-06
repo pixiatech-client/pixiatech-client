@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/site-web/auth';
-import { getCmsPage, saveCmsPage, deleteCmsPage } from '@/lib/site-web/pages-store';
+import {
+  getCmsPage,
+  saveCmsPage,
+  deleteCmsPage,
+  recordPageHistorySnapshot,
+  buildHumanHistorySummary,
+} from '@/lib/site-web/pages-store';
+import { getFirebaseAdmin } from '@/lib/firebase-admin';
 import type { CmsPageData } from '@/lib/site-web/cms-types';
 
 // Désactive le cache Next.js : cette route lit des données Firestore
@@ -40,6 +47,8 @@ export async function PUT(request: NextRequest, context: RouteContext) {
       return NextResponse.json({ success: false, message: 'Corps de requête invalide.' }, { status: 400 });
     }
     const existing = await getCmsPage(pageId);
+    const saveMode = request.nextUrl.searchParams.get('mode') === 'auto' ? 'auto' : 'manual';
+    const replaceVersionId = request.nextUrl.searchParams.get('replaceVersionId') || undefined;
     const pageToSave: CmsPageData = {
       id: pageId,
       name: body.name ?? existing?.name ?? pageId,
@@ -51,6 +60,44 @@ export async function PUT(request: NextRequest, context: RouteContext) {
     if (meta) pageToSave.meta = meta;
     const sectionOrder = body.sectionOrder ?? existing?.sectionOrder;
     if (sectionOrder) pageToSave.sectionOrder = sectionOrder;
+
+    if (existing) {
+      const hasContentChange =
+        JSON.stringify(existing.sections || {}) !== JSON.stringify(pageToSave.sections || {}) ||
+        JSON.stringify(existing.sectionOrder || []) !== JSON.stringify(pageToSave.sectionOrder || []) ||
+        JSON.stringify(existing.meta || {}) !== JSON.stringify(pageToSave.meta || {}) ||
+        existing.name !== pageToSave.name;
+
+      if (hasContentChange) {
+        let authorLabel = 'Administrateur';
+        if (auth.uid && auth.uid !== 'dev-admin-local') {
+          try {
+            const userRecord = await getFirebaseAdmin().adminAuth.getUser(auth.uid);
+            authorLabel = userRecord.displayName || userRecord.email || 'Administrateur';
+          } catch {
+            authorLabel = 'Administrateur';
+          }
+        }
+        const summary = buildHumanHistorySummary(existing, pageToSave);
+        const snapRes = await recordPageHistorySnapshot(pageId, existing, {
+          author: authorLabel,
+          type: saveMode,
+          summary,
+          replaceVersionId,
+        });
+        if (snapRes.full) {
+          return NextResponse.json(
+            {
+              success: false,
+              code: 'HISTORY_FULL',
+              message: '10 sauvegardes existent déjà pour cette page. Choisissez laquelle remplacer.',
+              versions: snapRes.versions || [],
+            },
+            { status: 409 }
+          );
+        }
+      }
+    }
 
     const db = await saveCmsPage(pageId, pageToSave);
     const page = db.pages?.[pageId];

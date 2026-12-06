@@ -3,6 +3,9 @@
 import React from 'react';
 import { Language } from '../data/translations';
 import { useCms } from '@/lib/site-web/cms-context';
+import { normalizeLang } from '@/lib/site-web/cms-i18n';
+import { resolveElementStyleForDevice, useEffectiveViewportMode } from '@/web/cms/responsive-mode';
+import { resolveElementText, type ElementStyle } from '@/web/cms/useCmsElementStyles';
 import type { ProductFieldwork } from '@/lib/products/types';
 import { text } from '@/lib/products/display';
 
@@ -18,8 +21,11 @@ export const FieldworkSection: React.FC<FieldworkSectionProps> = ({
   data,
   cmsPageId,
 }) => {
-  const { pages, currentPageId } = useCms();
+  const { pages, currentPageId, currentLang, isEditing, isAdmin } = useCms();
+  const effectiveDevice = useEffectiveViewportMode(isAdmin);
+  const activeLang = isEditing ? normalizeLang(currentLang) : normalizeLang(lang);
   const cmsFieldwork = (pages[cmsPageId ?? currentPageId]?.sections?.fieldwork as Record<string, unknown>) || {};
+  const elements = (cmsFieldwork._elements as Record<string, ElementStyle> | undefined) || {};
 
   const eyebrow =
     text(data?.eyebrow) ||
@@ -46,16 +52,26 @@ export const FieldworkSection: React.FC<FieldworkSectionProps> = ({
     .map((proj, idx) => {
       const parts: string[] = [];
       if (text(proj.title)) parts.push(proj.title);
-      if (text(proj.location)) parts.push(proj.location);
-      if (text(proj.pitch)) parts.push(proj.pitch);
-      if (text(proj.year)) parts.push(proj.year);
-      const img = text(proj.image) ?? '';
-      const caption = text(proj.caption) ?? parts.join(' — ').toUpperCase();
+      if (text(proj.location)) parts.push(text(proj.location));
+      if (text(proj.pitch)) parts.push(text(proj.pitch));
+      if (text(proj.year)) parts.push(text(proj.year));
+
+      const cardStyle = resolveElementStyleForDevice(elements[`fieldwork-card-${idx}`], effectiveDevice);
+      const imgStyle = resolveElementStyleForDevice(elements[`fieldwork-img-${idx}`], effectiveDevice);
+      const captionStyle = resolveElementStyleForDevice(elements[`fieldwork-caption-${idx}`], effectiveDevice);
+      const cmsImg = imgStyle?.src && imgStyle.src !== '' ? imgStyle.src : undefined;
+      const cmsCaption = resolveElementText(captionStyle, activeLang);
+
+      const img = cmsImg ?? text(proj.image) ?? '';
+      const caption = cmsCaption ?? text(proj.caption) ?? parts.join(' — ').toUpperCase();
       return {
-        key: `${img || caption || 'proj'}::${idx}`,
+        key: `fieldwork-card-${idx}`,
         img,
         alt: parts.join(' — '),
         caption,
+        cardHidden: Boolean(cardStyle?.hidden),
+        imgHidden: Boolean(imgStyle?.hidden),
+        captionHidden: Boolean(captionStyle?.hidden),
       };
     });
 
@@ -107,7 +123,8 @@ export const FieldworkSection: React.FC<FieldworkSectionProps> = ({
             gap: '24px',
           }}
         >
-          {projects.map((proj, idx) => (
+          {projects.map((proj, idx) =>
+            proj.cardHidden ? null : (
             <div data-element-key={`fieldwork-card-${idx}`} key={proj.key}>
               <div
                 style={{
@@ -117,9 +134,10 @@ export const FieldworkSection: React.FC<FieldworkSectionProps> = ({
                   background: '#e0ded8',
                 }}
               >
-                {proj.img ? (
+                {proj.img && !proj.imgHidden ? (
                   <img
                     data-element-key={`fieldwork-img-${idx}`}
+                    data-cms-react-managed="src"
                     src={proj.img}
                     alt={proj.alt}
                     className="slot-img"
@@ -134,9 +152,11 @@ export const FieldworkSection: React.FC<FieldworkSectionProps> = ({
                   />
                 ) : null}
               </div>
-              {proj.caption && (
+              {proj.caption && !proj.captionHidden && (
                 <div
+                  key={`caption-${idx}-${proj.caption}`}
                   data-element-key={`fieldwork-caption-${idx}`}
+                  data-cms-react-managed="text"
                   style={{
                     fontSize: '11px',
                     letterSpacing: '.2em',
@@ -149,7 +169,8 @@ export const FieldworkSection: React.FC<FieldworkSectionProps> = ({
                 </div>
               )}
             </div>
-          ))}
+            )
+          )}
         </div>
         )}
       </div>

@@ -433,3 +433,252 @@ export async function deleteCmsPage(pageId: string): Promise<CmsDb> {
   } catch { /* ignoré */ }
   return { pages: {} };
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Historique de versions par page (sous-collection siteWebCms/{pageId}/history)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const HISTORY_SUBCOLLECTION = 'history';
+const MAX_HISTORY_VERSIONS = 10;
+
+export interface PageHistoryVersion {
+  id: string;
+  pageId: string;
+  createdAt: string;
+  author: string;
+  type: 'manual' | 'auto';
+  summary?: string[];
+  pageData: CmsPageData;
+}
+
+const SECTION_LABELS: Record<string, string> = {
+  header: 'En-tête',
+  footer: 'Pied de page',
+  hero: 'Hero',
+  overview: 'Aperçu',
+  design: 'Conception',
+  features: 'Caractéristiques',
+  specs: 'Spécifications',
+  fieldwork: 'Sur le terrain',
+  next: 'Navigation / Devis',
+  manifesto: 'Manifeste',
+  showreel: 'Showreel',
+  markets: 'Marchés',
+  kinetic: 'Kinetic',
+  kinetic_3d: 'Kinetic 3D',
+  products: 'Produits',
+  technology: 'Technologies',
+  pitch: 'Calculateur',
+  projects: 'Projets',
+  process: 'Processus',
+  experience: 'Expérience',
+  insights: 'Nos conseils',
+  contact: 'Contact',
+};
+
+function labelForSection(key: string): string {
+  return SECTION_LABELS[key] || key;
+}
+
+/**
+ * Compare l'état précédent et le nouvel état d'une page pour produire un résumé
+ * lisible par l'utilisateur (sans chemins techniques DOM).
+ */
+export function buildHumanHistorySummary(
+  prevPage: CmsPageData,
+  nextPage: CmsPageData
+): string[] {
+  const changes = new Set<string>();
+  const prevSecs = (prevPage.sections || {}) as Record<string, Record<string, unknown>>;
+  const nextSecs = (nextPage.sections || {}) as Record<string, Record<string, unknown>>;
+  const allSecKeys = new Set([...Object.keys(prevSecs), ...Object.keys(nextSecs)]);
+
+  if (JSON.stringify(prevPage.sectionOrder || []) !== JSON.stringify(nextPage.sectionOrder || [])) {
+    changes.add('Ordre des sections modifié');
+  }
+  if (
+    JSON.stringify(prevPage.meta || {}) !== JSON.stringify(nextPage.meta || {}) ||
+    prevPage.name !== nextPage.name
+  ) {
+    changes.add('Paramètres de la page modifiés');
+  }
+
+  for (const secKey of Array.from(allSecKeys)) {
+    const pSec = prevSecs[secKey];
+    const nSec = nextSecs[secKey];
+    const secLabel = labelForSection(secKey);
+
+    if (!pSec && nSec) {
+      changes.add(`Section « ${secLabel} » ajoutée`);
+      continue;
+    }
+    if (pSec && !nSec) {
+      changes.add(`Section « ${secLabel} » supprimée`);
+      continue;
+    }
+    if (!pSec || !nSec) continue;
+
+    if (pSec.visible !== nSec.visible || pSec.deleted !== nSec.deleted) {
+      changes.add(
+        nSec.visible === false || nSec.deleted === true
+          ? `Section « ${secLabel} » masquée`
+          : `Section « ${secLabel} » réaffichée`
+      );
+    }
+
+    const pElems = (pSec._elements as Record<string, Record<string, unknown>> | undefined) || {};
+    const nElems = (nSec._elements as Record<string, Record<string, unknown>> | undefined) || {};
+    const elemKeys = new Set([...Object.keys(pElems), ...Object.keys(nElems)]);
+
+    for (const ek of Array.from(elemKeys)) {
+      const pe = pElems[ek] || {};
+      const ne = nElems[ek] || {};
+      if (JSON.stringify(pe) === JSON.stringify(ne)) continue;
+
+      const isMedia =
+        typeof pe.src === 'string' ||
+        typeof ne.src === 'string' ||
+        ek.includes('img') ||
+        ek.includes('image') ||
+        pe.mediaType === 'image' ||
+        ne.mediaType === 'image';
+
+      if (ne.hidden === true && pe.hidden !== true) {
+        changes.add(isMedia ? `Photo supprimée dans « ${secLabel} »` : `Élément supprimé dans « ${secLabel} »`);
+      } else if (pe.hidden === true && ne.hidden !== true) {
+        changes.add(isMedia ? `Photo restaurée dans « ${secLabel} »` : `Élément restauré dans « ${secLabel} »`);
+      } else if (pe.src !== ne.src && typeof ne.src === 'string' && ne.src) {
+        changes.add(pe.src ? `Photo modifiée dans « ${secLabel} »` : `Photo ajoutée dans « ${secLabel} »`);
+      } else if (pe.text_fr !== ne.text_fr || pe.text_en !== ne.text_en || pe.text !== ne.text) {
+        changes.add(`Texte modifié dans « ${secLabel} »`);
+      } else {
+        changes.add(`Mise en page modifiée dans « ${secLabel} »`);
+      }
+    }
+
+    // Champs directs de la section (hors _elements)
+    const directKeys = new Set([...Object.keys(pSec), ...Object.keys(nSec)]);
+    for (const dk of Array.from(directKeys)) {
+      if (dk === '_elements' || dk === 'visible' || dk === 'deleted') continue;
+      if (JSON.stringify(pSec[dk]) !== JSON.stringify(nSec[dk])) {
+        if (dk.includes('image') || dk.includes('bgImage')) {
+          changes.add(`Photo modifiée dans « ${secLabel} »`);
+        } else if (dk === 'title' || dk === 'subtitle' || dk === 'description' || dk === 'badge' || dk === '_i18n') {
+          changes.add(`Texte modifié dans « ${secLabel} »`);
+        } else {
+          changes.add(`Paramètre modifié dans « ${secLabel} »`);
+        }
+      }
+    }
+  }
+
+  if (changes.size === 0) {
+    return ['Sauvegarde de la page'];
+  }
+  return Array.from(changes).slice(0, 5);
+}
+
+/**
+ * Enregistre l'état précédent d'une page dans `siteWebCms/{pageId}/history`.
+ * Conserve au maximum 10 sauvegardes par page. Si 10 sauvegardes existent déjà
+ * et qu'aucun `replaceVersionId` n'est fourni, retourne `{ ok: false, full: true, versions }`
+ * sans rien écraser.
+ */
+export async function recordPageHistorySnapshot(
+  pageId: string,
+  previousPage: CmsPageData,
+  options: {
+    author: string;
+    type: 'manual' | 'auto';
+    summary?: string[];
+    replaceVersionId?: string;
+  }
+): Promise<{ ok: boolean; full?: boolean; versions?: PageHistoryVersion[] }> {
+  try {
+    const db = await getFirestoreDb();
+    if (!db) return { ok: false };
+    const colRef = db.collection(FIRESTORE_COLLECTION).doc(pageId).collection(HISTORY_SUBCOLLECTION);
+
+    const existingSnap = await colRef.orderBy('createdAt', 'desc').get();
+    const existingVersions: PageHistoryVersion[] = existingSnap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<PageHistoryVersion, 'id'>),
+    }));
+
+    const createdAt = new Date().toISOString();
+    const payload = {
+      pageId,
+      createdAt,
+      author: options.author || 'Administrateur',
+      type: options.type,
+      summary:
+        options.summary && options.summary.length > 0
+          ? options.summary
+          : existingVersions.length === 0
+          ? ['Version initiale']
+          : ['Modification enregistrée'],
+      pageData: previousPage,
+    };
+
+    if (options.replaceVersionId) {
+      await colRef.doc(options.replaceVersionId).set(payload);
+      return { ok: true };
+    }
+
+    if (existingVersions.length >= MAX_HISTORY_VERSIONS) {
+      return {
+        ok: false,
+        full: true,
+        versions: existingVersions.slice(0, MAX_HISTORY_VERSIONS),
+      };
+    }
+
+    await colRef.add(payload);
+    return { ok: true };
+  } catch (err) {
+    console.warn(`[pages-store] recordPageHistorySnapshot error for ${pageId}:`, err);
+    return { ok: false };
+  }
+}
+
+export async function listPageHistory(pageId: string, max = MAX_HISTORY_VERSIONS): Promise<PageHistoryVersion[]> {
+  try {
+    const db = await getFirestoreDb();
+    if (!db) return [];
+    const snap = await db
+      .collection(FIRESTORE_COLLECTION)
+      .doc(pageId)
+      .collection(HISTORY_SUBCOLLECTION)
+      .orderBy('createdAt', 'desc')
+      .limit(max)
+      .get();
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<PageHistoryVersion, 'id'>),
+    }));
+  } catch (err) {
+    console.warn(`[pages-store] listPageHistory error for ${pageId}:`, err);
+    return [];
+  }
+}
+
+export async function getPageHistoryVersion(pageId: string, versionId: string): Promise<PageHistoryVersion | null> {
+  try {
+    const db = await getFirestoreDb();
+    if (!db) return null;
+    const doc = await db
+      .collection(FIRESTORE_COLLECTION)
+      .doc(pageId)
+      .collection(HISTORY_SUBCOLLECTION)
+      .doc(versionId)
+      .get();
+    if (!doc.exists) return null;
+    return {
+      id: doc.id,
+      ...(doc.data() as Omit<PageHistoryVersion, 'id'>),
+    };
+  } catch (err) {
+    console.warn(`[pages-store] getPageHistoryVersion error for ${pageId}/${versionId}:`, err);
+    return null;
+  }
+}

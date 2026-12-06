@@ -85,7 +85,23 @@ interface CmsContextType {
   updateNestedField: (path: string[], value: unknown) => void;
   updateSectionOrder: (newOrder: string[]) => void;
   toggleSectionVisibility: (sectionKey: string) => void;
-  saveCurrentPage: (pageOverride?: CmsPageData) => Promise<boolean>;
+  saveCurrentPage: (
+    pageOverride?: CmsPageData,
+    saveMode?: 'manual' | 'auto',
+    replaceVersionId?: string
+  ) => Promise<boolean>;
+  historyReplacePrompt: {
+    pageId: string;
+    versions: Array<{
+      id: string;
+      createdAt: string;
+      author: string;
+      type: 'manual' | 'auto';
+      summary?: string[];
+    }>;
+  } | null;
+  resolveHistoryReplace: (replaceVersionId: string | null) => Promise<boolean>;
+  applyRestoredPage: (pageId: string, pageData: CmsPageData) => void;
   restorePageFromServer: () => Promise<boolean>;
   uploadMedia: (file: File) => Promise<string>;
   exportPagesJson: () => string;
@@ -167,6 +183,19 @@ export const CmsProvider: React.FC<{
   const [settings, setSettings] = useState<CmsBackendSettings>(() => settingsWithLocal(initialSettings));
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [backendConnected, setBackendConnected] = useState<boolean>(false);
+  const [historyReplaceState, setHistoryReplaceState] = useState<{
+    pageId: string;
+    pageData: CmsPageData;
+    saveMode: 'manual' | 'auto';
+    versions: Array<{
+      id: string;
+      createdAt: string;
+      author: string;
+      type: 'manual' | 'auto';
+      summary?: string[];
+    }>;
+    resolver: (ok: boolean) => void;
+  } | null>(null);
 
   const setCurrentLang = useCallback((l: string) => {
     setCurrentLangState(normalizeLang(l));
@@ -898,7 +927,11 @@ export const CmsProvider: React.FC<{
     [currentPageId, commitPages]
   );
 
-  const saveCurrentPage = async (pageOverride?: CmsPageData): Promise<boolean> => {
+  const saveCurrentPage = async (
+    pageOverride?: CmsPageData,
+    saveMode: 'manual' | 'auto' = 'manual',
+    replaceVersionId?: string
+  ): Promise<boolean> => {
     // Le miroir synchrone garantit qu'on envoie la page réellement modifiée,
     // y compris quand l'appel vient d'`updateSectionField()` dans le même tick.
     const activePage = pageOverride ?? pagesRef.current[currentPageId];
@@ -912,7 +945,9 @@ export const CmsProvider: React.FC<{
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 12000);
     try {
-      const res = await fetch(`/api/site-web/pages/${targetPageId}`, {
+      const qs = new URLSearchParams({ mode: saveMode });
+      if (replaceVersionId) qs.set('replaceVersionId', replaceVersionId);
+      const res = await fetch(`/api/site-web/pages/${targetPageId}?${qs.toString()}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(activePage),
@@ -929,6 +964,18 @@ export const CmsProvider: React.FC<{
         return true;
       }
       const errData = await res.json().catch(() => null);
+      if (res.status === 409 && errData?.code === 'HISTORY_FULL' && Array.isArray(errData?.versions)) {
+        setSaveStatus('idle');
+        return await new Promise<boolean>((resolve) => {
+          setHistoryReplaceState({
+            pageId: targetPageId,
+            pageData: activePage,
+            saveMode,
+            versions: errData.versions,
+            resolver: resolve,
+          });
+        });
+      }
       console.error('[CMS] Save failed status:', res.status, errData);
       setSaveStatus('error');
       setTimeout(() => setSaveStatus('idle'), 4000);
@@ -941,6 +988,19 @@ export const CmsProvider: React.FC<{
     } finally {
       clearTimeout(timeoutId);
     }
+  };
+
+  const resolveHistoryReplace = async (replaceVersionId: string | null): Promise<boolean> => {
+    const pending = historyReplaceState;
+    if (!pending) return false;
+    setHistoryReplaceState(null);
+    if (!replaceVersionId) {
+      pending.resolver(false);
+      return false;
+    }
+    const ok = await saveCurrentPage(pending.pageData, pending.saveMode, replaceVersionId);
+    pending.resolver(ok);
+    return ok;
   };
 
   /**
@@ -1133,7 +1193,14 @@ export const CmsProvider: React.FC<{
         updateSectionOrder,
         toggleSectionVisibility,
         saveCurrentPage,
-    restorePageFromServer,
+        historyReplacePrompt: historyReplaceState
+          ? { pageId: historyReplaceState.pageId, versions: historyReplaceState.versions }
+          : null,
+        resolveHistoryReplace,
+        applyRestoredPage: (pageId: string, pageData: CmsPageData) => {
+          commitPages((prev) => ({ ...prev, [pageId]: pageData }));
+        },
+        restorePageFromServer,
         uploadMedia,
         exportPagesJson,
         importPagesJson,

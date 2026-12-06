@@ -32,6 +32,7 @@ type SectionEntry = {
   node: HTMLElement;
   sectionKey: string;
   label?: string;
+  cmsPageId?: string;
 };
 
 const entries: SectionEntry[] = [];
@@ -59,8 +60,13 @@ export function getSectionLabel(sectionKey: string): string | null {
   return null;
 }
 
-export function registerSection(node: HTMLElement, sectionKey: string, label?: string): () => void {
-  const entry: SectionEntry = { node, sectionKey, label };
+export function registerSection(
+  node: HTMLElement,
+  sectionKey: string,
+  label?: string,
+  cmsPageId?: string
+): () => void {
+  const entry: SectionEntry = { node, sectionKey, label, cmsPageId };
   entries.push(entry);
   notifySections();
   return () => {
@@ -71,7 +77,7 @@ export function registerSection(node: HTMLElement, sectionKey: string, label?: s
 }
 
 /** Liste des sections CMS actuellement montées. */
-export function getRegisteredSections(): { node: HTMLElement; sectionKey: string; label?: string }[] {
+export function getRegisteredSections(): { node: HTMLElement; sectionKey: string; label?: string; cmsPageId?: string }[] {
   return entries.filter((e) => e.node.isConnected);
 }
 
