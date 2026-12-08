@@ -1,0 +1,623 @@
+{
+  "name": "Écrans LED intérieurs",
+  "slug": "ecrans-led-interieurs",
+  "status": "published",
+  "order": 0,
+  "badge": "CHÂSSIS PXT FINE — 600×337,5 mm",
+  "environment": "indoor",
+  "sellingModes": [
+    "sale"
+  ],
+  "characteristics": [
+    {
+      "key": "PIXEL PITCH",
+      "value": "1.2 – 3.1 mm"
+    },
+    {
+      "key": "LUMINOSITÉ",
+      "value": "800 – 1 500 nits"
+    },
+    {
+      "key": "CHÂSSIS",
+      "value": "600 × 337.5 mm"
+    },
+    {
+      "key": "PROFONDEUR",
+      "value": "29.7 mm"
+    },
+    {
+      "key": "POIDS",
+      "value": "5.8 kg / cabinet"
+    },
+    {
+      "key": "TAUX DE RAFRAÎCHISSEMENT",
+      "value": "jusqu'à 7 680 Hz"
+    },
+    {
+      "key": "TECHNOLOGIE",
+      "value": "ColdLED™"
+    }
+  ],
+  "buttons": {
+    "study": "RECEVOIR UNE ÉTUDE TECHNIQUE",
+    "datasheet": "TÉLÉCHARGER LA FICHE TECHNIQUE"
+  },
+  "variants": [
+    {
+      "name": "IL-FISS-IRWP1.2 Lite",
+      "value": "1.25 mm",
+      "reference": "PXT-FLEX P1.25"
+    },
+    {
+      "name": "IL-FISS-IRWP1.5 Lite",
+      "value": "1.56 mm",
+      "reference": "IL-FISS-IRWP1.5 Lite"
+    },
+    {
+      "name": "IL-FISS-IRWP1.8 Lite",
+      "value": "1.87 mm",
+      "reference": "IL-FISS-IRWP1.8 Lite"
+    },
+    {
+      "name": "IL-FISS-IRWP2.5 Lite",
+      "value": "2.5 mm",
+      "reference": "IL-FISS-IRWP2.5 Lite"
+    },
+    {
+      "name": "IL-FISS-IRWP3.1 Lite",
+      "value": "3.91 mm",
+      "reference": "IL-FISS-IRWP3.1 Lite"
+    }
+  ],
+  "description": {
+    "shortFr": "L'écran LED ultra-fin conçu pour les espaces d'exception où contrôle thermique, fiabilité sans compromis et intégration architecturale sont primordiaux.",
+    "shortEn": "The wallpaper-thin LED display engineered for executive spaces where thermal control, reliability and architectural integration are critical.",
+    "detailedFr": "Chaque détail de la série PXT Fine a été pensé pour les environnements de prestige : salles de commande critiques, halls d'accueil corporate, studios broadcast et résidences privées d'exception.",
+    "detailedEn": "Every detail of the PXT Fine series has been designed for high-end environments: mission-critical command rooms, corporate lobbies, broadcast studios and exceptional private residences.",
+    "keywords": [
+      "INTÉRIEUR",
+      "Corporate",
+      "Salle de contrôle",
+      "Retail",
+      "XR / VP"
+    ]
+  },
+  "menu": {
+    "groupFr": "INSTALLATION FIXE / INTÉRIEUR",
+    "groupEn": "FIXED INSTALLATION / INDOOR",
+    "tag": "FINE PITCH 16:9"
+  },
+  "specs": {
+    "groups": [
+      {
+        "id": "general",
+        "label": "GÉNÉRAL",
+        "rows": [
+          {
+            "key": "env",
+            "label": "ENVIRONNEMENT D’UTILISATION"
+          },
+          {
+            "key": "arrangement",
+            "label": "CONFIGURATION DES LED"
+          },
+          {
+            "key": "type_de_module",
+            "label": "TYPE DE MODULE"
+          }
+        ]
+      },
+      {
+        "id": "physical",
+        "label": "PHYSIQUE",
+        "rows": [
+          {
+            "key": "pitch",
+            "label": "PAS DE PIXEL"
+          },
+          {
+            "key": "density",
+            "label": "DENSITÉ DE PIXELS"
+          },
+          {
+            "key": "moduleRes",
+            "label": "DÉFINITION DU MODULE — H × V"
+          },
+          {
+            "key": "moduleDim",
+            "label": "DIMENSIONS DU MODULE"
+          },
+          {
+            "key": "cabRes",
+            "label": "DÉFINITION DU CAISSON — H × V"
+          },
+          {
+            "key": "cabDim",
+            "label": "DIMENSIONS DU CAISSON"
+          },
+          {
+            "key": "weight",
+            "label": "POIDS DU CAISSON"
+          }
+        ]
+      },
+      {
+        "id": "optical",
+        "label": "OPTIQUE",
+        "rows": [
+          {
+            "key": "brightness",
+            "label": "LUMINOSITÉ"
+          },
+          {
+            "key": "refresh",
+            "label": "FRÉQUENCE DE RAFRAÎCHISSEMENT"
+          },
+          {
+            "key": "scan",
+            "label": "TAUX DE BALAYAGE"
+          },
+          {
+            "key": "angle",
+            "label": "ANGLE DE VISION — H / V"
+          }
+        ]
+      },
+      {
+        "id": "electrical",
+        "label": "ÉLECTRIQUE",
+        "rows": [
+          {
+            "key": "maxPower",
+            "label": "PUISSANCE MAXIMALE PAR CAISSON"
+          },
+          {
+            "key": "avgPower",
+            "label": "PUISSANCE MOYENNE PAR CAISSON"
+          },
+          {
+            "key": "powerSource",
+            "label": "ALIMENTATION ÉLECTRIQUE"
+          },
+          {
+            "key": "signal",
+            "label": "ENTRÉES DE SIGNAL"
+          }
+        ]
+      },
+      {
+        "id": "environmental",
+        "label": "ENVIRONNEMENT",
+        "rows": [
+          {
+            "key": "ip",
+            "label": "INDICE DE PROTECTION — AV / AR"
+          },
+          {
+            "key": "temp",
+            "label": "TEMPÉRATURE DE FONCTIONNEMENT"
+          },
+          {
+            "key": "transparency",
+            "label": "TRANSPARENCE"
+          },
+          {
+            "key": "certs",
+            "label": "Garantie"
+          }
+        ]
+      }
+    ],
+    "models": [
+      {
+        "name": "PXT-FLEX P1.25",
+        "tag": "DATASHEET",
+        "specs": {
+          "env": "intérieur",
+          "arrangement": "3-en-1 smd1010 (†)",
+          "pitch": "1,25 mm",
+          "density": "640 000 px/m²",
+          "moduleRes": "256 × 128 px",
+          "moduleDim": "320 × 160 mm",
+          "cabRes": "480 × 270 px (†)",
+          "cabDim": "600 × 337,5 mm (†)",
+          "weight": "≈ 5,27 kg (†)",
+          "brightness": "600 cd/m² (†)",
+          "refresh": "3 840 hz (†)",
+          "scan": "1/64 (†)",
+          "angle": "170° / 165° (†)",
+          "maxPower": "≈ 60,75 w (†)",
+          "avgPower": "≈ 24,3 w (†)",
+          "powerSource": "110–230 v ca ±10%, 50–60 hz (†)",
+          "signal": "DVI / HDMI via contrôleur (†)",
+          "ip": "IP40 / ip20 (†)",
+          "temp": "0 à +40 °c (†)",
+          "transparency": "non applicable",
+          "certs": "2 ans",
+          "type_de_module": "rigide ou souple, au choix"
+        }
+      },
+      {
+        "name": "PXT-FLEX P1.53",
+        "tag": "DATASHEET",
+        "specs": {
+          "env": "intérieur",
+          "arrangement": "3-en-1 smd1010 (†)",
+          "pitch": "1,538 mm (†)",
+          "density": "≈ 422 500 px/m² (†)",
+          "moduleRes": "208 × 104 px (†)",
+          "moduleDim": "320 × 160 mm",
+          "cabRes": "416 × 312 px (†)",
+          "cabDim": "640 × 480 × 60 mm (†)",
+          "weight": "7,8 kg (†)",
+          "brightness": "600 cd/m² (†)",
+          "refresh": "3 840 hz (†)",
+          "scan": "1/52 (†)",
+          "angle": "160° / 160° (†)",
+          "maxPower": "≈ 199,7 w (†)",
+          "avgPower": "≈ 73,7 w (†)",
+          "powerSource": "110–240 v ca (†)",
+          "signal": "DVI / HDMI via contrôleur (†)",
+          "ip": "IP43 (†)",
+          "temp": "−10 à +60 °c (†)",
+          "transparency": "non applicable",
+          "certs": "2 ans",
+          "type_de_module": "rigide ou souple, au choix"
+        }
+      },
+      {
+        "name": "PXT-FLEX P1.86",
+        "tag": "DATASHEET",
+        "specs": {
+          "env": "intérieur",
+          "arrangement": "3-en-1 smd1515 (†)",
+          "pitch": "1,86 mm",
+          "density": "289 050 px/m² (†)",
+          "moduleRes": "172 × 86 px (†)",
+          "moduleDim": "320 × 160 mm",
+          "cabRes": "344 × 258 px (†)",
+          "cabDim": "640 × 480 × 60 mm (†)",
+          "weight": "7,8 kg (†)",
+          "brightness": "600 cd/m² (†)",
+          "refresh": "3 840 hz (†)",
+          "scan": "1/43 (†)",
+          "angle": "160° / 160° (†)",
+          "maxPower": "≈ 199,7 w (†)",
+          "avgPower": "≈ 73,7 w (†)",
+          "powerSource": "110–240 v ca (†)",
+          "signal": "DVI / HDMI via contrôleur (†)",
+          "ip": "IP43 (†)",
+          "temp": "−10 à +60 °c (†)",
+          "transparency": "non applicable",
+          "certs": "2 ans",
+          "type_de_module": "rigide ou souple, au choix"
+        }
+      },
+      {
+        "name": "PXT-FLEX P2",
+        "tag": "DATASHEET",
+        "specs": {
+          "env": "intérieur",
+          "arrangement": "3-en-1 smd1515 (†)",
+          "pitch": "2 mm",
+          "density": "250 000 px/m²",
+          "moduleRes": "160 × 80 px",
+          "moduleDim": "320 × 160 mm",
+          "cabRes": "320 × 240 px (†)",
+          "cabDim": "640 × 480 × 60 mm (†)",
+          "weight": "7,8 kg (†)",
+          "brightness": "600 cd/m² (†)",
+          "refresh": "3 840 hz (†)",
+          "scan": "1/40 (†)",
+          "angle": "160° / 160° (†)",
+          "maxPower": "≈ 199,7 w (†)",
+          "avgPower": "≈ 73,7 w (†)",
+          "powerSource": "110–240 v ca (†)",
+          "signal": "DVI / HDMI via contrôleur (†)",
+          "ip": "IP43 (†)",
+          "temp": "−10 à +60 °c (†)",
+          "transparency": "non applicable",
+          "certs": "2 ans",
+          "type_de_module": "rigide ou souple, au choix"
+        }
+      },
+      {
+        "name": "PXT-FLEX P2.5",
+        "tag": "DATASHEET",
+        "specs": {
+          "env": "intérieur",
+          "arrangement": "3-en-1 smd2121 (†)",
+          "pitch": "2,5 mm",
+          "density": "160 000 px/m²",
+          "moduleRes": "128 × 64 px",
+          "moduleDim": "320 × 160 mm",
+          "cabRes": "256 × 192 px (†)",
+          "cabDim": "640 × 480 × 60 mm (†)",
+          "weight": "7,8 kg (†)",
+          "brightness": "600 cd/m² (†)",
+          "refresh": "3 840 hz (†)",
+          "scan": "1/32 (†)",
+          "angle": "160° / 160° (†)",
+          "maxPower": "≈ 199,7 w (†)",
+          "avgPower": "≈ 73,7 w (†)",
+          "powerSource": "110–240 v ca (†)",
+          "signal": "DVI / HDMI via contrôleur (†)",
+          "ip": "IP43 (†)",
+          "temp": "−10 à +60 °c (†)",
+          "transparency": "non applicable",
+          "certs": "2 ans",
+          "type_de_module": "rigide ou souple, au choix"
+        }
+      },
+      {
+        "name": "PXT-FLEX P3",
+        "tag": "DATASHEET",
+        "specs": {
+          "env": "intérieur",
+          "arrangement": "3-en-1 smd2121 (†)",
+          "pitch": "3,076 mm (†)",
+          "density": "105 625 px/m² (†)",
+          "moduleRes": "104 × 52 px (†)",
+          "moduleDim": "320 × 160 mm",
+          "cabRes": "208 × 156 px (†)",
+          "cabDim": "640 × 480 × 60 mm (†)",
+          "weight": "7,8 kg (†)",
+          "brightness": "600 cd/m² (†)",
+          "refresh": "3 840 hz (†)",
+          "scan": "1/26 (†)",
+          "angle": "160° / 160° (†)",
+          "maxPower": "≈ 199,7 w (†)",
+          "avgPower": "≈ 73,7 w (†)",
+          "powerSource": "110–240 v ca (†)",
+          "signal": "DVI / HDMI via contrôleur (†)",
+          "ip": "IP43 (†)",
+          "temp": "−10 à +60 °c (†)",
+          "transparency": "non applicable",
+          "certs": "2 ans",
+          "type_de_module": "rigide ou souple, au choix"
+        }
+      },
+      {
+        "name": "PXT-FLEX P4",
+        "tag": "DATASHEET",
+        "specs": {
+          "env": "intérieur",
+          "arrangement": "3-en-1 smd2121 (†)",
+          "pitch": "4 mm",
+          "density": "62 500 px/m² (†)",
+          "moduleRes": "80 × 40 px",
+          "moduleDim": "320 × 160 mm",
+          "cabRes": "160 × 120 px (†)",
+          "cabDim": "640 × 480 × 60 mm (†)",
+          "weight": "7,35 kg (†)",
+          "brightness": "750 cd/m² (†)",
+          "refresh": "1 920 / 3 840 hz (†)",
+          "scan": "1/20 (†)",
+          "angle": "160° / 160° (†)",
+          "maxPower": "122,88 w (†)",
+          "avgPower": "61,44 w (†)",
+          "powerSource": "110–240 v ca (†)",
+          "signal": "DVI / HDMI via contrôleur (†)",
+          "ip": "IP31 (†)",
+          "temp": "−10 à +60 °c (†)",
+          "transparency": "non applicable",
+          "certs": "2 ans",
+          "type_de_module": "rigide ou souple, au choix"
+        }
+      }
+    ]
+  },
+  "next": {
+    "prev": {
+      "name": "WK Series",
+      "tagline": "Écran LED fin pitch intérieur"
+    },
+    "next": {
+      "name": "PXT Ultra",
+      "tagline": "Écran LED fin pitch intérieur"
+    },
+    "headline": "Donnons vie à votre affichage.",
+    "headlineHighlight": "votre affichage.",
+    "cta": "Démarrer un projet →"
+  },
+  "seo": {
+    "title": "PXT FLEX | Écran LED intérieur haute définition | PIXIATECH",
+    "description": "Découvrez PXT FLEX, la gamme d’écrans LED intérieurs sur mesure de PIXIATECH : haute définition, modulable et adaptée à vos projets professionnels."
+  },
+  "files": [
+    {
+      "name": "PXT Fine — Fiche Technique.pdf",
+      "url": ""
+    }
+  ],
+  "isTemplate": true,
+  "templateSourceSlug": "pxt-fine",
+  "environmentCategoryIds": [
+    "cat_mugzw8nmkje51g"
+  ],
+  "applicationCategoryIds": [
+    "cat_mugzw8vkbahgto",
+    "cat_mugzw976omhqio"
+  ],
+  "categoryIds": [
+    "cat_mugzw8nmkje51g",
+    "cat_mugzw8vkbahgto",
+    "cat_mugzw976omhqio"
+  ],
+  "shopLinks": {},
+  "createdAt": "2026-11-24T16:26:29.271Z",
+  "rangeId": "rng_mwuyft3d3o4xg0",
+  "rangeName": "PXT FLEX",
+  "model3dId": "model5-simple",
+  "3dModelId": "model5-simple",
+  "3dConfig": {
+    "videos": {},
+    "disabledModels": [
+      "model1-transparent",
+      "model2-black",
+      "model3-curved",
+      "model6-kinetic",
+      "model7-seglightbox",
+      "model8-holocabinet"
+    ],
+    "modelParams": {
+      "model1-transparent": {
+        "backgroundPhase": "phase2"
+      },
+      "model2-black": {
+        "backgroundPhase": "phase3"
+      },
+      "model3-curved": {
+        "backgroundPhase": "phase1"
+      },
+      "model6-kinetic": {
+        "backgroundPhase": "phase2"
+      },
+      "model7-seglightbox": {
+        "ambianceId": "phase1"
+      },
+      "model8-holocabinet": {
+        "backgroundTheme": "ice-prism"
+      },
+      "model5-simple": {
+        "backgroundPhase": "phase2"
+      }
+    }
+  },
+  "features": {
+    "items": [
+      {
+        "num": "1",
+        "title": "Caractéristique 1 - PXT Fine",
+        "image": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2FImage_ChatGPT_7_oct._2026__10_19_44_pgs43.png?alt=media"
+      },
+      {
+        "num": "2",
+        "title": "Caractéristique 2 - PXT Fine",
+        "image": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2FImage_ChatGPT_7_oct._2026__09_21_08_2589d.png?alt=media"
+      },
+      {
+        "num": "3",
+        "title": "Caractéristique 3 - PXT Fine",
+        "image": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2F622558f1-6708-48f7-83de-09f33db2a3ea_p6maw.webp?alt=media"
+      },
+      {
+        "num": "4",
+        "title": "Caractéristique 4 - PXT Fine",
+        "image": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2FImage_ChatGPT_7_oct._2026__09_37_58_5nmw8.png?alt=media"
+      },
+      {
+        "num": "5",
+        "title": "Caractéristique 5 - PXT Fine",
+        "image": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2F0eb9c5bf-5b24-49e3-b7a4-83f25e9782b0_7z5cs.png?alt=media"
+      },
+      {
+        "num": "6",
+        "title": "Caractéristique 6 - PXT Fine",
+        "image": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2F58814e3e-9854-49cb-991e-5057556a17ae_ctozi.png?alt=media"
+      },
+      {
+        "num": "7",
+        "title": "Caractéristique 7 - PXT Fine",
+        "image": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2Fd9f7ae8c-10f9-467a-b289-dda5dcc9f452_ouwjz.png?alt=media"
+      }
+    ]
+  },
+  "overview": {
+    "eyebrow": "01 / APERÇU",
+    "title": "La pureté visuelle sans compromis.",
+    "description": "Chaque détail de la série PXT Fine a été pensé pour les environnements de prestige : salles de commande critiques, halls d'accueil corporate, studios broadcast et résidences privées d'exception.",
+    "image": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site_web_products%2Fecrans-led-interieurs%2Fphotos%2F1795640455121-Image-ChatGPT-7-oct.-2026-09_43_41.png?alt=media&token=c1334979-45de-4a13-8311-3edc9e9515a9",
+    "video": {
+      "poster": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site_web_products%2Fecrans-led-interieurs%2Fphotos%2F1795640455121-Image-ChatGPT-7-oct.-2026-09_43_41.png?alt=media&token=c1334979-45de-4a13-8311-3edc9e9515a9",
+      "sources": [
+        {
+          "src": "/uploads/products/wp/wp-cabinet.webm",
+          "type": "video/webm"
+        },
+        {
+          "src": "/uploads/products/wp/wp-cabinet.mov",
+          "type": "video/quicktime"
+        }
+      ]
+    }
+  },
+  "fieldwork": {
+    "projects": [
+      {
+        "title": "Centre de Contrôle Stratégique",
+        "location": "Paris La Défense",
+        "image": "/uploads/projects/westfield-paris-retail-led-screen.jpg"
+      },
+      {
+        "title": "Ministère de la Culture & Pavillon XR",
+        "location": "Riyad, KSA",
+        "image": "/uploads/projects/xeron-led-screens-for-saudi-arabias-ministry-of-culture.jpg"
+      }
+    ]
+  },
+  "design": {
+    "image": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2F9386c1bd-817e-4631-bdfa-dd26eaffe799_chanz.png?alt=media",
+    "visuals": [
+      {
+        "title": "Design PXT Fine",
+        "url": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2F9386c1bd-817e-4631-bdfa-dd26eaffe799_chanz.png?alt=media"
+      }
+    ]
+  },
+  "hero": {
+    "title": "PXT Fine",
+    "subtitle": "L'alliance absolue de la precision millimétrique et de l'intensité visuelle.",
+    "image": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2F9386c1bd-817e-4631-bdfa-dd26eaffe799_chanz.png?alt=media"
+  },
+  "media": {
+    "photos": [
+      {
+        "url": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site_web_products%2Fecrans-led-interieurs%2Fphotos%2F1795640455121-Image-ChatGPT-7-oct.-2026-09_43_41.png?alt=media&token=c1334979-45de-4a13-8311-3edc9e9515a9",
+        "title": "Aperçu",
+        "alt": "Aperçu PXT Fine"
+      },
+      {
+        "url": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2F9386c1bd-817e-4631-bdfa-dd26eaffe799_chanz.png?alt=media",
+        "title": "Design",
+        "alt": "Design PXT Fine"
+      },
+      {
+        "url": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2FImage_ChatGPT_7_oct._2026__10_19_44_pgs43.png?alt=media",
+        "title": "Caractéristique 1",
+        "alt": "Caractéristique 1"
+      },
+      {
+        "url": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2FImage_ChatGPT_7_oct._2026__09_21_08_2589d.png?alt=media",
+        "title": "Caractéristique 2",
+        "alt": "Caractéristique 2"
+      },
+      {
+        "url": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2F622558f1-6708-48f7-83de-09f33db2a3ea_p6maw.webp?alt=media",
+        "title": "Caractéristique 3",
+        "alt": "Caractéristique 3"
+      },
+      {
+        "url": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2FImage_ChatGPT_7_oct._2026__09_37_58_5nmw8.png?alt=media",
+        "title": "Caractéristique 4",
+        "alt": "Caractéristique 4"
+      },
+      {
+        "url": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2F0eb9c5bf-5b24-49e3-b7a4-83f25e9782b0_7z5cs.png?alt=media",
+        "title": "Caractéristique 5",
+        "alt": "Caractéristique 5"
+      },
+      {
+        "url": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2F58814e3e-9854-49cb-991e-5057556a17ae_ctozi.png?alt=media",
+        "title": "Caractéristique 6",
+        "alt": "Caractéristique 6"
+      },
+      {
+        "url": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2Fd9f7ae8c-10f9-467a-b289-dda5dcc9f452_ouwjz.png?alt=media",
+        "title": "Caractéristique 7",
+        "alt": "Caractéristique 7"
+      }
+    ]
+  },
+  "updatedAt": "2026-12-08T17:03:44.195Z"
+}
