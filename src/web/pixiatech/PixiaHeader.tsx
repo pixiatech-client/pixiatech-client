@@ -9,6 +9,7 @@ import { useI18n } from '@/lib/i18n';
 import { SearchModal } from './SearchModal';
 import { Shield, Globe } from 'lucide-react';
 import { useCms } from '@/lib/site-web/cms-context';
+import { getCmsElementText } from '@/lib/site-web/cms-i18n';
 import { megaMenuLockedStore, useStoreValue } from '@/web/cms/editor-ui-store';
 import { ProductsProvider, useProducts } from '@/lib/products/products-context';
 import type { ProductRecord, MegaMenu, MegaMenuItem } from '@/lib/products/types';
@@ -235,7 +236,23 @@ const PixiaHeaderContent: React.FC<PixiaHeaderProps> = ({
     return path;
   };
 
-  const { isEditing } = useCms();
+  const { isEditing, pages } = useCms();
+
+  // Libellés du menu bureau : surcroquis `_elements` de la page identifiée par la
+  // ROUTE (stable entre SSR et hydratation), avec repli sur la page d'accueil —
+  // exactement la résolution du moteur CMS après hydratation. Lus au rendu, le
+  // premier affichage porte déjà le libellé enregistré, sans bascule.
+  const headerSlug = pathname.match(/\/(?:web\/)?product\/([^/]+)/)?.[1];
+  const headerPageId = headerSlug
+    ? `product__${headerSlug}`
+    : routeKey === 'contact'
+      ? 'contact'
+      : routeKey === 'insights'
+        ? 'insights'
+        : 'home';
+  const headerCms = (pages[headerPageId]?.sections?.header || pages['home']?.sections?.header || {}) as Record<string, unknown>;
+  const navLabel = (pathKey: string, fallback: string) =>
+    getCmsElementText(headerCms, pathKey, activeLang) || fallback;
   const megaMenuLocked = useStoreValue(megaMenuLockedStore);
   const isMegaLocked = isEditing && megaMenuLocked;
 
@@ -774,8 +791,9 @@ const PixiaHeaderContent: React.FC<PixiaHeaderProps> = ({
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               className={`pxt-nav-link ${routeKey === 'home' && !activeSection ? 'active' : ''}`}
+              data-cms-react-managed="text"
             >
-              {activeLang === 'FR' ? 'ACCUEIL' : 'HOME'}
+              {navLabel('nav:1/div:1/a:1', activeLang === 'FR' ? 'ACCUEIL' : 'HOME')}
             </a>
 
             {/* Products trigger: hover opens Mega Menu if mode is 'mega', or direct link if 'classic' */}
@@ -798,15 +816,16 @@ const PixiaHeaderContent: React.FC<PixiaHeaderProps> = ({
                 onMouseEnter={() => setMegaOpen(true)}
                 onClick={() => setMegaOpen((prev) => !prev)}
                 className={`pxt-nav-link ${routeKey === 'products' ? 'active' : ''}`}
+                data-cms-react-managed="text"
               >
-                {activeLang === 'FR' ? 'PRODUITS' : 'PRODUCTS'} ▾
+                {navLabel('nav:1/div:1/span:1', activeLang === 'FR' ? 'PRODUITS' : 'PRODUCTS').replace(/\s*▾$/, '')} ▾
               </span>
             )}
 
             {/* Navigation interne de la FICHE produit — ancre de section de la
                 page courante. Rendue seulement sur /web/product/*, et seulement
                 pour les sections réellement présentes sur cette fiche. */}
-            {productNav.map((s) => (
+            {productNav.map((s, navIdx) => (
               <a
                 key={s.id}
                 href={`#${s.id}`}
@@ -815,8 +834,9 @@ const PixiaHeaderContent: React.FC<PixiaHeaderProps> = ({
                   handleNavAnchor(`#${s.id}`);
                 }}
                 className="pxt-nav-link"
+                data-cms-react-managed="text"
               >
-                {s.label}
+                {navLabel(`nav:1/div:1/a:${navIdx + 2}`, s.label)}
               </a>
             ))}
 
@@ -835,8 +855,9 @@ const PixiaHeaderContent: React.FC<PixiaHeaderProps> = ({
                     handleNavAnchor('#markets');
                   }}
                   className={`pxt-nav-link ${activeSection === '#markets' ? 'active' : ''}`}
+                  data-cms-react-managed="text"
                 >
-                  {activeLang === 'FR' ? 'MARCHÉS' : 'MARKETS'}
+                  {navLabel('nav:1/div:1/a:2', activeLang === 'FR' ? 'MARCHÉS' : 'MARKETS')}
                 </a>
 
                 <a
@@ -846,8 +867,9 @@ const PixiaHeaderContent: React.FC<PixiaHeaderProps> = ({
                     handleNavAnchor('#projects');
                   }}
                   className={`pxt-nav-link ${activeSection === '#projects' ? 'active' : ''}`}
+                  data-cms-react-managed="text"
                 >
-                  {activeLang === 'FR' ? 'PROJETS' : 'PROJECTS'}
+                  {navLabel('nav:1/div:1/a:3', activeLang === 'FR' ? 'PROJETS' : 'PROJECTS')}
                 </a>
 
                 <a
@@ -857,8 +879,9 @@ const PixiaHeaderContent: React.FC<PixiaHeaderProps> = ({
                     handleNavAnchor('#technology');
                   }}
                   className={`pxt-nav-link ${activeSection === '#technology' ? 'active' : ''}`}
+                  data-cms-react-managed="text"
                 >
-                  {activeLang === 'FR' ? 'TECHNOLOGIE' : 'TECHNOLOGY'}
+                  {navLabel('nav:1/div:1/a:4', activeLang === 'FR' ? 'TECHNOLOGIE' : 'TECHNOLOGY')}
                 </a>
 
                 <a
@@ -868,8 +891,9 @@ const PixiaHeaderContent: React.FC<PixiaHeaderProps> = ({
                     handleNavAnchor('#manifesto');
                   }}
                   className={`pxt-nav-link ${activeSection === '#manifesto' ? 'active' : ''}`}
+                  data-cms-react-managed="text"
                 >
-                  {activeLang === 'FR' ? 'À PROPOS' : 'ABOUT'}
+                  {navLabel('nav:1/div:1/a:5', activeLang === 'FR' ? 'À PROPOS' : 'ABOUT')}
                 </a>
               </>
             )}
@@ -884,8 +908,12 @@ const PixiaHeaderContent: React.FC<PixiaHeaderProps> = ({
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               className={`pxt-nav-link ${routeKey === 'insights' ? 'active' : ''}`}
+              data-cms-react-managed="text"
             >
-              {activeLang === 'FR' ? 'NOS CONSEILS' : 'INSIGHTS'}
+              {navLabel(
+                `nav:1/div:1/a:${isHome ? 6 : isProductDetail ? productNav.length + 2 : 2}`,
+                activeLang === 'FR' ? 'NOS CONSEILS' : 'INSIGHTS'
+              )}
             </a>
 
             <a
@@ -898,8 +926,12 @@ const PixiaHeaderContent: React.FC<PixiaHeaderProps> = ({
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               className={`pxt-nav-link ${routeKey === 'contact' ? 'active' : ''}`}
+              data-cms-react-managed="text"
             >
-              CONTACT
+              {navLabel(
+                `nav:1/div:1/a:${isHome ? 7 : isProductDetail ? productNav.length + 3 : 3}`,
+                'CONTACT'
+              )}
             </a>
           </div>
 

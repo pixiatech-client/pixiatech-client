@@ -48,7 +48,7 @@ export function LegalPageLayout({ pageData, pageKey, isCookiePage = false }: Leg
   // Resolve language-specific data if a pageKey was supplied
   const resolvedPageData: LegalPageData = pageKey ? getLegalPageData(pageKey, lang) : pageData;
 
-  const { setCurrentPageId, currentPageData, isEditing } = useCms();
+  const { pages, setCurrentPageId, isEditing } = useCms();
 
   useEffect(() => {
     setCurrentPageId(resolvedPageData.id);
@@ -56,8 +56,11 @@ export function LegalPageLayout({ pageData, pageKey, isCookiePage = false }: Leg
 
   const openConsultation = () => setConsultOpen(true);
 
-  // Merge CMS overrides if present
-  const cmsSections = (currentPageData?.sections as Record<string, any>) || {};
+  // Merge CMS overrides if present. La page CMS est identifiée par l'id de la
+  // page légale elle-même (stable entre SSR et hydratation) : lire l'état
+  // `currentPageId` rendrait d'abord les sections d'une autre page (défaut
+  // 'home'), remplacées ensuite par celles de la page légale.
+  const cmsSections = (pages[resolvedPageData.id]?.sections as Record<string, any>) || {};
   const mergedHeader = {
     badge: (cmsSections.header?.badge as string) || resolvedPageData.header.badge,
     title: (cmsSections.header?.title as string) || resolvedPageData.header.title,

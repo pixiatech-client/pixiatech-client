@@ -67,6 +67,38 @@ function readElementTextOverride(
   return null;
 }
 
+/**
+ * Texte d'un surcroquis éditorial `_elements[key]` (clé explicite OU chemin DOM
+ * historique `section:1/div:…`), résolu dès le rendu serveur pour que le premier
+ * rendu affiche déjà la valeur finale enregistrée. Retourne '' si absent.
+ */
+export function getCmsElementText(
+  section: Record<string, unknown> | any,
+  key: string,
+  lang?: string
+): string {
+  return readElementTextOverride(section, key, normalizeLang(lang)) ?? '';
+}
+
+/**
+ * Texte d'un clone `_elements[key__clone_…]` associé à `key`, s'il existe.
+ * Les clones sont des cellules ajoutées par l'éditeur : leur valeur est celle
+ * réellement affichée pour la cellule d'origine dans le DOM final.
+ */
+export function getCmsElementCloneText(
+  section: Record<string, unknown> | any,
+  key: string,
+  lang?: string
+): string {
+  const sec = (section && typeof section === 'object') ? (section as Record<string, unknown>) : undefined;
+  const elements = sec?._elements as Record<string, Record<string, unknown>> | undefined;
+  if (!elements) return '';
+  const prefix = `${key}__clone_`;
+  const cloneKey = Object.keys(elements).find((k) => k.startsWith(prefix));
+  if (!cloneKey) return '';
+  return readElementTextOverride(sec, cloneKey, normalizeLang(lang)) ?? '';
+}
+
 export function getCmsFieldTranslation(
   section: Record<string, unknown> | any,
   fieldKey: string,

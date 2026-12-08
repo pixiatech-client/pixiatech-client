@@ -74,18 +74,13 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function WebLayout({ children }: { children: React.ReactNode }) {
-  let initialPages = {};
-  let initialSettings: Awaited<ReturnType<typeof getCmsSettings>> | undefined = undefined;
-  try {
-    const [pages, settings] = await Promise.all([
-      getCmsPages().catch(() => ({})),
-      getCmsSettings().catch(() => undefined),
-    ]);
-    initialPages = pages;
-    initialSettings = settings;
-  } catch (err) {
-    console.warn('[WebLayout] getCmsPages/getCmsSettings fallback:', err);
-  }
+  // Aucun repli silencieux : si Firestore ne répond pas, l'erreur remonte à la
+  // frontière d'erreur plutôt que de rendre des valeurs de repli codées en dur
+  // (ancien contenu affiché comme actuel, remplacé ensuite par le CMS).
+  const [initialPages, initialSettings] = await Promise.all([
+    getCmsPages(),
+    getCmsSettings(),
+  ]);
 
   const accentColor = initialSettings?.accentColor || DEFAULT_ACCENT;
   const themeCss = generateThemeCss(accentColor);

@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { translations, Language } from '../../pixiatech-translations';
 import { useCms } from '@/lib/site-web/cms-context';
+import { getCmsElementText, normalizeLang } from '@/lib/site-web/cms-i18n';
 import { useSectionStyle } from '../../cms/useSectionStyle';
 
 interface NextSectionProps {
@@ -15,6 +16,14 @@ export const NextSection: React.FC<NextSectionProps> = ({ onOpenConsultation, la
   const cmsData = (pages['home']?.sections?.contact as Record<string, unknown>) || {};
   const cms = useSectionStyle(cmsData);
   const t = translations[lang].next;
+  // Noms/descriptions des cartes : surcroquis `_elements` enregistrés, résolus
+  // dès le SSR (avant la première peinture) au lieu d'être appliqués après coup.
+  const activeLang = normalizeLang(lang);
+  const cardText = (key: string, fallback: string) => getCmsElementText(cmsData, key, activeLang) || fallback;
+  const prevName = cardText('div:1/section:1/div:1/div:1/a:1/div:2', 'WK Series');
+  const prevDesc = cardText('div:1/section:1/div:1/div:1/a:1/div:3', t.seriesDesc);
+  const nextName = cardText('div:1/section:1/div:1/div:1/a:2/div:2', 'PXT Ultra');
+  const nextDesc = cardText('div:1/section:1/div:1/div:1/a:2/div:3', t.seriesDesc);
   const [hovCard1, setHovCard1] = useState(false);
   const [hovCard2, setHovCard2] = useState(false);
   const [hovBtn, setHovBtn] = useState(false);
@@ -56,12 +65,13 @@ export const NextSection: React.FC<NextSectionProps> = ({ onOpenConsultation, la
           >
             <div className="text-[10.5px] tracking-[0.2em] text-[#7a7a76] mb-3.5 uppercase font-mono">{t.prevSeries}</div>
             <div
+              data-cms-react-managed="text"
               className="text-[clamp(22px,2.2vw,32px)] font-bold transition-colors"
               style={{ color: hovCard1 ? 'var(--accent, var(--ui-accent))' : '#ffffff' }}
             >
-              WK Series
+              {prevName}
             </div>
-            <div className="text-[13px] text-[#7a7a76] mt-1.5">{t.seriesDesc}</div>
+            <div data-cms-react-managed="text" className="text-[13px] text-[#7a7a76] mt-1.5">{prevDesc}</div>
           </a>
 
           <a
@@ -75,12 +85,13 @@ export const NextSection: React.FC<NextSectionProps> = ({ onOpenConsultation, la
           >
             <div className="text-[10.5px] tracking-[0.2em] text-[#7a7a76] mb-3.5 uppercase font-mono">{t.nextSeries}</div>
             <div
+              data-cms-react-managed="text"
               className="text-[clamp(22px,2.2vw,32px)] font-bold transition-colors"
               style={{ color: hovCard2 ? 'var(--accent, var(--ui-accent))' : '#ffffff' }}
             >
-              PXT Ultra
+              {nextName}
             </div>
-            <div className="text-[13px] text-[#7a7a76] mt-1.5">{t.seriesDesc}</div>
+            <div data-cms-react-managed="text" className="text-[13px] text-[#7a7a76] mt-1.5">{nextDesc}</div>
           </a>
         </div>
 

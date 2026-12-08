@@ -1112,6 +1112,9 @@ export function useCmsElementStyles(): void {
             if (existing) continue;
             const sourceEl = sourceMap.get(st.cloneOf);
             if (!sourceEl || !sourceEl.parentElement) continue;
+            // Cellule déjà pilotée par React (valeur finale rendue au SSR, clone
+            // inclus) : ne pas insérer un second nœud qui dupliquerait le texte.
+            if ((sourceEl.getAttribute('data-cms-react-managed') || '').split(',').map((s) => s.trim()).includes('text')) continue;
             const cloneEl = sourceEl.cloneNode(true) as HTMLElement;
             cloneEl.removeAttribute('id');
             cloneEl.removeAttribute('data-cms-styled-id');

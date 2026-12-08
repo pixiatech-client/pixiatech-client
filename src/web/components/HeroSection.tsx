@@ -7,7 +7,7 @@ import { useCms } from '@/lib/site-web/cms-context';
 import type { ProductHero } from '@/lib/products/types';
 import { text } from '@/lib/products/display';
 
-import { getCmsText, normalizeLang } from '@/lib/site-web/cms-i18n';
+import { getCmsText, getCmsElementText, normalizeLang } from '@/lib/site-web/cms-i18n';
 import styles from './HeroSection.module.css';
 
 interface HeroSectionProps {
@@ -74,9 +74,12 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   const activeLang = normalizeLang(lang);
 
   const breadcrumbAll = lang === 'FR' ? 'TOUS LES PRODUITS' : 'ALL PRODUCTS';
-  // Fil d'Ariane : catégorie déclarée, sinon la série du produit.
+  // Fil d'Ariane : surcroquis éditorial enregistré (prioritaire, lu dès le SSR),
+  // sinon catégorie CMS structurée, sinon donnée produit, sinon série.
   const breadcrumbCat =
-    text(lang === 'FR' ? data?.breadcrumbCategoryFr : data?.breadcrumbCategoryEn) ??
+    getCmsElementText(cmsHero, 'section:1/div:1/div:1/span:2', activeLang) ||
+    getCmsText(cmsHero, lang === 'FR' ? 'breadcrumbCategoryFr' : 'breadcrumbCategoryEn', activeLang) ||
+    text(lang === 'FR' ? data?.breadcrumbCategoryFr : data?.breadcrumbCategoryEn) ||
     text(series);
 
   // Lecture CMS prioritaire avec support multilingue FR/EN
@@ -98,10 +101,22 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   const heroImage = productPhotosInOverview
     ? undefined
     : (cmsHero.image as string) || (cmsHero.heroImage as string) || image;
-  const secondaryCta = text(data?.secondaryCta);
+  const secondaryCta =
+    getCmsElementText(cmsHero, 'section:1/div:1/div:3/div:2/a:1', activeLang) || text(data?.secondaryCta);
 
-  const tags = data?.tags?.length ? data.tags : [];
-  const specs = (data?.specs ?? []).filter((s) => text(s.value) && text(s.label));
+  // Tags et grille de specs : les valeurs affichées vivent dans les surcroquis
+  // `_elements` (chemins des puces/cellules). Résolus ici dès le SSR, ils
+  // priment sur la donnée produit de repli — aucun remplacement après paint.
+  const tagFromElements = (idx: number) =>
+    getCmsElementText(cmsHero, `section:1/div:1/div:3/div:1/div:2/span:${idx + 1}`, activeLang) ||
+    getCmsElementText(cmsHero, `section:1/div:1/div:3/div:1/div:1/span:${idx + 1}`, activeLang);
+  const tags = (data?.tags?.length ? data.tags : []).map((tag, idx) => tagFromElements(idx) || tag);
+  const specs = (data?.specs ?? [])
+    .filter((s) => text(s.value) && text(s.label))
+    .map((s, idx) => ({
+      value: getCmsElementText(cmsHero, `section:1/div:1/div:4/div:${idx + 1}/div:1`, activeLang) || text(s.value) || '',
+      label: getCmsElementText(cmsHero, `section:1/div:1/div:4/div:${idx + 1}/div:2`, activeLang) || text(s.label) || '',
+    }));
 
   // La navigation interne vit désormais dans le header principal
   // (`PixiaHeader` + `productSections`) : une seule nav, toujours en haut,
@@ -140,7 +155,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
           {breadcrumbCat && (
             <>
               <span>/</span>
-              <span style={{ color: 'var(--dark-text-2, #c9c7c1)' }}>{breadcrumbCat}</span>
+              <span data-cms-react-managed="text" style={{ color: 'var(--dark-text-2, #c9c7c1)' }}>{breadcrumbCat}</span>
             </>
           )}
         </div>
@@ -213,6 +228,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 {tags.map((tag, i) => (
                   <span
                     key={tag}
+                    data-cms-react-managed="text"
                     className={`tag ${i === 0 ? 'on' : ''}`}
                   >
                     {tag}
@@ -239,7 +255,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               {quoteCta}
             </button>
             {secondaryCta && (
-              <a className={`btn btn-ghost ${styles.datasheetCta}`} href="#specs" style={{ alignSelf: 'center' }}>
+              <a className={`btn btn-ghost ${styles.datasheetCta}`} href="#specs" data-cms-react-managed="text" style={{ alignSelf: 'center' }}>
                 {secondaryCta}
               </a>
             )}
@@ -332,6 +348,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             >
               <div
                 className="pd-spec-v"
+                data-cms-react-managed="text"
                 style={{
                   fontSize: '26px',
                   fontWeight: 700,
@@ -341,6 +358,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 {item.value}
               </div>
               <div
+                data-cms-react-managed="text"
                 style={{
                   fontSize: '10.5px',
                   letterSpacing: '.2em',

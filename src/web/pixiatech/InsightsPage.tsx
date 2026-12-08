@@ -58,11 +58,15 @@ function categoryLabel(category: string, lang: Language): string {
   return `${CATEGORY_FR[prefix] ?? prefix}${isFeatured ? ' — À LA UNE' : ''}`;
 }
 
-export function PixiaInsightsPage() {
+export function PixiaInsightsPage({ initialArticles }: { initialArticles?: Insight[] }) {
   const { locale } = useI18n();
   const lang: Language = locale === 'en' ? 'EN' : 'FR';
   const { pages, setCurrentPageId, isAdmin, isEditing } = useCms();
-  const [liveArticles, setLiveArticles] = useState<Insight[]>(PIXIA_INSIGHTS);
+  // Amorçage serveur : la liste rendue au SSR est déjà la liste persistée
+  // (même lecture que /api/site-web/articles) — aucun remplacement après montage.
+  const [liveArticles, setLiveArticles] = useState<Insight[]>(
+    () => (initialArticles && initialArticles.length > 0 ? initialArticles : PIXIA_INSIGHTS)
+  );
 
   useEffect(() => {
     setCurrentPageId('insights');

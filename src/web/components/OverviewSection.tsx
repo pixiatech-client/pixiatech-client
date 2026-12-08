@@ -6,7 +6,7 @@ import { useCms } from '@/lib/site-web/cms-context';
 import type { ProductOverview, ProductStat } from '@/lib/products/types';
 import { text } from '@/lib/products/display';
 
-import { getCmsText, normalizeLang } from '@/lib/site-web/cms-i18n';
+import { getCmsText, getCmsElementText, getCmsElementCloneText, normalizeLang } from '@/lib/site-web/cms-i18n';
 
 interface OverviewSectionProps {
   lang?: Language;
@@ -33,16 +33,40 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
   const title = getCmsText(cmsOverview, 'title', activeLang, text(data?.title) ?? '');
   const description = getCmsText(cmsOverview, 'description', activeLang, text(data?.description) ?? '');
 
+  // Valeurs finales des statistiques : elles vivent dans les surcroquis
+  // `_elements` (chemins des cellules), parfois via une cellule clonée par
+  // l'éditeur. Résolues ici, dès le SSR, elles remplacent les valeurs produit
+  // de repli avant même la première peinture.
+  const statElementPath = (idx: number, part: 1 | 2) => `section:1/div:1/div:4/div:${idx + 1}/div:${part}`;
+
   const stats: { value: string; label: string }[] = (data?.stats ?? [])
     .filter((s) => text(s.value) && text(s.label))
     .map((s: ProductStat, idx: number) => ({
-      value: getCmsText(cmsOverview, `stat_${idx}_val`, activeLang, s.value.trim()),
-      label: getCmsText(cmsOverview, `stat_${idx}_label`, activeLang, (lang === 'FR' ? s.labelFr : s.labelEn) || s.label),
+      value:
+        getCmsElementCloneText(cmsOverview, statElementPath(idx, 1), activeLang) ||
+        getCmsElementText(cmsOverview, statElementPath(idx, 1), activeLang) ||
+        getCmsText(cmsOverview, `stat_${idx}_val`, activeLang, s.value.trim()),
+      label:
+        getCmsElementText(cmsOverview, statElementPath(idx, 2), activeLang) ||
+        getCmsText(cmsOverview, `stat_${idx}_label`, activeLang, (lang === 'FR' ? s.labelFr : s.labelEn) || s.label),
     }));
 
   const techHeading = lang === 'FR' ? 'TECHNOLOGIES INTÉGRÉES' : 'TECHNOLOGIES INSIDE';
 
-  const technologies = (data?.technologies ?? []).filter((t) => text(t.title));
+  // Titres/descriptions des technologies : même résolution `_elements` que les
+  // statistiques, dès le SSR (les surcroquis priment sur la donnée produit).
+  const technologies = (data?.technologies ?? [])
+    .filter((t) => text(t.title))
+    .map((tech, idx) => ({
+      ...tech,
+      title:
+        getCmsElementText(cmsOverview, `section:1/div:1/div:5/div:2/div:${idx + 1}/div:2`, activeLang) ||
+        getCmsText(cmsOverview, `tech_${idx}_title`, activeLang, text(tech.title) ?? ''),
+      description:
+        getCmsElementText(cmsOverview, `section:1/div:1/div:5/div:2/div:${idx + 1}/div:3`, activeLang) ||
+        getCmsElementText(cmsOverview, `section:1/div:1/div:5/div:2/div:${idx + 1}/div:3/p:1`, activeLang) ||
+        getCmsText(cmsOverview, `tech_${idx}_desc`, activeLang, text(tech.description) ?? ''),
+    }));
 
   // Médias : le PDF fournit titre + description, l'admin fournit le fichier.
   const video = data?.video;
@@ -236,6 +260,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
               }}
             >
               <div
+                data-cms-react-managed="text"
                 style={{
                   fontSize: 'clamp(30px, 2.8vw, 44px)',
                   fontWeight: 900,
@@ -247,6 +272,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
                 {item.value}
               </div>
               <div
+                data-cms-react-managed="text"
                 style={{
                   fontSize: '12.5px',
                   letterSpacing: '.02em',
@@ -313,6 +339,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
                   </div>
                 )}
                 <div
+                  data-cms-react-managed="text"
                   style={{
                     fontSize: '20px',
                     fontWeight: 700,
@@ -326,6 +353,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
                 </div>
                 {text(tech.description) && (
                   <div
+                    data-cms-react-managed="text"
                     style={{
                       fontSize: '14px',
                       color: 'var(--muted-2, #6b6a66)',

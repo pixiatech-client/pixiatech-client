@@ -51,11 +51,16 @@ function loadLocalSettings(): Partial<CmsBackendSettings> | null {
 }
 
 function pagesWithLocal(initialPages?: Record<string, CmsPageData>): Record<string, CmsPageData> {
+  // Le serveur a fourni les pages (rendu SSR) : c'est la seule source du premier
+  // rendu. Le localStorage ne doit jamais s'y substituer ni s'y ajouter — une page
+  // absente du payload serveur est absente, pas remplacée par un cache local périmé.
+  if (initialPages) {
+    return { ...DEFAULT_PAGES, ...initialPages };
+  }
   const local = typeof window !== 'undefined' ? loadLocalPages() : null;
   return {
     ...DEFAULT_PAGES,
     ...(local || {}),
-    ...(initialPages || {}),
   };
 }
 

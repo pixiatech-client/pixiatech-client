@@ -4,6 +4,8 @@ import React, { useRef } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useRegisterCmsSection } from '@/web/cms/useRegisterCmsSection';
 import { Language } from '../pixiatech-translations';
+import { useCms } from '@/lib/site-web/cms-context';
+import { getCmsText, getCmsElementText, normalizeLang } from '@/lib/site-web/cms-i18n';
 import { OrbCanvas } from '../components/OrbCanvas';
 import { PixiaFooterCredit } from '@/components/PixiaFooterCredit';
 
@@ -42,6 +44,28 @@ export const PixiaFooter: React.FC<PixiaFooterProps> = ({
   const pathname = usePathname() ?? '';
   const isHistorical = pathname.startsWith('/web');
   const webLink = (path: string) => (isHistorical ? (path === '/' ? '/web' : `/web${path}`) : path);
+
+  // Footer global : ses textes éditoriaux vivent dans les surcroquis
+  // `_elements` (clés explicites footer_col*) de la page identifiée par la
+  // ROUTE (stable SSR/client), avec repli par clé sur la page d'accueil —
+  // exactement la résolution du moteur CMS après hydratation. En les lisant
+  // ici, le SSR affiche déjà la valeur finale, sur toutes les pages.
+  const { pages } = useCms();
+  const footerSlug = pathname.match(/\/(?:web\/)?product\/([^/]+)/)?.[1];
+  const footerPageId = footerSlug
+    ? `product__${footerSlug}`
+    : pathname.startsWith('/web/contact') || pathname.startsWith('/contact')
+      ? 'contact'
+      : pathname.startsWith('/web/insights') || pathname.startsWith('/web/nos-conseils') || pathname.startsWith('/insights') || pathname.startsWith('/nos-conseils')
+        ? 'insights'
+        : 'home';
+  const routeFooter = (pages[footerPageId]?.sections?.footer || {}) as Record<string, unknown>;
+  const homeFooter = (pages['home']?.sections?.footer || {}) as Record<string, unknown>;
+  const activeLang = normalizeLang(lang);
+  const footerLink = (key: string, fallback: string) =>
+    getCmsElementText(routeFooter, key, activeLang) ||
+    getCmsElementText(homeFooter, key, activeLang) ||
+    getCmsText(routeFooter, key, activeLang, fallback);
 
   const footerRootRef = useRef<HTMLElement>(null);
   const scrollTo = (hash: string) => {
@@ -131,17 +155,17 @@ export const PixiaFooter: React.FC<PixiaFooterProps> = ({
               {t.products}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 14 }}>
-              <a href={webLink('/product/pxt-fine')} data-element-key="footer_col1_link_1" style={{ color: 'var(--dark-text-2, #c9c7c1)', transition: 'all .2s ease', textDecoration: 'none' }}>
-                XR Fine (WP Series)
+              <a href={webLink('/product/pxt-fine')} data-element-key="footer_col1_link_1" data-cms-react-managed="text" style={{ color: 'var(--dark-text-2, #c9c7c1)', transition: 'all .2s ease', textDecoration: 'none' }}>
+                {footerLink('footer_col1_link_1', 'XR Fine (WP Series)')}
               </a>
-              <a href={webLink('/products')} data-element-key="footer_col1_link_2" style={{ color: 'var(--dark-text-2, #c9c7c1)', transition: 'all .2s ease', textDecoration: 'none' }}>
-                XR Vision (MV Series)
+              <a href={webLink('/products')} data-element-key="footer_col1_link_2" data-cms-react-managed="text" style={{ color: 'var(--dark-text-2, #c9c7c1)', transition: 'all .2s ease', textDecoration: 'none' }}>
+                {footerLink('footer_col1_link_2', 'XR Vision (MV Series)')}
               </a>
-              <a href={webLink('/products')} data-element-key="footer_col1_link_3" style={{ color: 'var(--dark-text-2, #c9c7c1)', transition: 'all .2s ease', textDecoration: 'none' }}>
-                XR Flex (AR MKII)
+              <a href={webLink('/products')} data-element-key="footer_col1_link_3" data-cms-react-managed="text" style={{ color: 'var(--dark-text-2, #c9c7c1)', transition: 'all .2s ease', textDecoration: 'none' }}>
+                {footerLink('footer_col1_link_3', 'XR Flex (AR MKII)')}
               </a>
-              <a href={webLink('/products')} data-element-key="footer_col1_link_4" style={{ color: 'var(--dark-text-2, #c9c7c1)', transition: 'all .2s ease', textDecoration: 'none' }}>
-                XR Studio (VP Series)
+              <a href={webLink('/products')} data-element-key="footer_col1_link_4" data-cms-react-managed="text" style={{ color: 'var(--dark-text-2, #c9c7c1)', transition: 'all .2s ease', textDecoration: 'none' }}>
+                {footerLink('footer_col1_link_4', 'XR Studio (VP Series)')}
               </a>
               <a
                 href={webLink('/products')}
@@ -293,6 +317,7 @@ export const PixiaFooter: React.FC<PixiaFooterProps> = ({
             </div>
             <div
               data-element-key="footer_col4_address"
+              data-cms-react-managed="text"
               data-multiline="true"
               style={{
                 fontSize: 14,
@@ -301,7 +326,7 @@ export const PixiaFooter: React.FC<PixiaFooterProps> = ({
                 whiteSpace: 'pre-line',
               }}
             >
-              {`PixiaTech International\n14 Avenue des Champs-Élysées\n75008 Paris / France`}
+              {footerLink('footer_col4_address', `PixiaTech International\n14 Avenue des Champs-Élysées\n75008 Paris / France`)}
             </div>
             <div
               style={{

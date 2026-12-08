@@ -2179,9 +2179,11 @@ function FaqList({ faq }: { faq: PageContentConfig['faq'] }) {
 export function ContactSections({
   lang,
   initialContent,
+  initialInfo,
 }: {
   lang: Language;
   initialContent?: PageContentConfig;
+  initialInfo?: ContactInfo;
 }) {
   // Le contenu Firestore est fourni par le rendu serveur : aucun texte par
   // défaut n'est affiché avant lui (plus de bascule « visuel » → valeur CMS).
@@ -2192,7 +2194,9 @@ export function ContactSections({
   // (libellés, titres) : les valeurs affichées viennent d'ici, et d'ici
   // seulement. C'est ce qui empêche l'adresse ou le téléphone de diverger
   // entre le module Contact et l'éditeur de page.
-  const [contactInfo, setContactInfo] = useState<ContactInfo>(DEFAULT_CONTACT_INFO);
+  // Amorçage serveur : les coordonnées rendues au SSR sont déjà celles de
+  // l'API info (même lecture) — pas de bascule adresse/téléphone après montage.
+  const [contactInfo, setContactInfo] = useState<ContactInfo>(() => initialInfo ?? DEFAULT_CONTACT_INFO);
 
   useEffect(() => {
     let alive = true;

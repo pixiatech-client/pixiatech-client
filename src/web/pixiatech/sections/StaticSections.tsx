@@ -348,7 +348,13 @@ export const ProcessSection: React.FC<SectionCommonProps> = ({
     ),
   };
 
-  const processSteps = [
+  // Les textes finaux des étapes vivent dans les surcroquis `_elements` (chemins
+  // DOM des lignes). Ils sont résolus ici, dès le SSR, pour que le premier rendu
+  // affiche déjà la version enregistrée — jamais l'ancien libellé codé en dur.
+  const stepElementText = (row: number, part: 'span:2' | 'span:3', fallback: string) =>
+    getCmsText(cmsData, `section:1/div:1/div:2/div:${row + 3}/${part}`, activeLang, fallback);
+
+  const hardcodedSteps = [
     {
       index: '01',
       title: lang === 'FR' ? 'DÉCOUVERTE' : 'DISCOVER',
@@ -406,6 +412,12 @@ export const ProcessSection: React.FC<SectionCommonProps> = ({
           : 'Maintenance and long-term technical service.',
     },
   ];
+
+  const processSteps = hardcodedSteps.map((s, i) => ({
+    ...s,
+    title: stepElementText(i, 'span:2', s.title),
+    desc: stepElementText(i, 'span:3', s.desc),
+  }));
 
   useEffect(() => {
     if (reduced) return;
@@ -545,6 +557,7 @@ export const ProcessSection: React.FC<SectionCommonProps> = ({
                 {s.index}
               </span>
               <span
+                data-cms-react-managed="text"
                 style={{
                   fontSize: 'clamp(22px, 2vw, 32px)',
                   fontWeight: 800,
@@ -556,6 +569,7 @@ export const ProcessSection: React.FC<SectionCommonProps> = ({
                 {s.title}
               </span>
               <span
+                data-cms-react-managed="text"
                 style={{
                   fontSize: 15.5,
                   lineHeight: 1.6,

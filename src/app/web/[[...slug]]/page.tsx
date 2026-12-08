@@ -2,8 +2,8 @@ import { PixiaHomePage } from '@/web/pixiatech/HomePage';
 import { PixiaInsightsPage } from '@/web/pixiatech/InsightsPage';
 import { PixiaInsightDetailPage } from '@/web/pixiatech/InsightDetailPage';
 import { getInsightArticle } from '@/web/data/insights-articles-content';
-import { getArticle } from '@/lib/site-web/articles-store';
-import { getPageContent } from '@/lib/site-web/firestore';
+import { getArticle, getArticles } from '@/lib/site-web/articles-store';
+import { getPageContent, getContactInfo } from '@/lib/site-web/firestore';
 import { WebPage } from '@/web/WebPage';
 import { AllProductsPage } from '@/web/pixiatech/AllProductsPage';
 import { MentionsLegalesPage } from '@/web/legal/MentionsLegalesPage';
@@ -79,7 +79,10 @@ export default async function WebSlugPage({
       }
       return <PixiaInsightDetailPage article={article} />;
     }
-    return <PixiaInsightsPage />;
+    // Articles amorcés côté serveur avec la même lecture que l'API : le premier
+    // rendu SSR affiche déjà la liste persistée (aucune bascule après montage).
+    const initialArticles = await getArticles().catch(() => undefined);
+    return <PixiaInsightsPage initialArticles={initialArticles} />;
   }
 
   // Page Contact du site web : header PixiaTech + module contact en mode public.
@@ -88,8 +91,11 @@ export default async function WebSlugPage({
   // la valeur Firestore au montage (bascule « visuel » → valeur modifiée).
   if (first === 'contact') {
     await connection();
-    const contactContent = await getPageContent();
-    return <PixiaContactPage initialContent={contactContent} />;
+    const [contactContent, contactInfo] = await Promise.all([
+      getPageContent(),
+      getContactInfo().catch(() => undefined),
+    ]);
+    return <PixiaContactPage initialContent={contactContent} initialInfo={contactInfo} />;
   }
 
   if (first === 'pxt-fine') {

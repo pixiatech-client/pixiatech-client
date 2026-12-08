@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useCallback, useState } from 'react';
 import gsap from 'gsap';
 import { Language } from '../../pixiatech-translations';
+import { useCms } from '@/lib/site-web/cms-context';
 
 export interface PitchAnimorioSliderProps {
   pitch: number;
@@ -169,8 +170,13 @@ export const PitchAnimorioSlider: React.FC<PitchAnimorioSliderProps> = ({
   // Split-flap text state
   const hintStateRef = useRef<{ key: string | null; idx: number }>({ key: null, idx: 0 });
 
-  // Theme accent state: follows Pixiatech CMS theme in real-time
-  const [themeTokens, setThemeTokens] = useState(() => computeThemeGradient('#C3F910', '195, 249, 16'));
+  // Theme accent state: amorcé sur la couleur CMS déjà fournie au SSR
+  // (initialSettings), pour ne jamais peindre le dégradé par défaut avant
+  // de le remplacer par la couleur enregistrée.
+  const { settings } = useCms();
+  const [themeTokens, setThemeTokens] = useState(() =>
+    computeThemeGradient(settings?.accentColor || '#C3F910')
+  );
   const themeTokensRef = useRef(themeTokens);
   themeTokensRef.current = themeTokens;
 

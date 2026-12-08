@@ -4,7 +4,7 @@ import React, { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Language } from '../../pixiatech-translations';
 import { useCms } from '@/lib/site-web/cms-context';
-import { getCmsText, normalizeLang } from '@/lib/site-web/cms-i18n';
+import { getCmsText, getCmsElementText, normalizeLang } from '@/lib/site-web/cms-i18n';
 import { useSectionStyle } from '../../cms/useSectionStyle';
 import { heroSlideStore, useStoreValue } from '../../cms/editor-ui-store';
 import { computeValidHeroSlides } from './hero-slides';
@@ -182,7 +182,10 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ lang = 'FR', onOpenCon
       'secondaryCta',
       getCmsText(cmsHero, 'secondaryCta', activeLang, activeLang === 'fr' ? 'Estimation gratuite →' : 'Free quote →')
     ),
-    city: activeLang === 'fr' ? 'PARIS · MONDE' : 'PARIS · GLOBAL PROJECTS',
+    // Libellé de la méta-barre : surcroquis enregistré résolu dès le SSR.
+    city:
+      getCmsElementText(cmsData, 'section:1/div:5/div:1/div:3/span:1', activeLang) ||
+      (activeLang === 'fr' ? 'PARIS · MONDE' : 'PARIS · GLOBAL PROJECTS'),
     scroll: activeLang === 'fr' ? 'DÉFILEZ POUR DÉCOUVRIR' : 'SCROLL TO DISCOVER',
     scrollArrow: '↓',
     tagline: activeLang === 'fr' ? "SYSTÈMES D'AFFICHAGE LED" : 'LED DISPLAY SYSTEMS',
@@ -363,7 +366,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ lang = 'FR', onOpenCon
 
           {/* Hero Bottom Telemetry Bar */}
           <div className="hero-meta">
-            <span>{t.city}</span>
+            <span data-cms-react-managed="text">{t.city}</span>
             <span>{t.scroll}<span className="hero-meta-arrow" aria-hidden="true"> {t.scrollArrow}</span></span>
             <span>{t.tagline}</span>
             <div className="hero-dots-inline" data-cms-ui>
