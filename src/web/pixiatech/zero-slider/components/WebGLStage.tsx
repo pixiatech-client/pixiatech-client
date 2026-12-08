@@ -727,6 +727,9 @@ export function WebGLStage({
 
     const onPointerDown = (e: PointerEvent) => {
       if (!stateRef.current.interactive) return;
+      try {
+        renderer.domElement.setPointerCapture(e.pointerId);
+      } catch {}
       markInteracted();
       stateRef.current.scrollTarget = stateRef.current.scrollCurrent;
       stateRef.current.dragging = true;
@@ -767,6 +770,11 @@ export function WebGLStage({
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      try {
+        if (renderer.domElement.hasPointerCapture(e.pointerId)) {
+          renderer.domElement.releasePointerCapture(e.pointerId);
+        }
+      } catch {}
       if (!stateRef.current.dragging) return;
       const wasDrag = stateRef.current.dragMoved;
       const now = performance.now();
@@ -794,11 +802,27 @@ export function WebGLStage({
       }
     };
 
-    const onPointerCancel = () => {
+    const onPointerCancel = (e: PointerEvent) => {
+      try {
+        if (renderer.domElement.hasPointerCapture(e.pointerId)) {
+          renderer.domElement.releasePointerCapture(e.pointerId);
+        }
+      } catch {}
       if (!stateRef.current.dragging) return;
       stateRef.current.dragging = false;
       stateRef.current.inertiaVel = 0;
       stateRef.current.autoResumeAt = performance.now() + 150;
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!stateRef.current.dragging || !stateRef.current.interactive || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = Math.abs(t.clientX - stateRef.current.dragStartX);
+      const dy = Math.abs(t.clientY - stateRef.current.dragStartY);
+      // Empêcher le navigateur mobile d'annuler le glissement horizontal (swipe)
+      if (dx > dy && dx > 4) {
+        e.preventDefault();
+      }
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -857,8 +881,11 @@ export function WebGLStage({
     onResize();
 
     const canvasEl = renderer.domElement;
+    // Autoriser le scroll vertical de la page tout en capturant le swipe horizontal au doigt
+    canvasEl.style.touchAction = 'pan-y';
     canvasEl.addEventListener('wheel', onWheel, { passive: false });
     canvasEl.addEventListener('pointerdown', onPointerDown);
+    canvasEl.addEventListener('touchmove', onTouchMove, { passive: false });
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerCancel);
@@ -1097,6 +1124,7 @@ export function WebGLStage({
       clearTimeout(frameId);
       canvasEl.removeEventListener('wheel', onWheel);
       canvasEl.removeEventListener('pointerdown', onPointerDown);
+      canvasEl.removeEventListener('touchmove', onTouchMove);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerCancel);
