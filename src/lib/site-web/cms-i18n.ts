@@ -40,6 +40,33 @@ export function normalizeLang(lang?: string): string {
 /**
  * Récupère l'objet de traduction complet d'un champ pour une langue donnée.
  */
+/**
+ * Lit un texte depuis le surcadrage éditorial `_elements[fieldKey]`.
+ * Les surcroquis portent les textes (`text`, `text_fr`, `text_en`) et éventuellement
+ * le style. Retourne null si aucune valeur textuelle n'est présente (le style seul,
+ * ou une clé inconnue).
+ */
+function readElementTextOverride(
+  section: Record<string, unknown> | any,
+  fieldKey: string,
+  lang: string
+): string | null {
+  const sec = (section && typeof section === 'object') ? (section as Record<string, unknown>) : undefined;
+  const elements = sec?._elements as Record<string, Record<string, unknown>> | undefined;
+  const el = elements?.[fieldKey];
+  if (!el || typeof el !== 'object') return null;
+  const e = el as Record<string, unknown>;
+  const pick = (l: string): string => {
+    const v = l === CMS_SOURCE_LANG ? (e.text_fr as string | undefined) ?? (e.text as string | undefined) : (e.text_en as string | undefined) ?? (e.text_fr as string | undefined) ?? (e.text as string | undefined);
+    return typeof v === 'string' ? v : '';
+  };
+  const value = pick(lang);
+  if (value && value.trim().length > 0) return value;
+  const source = pick(CMS_SOURCE_LANG);
+  if (source && source.trim().length > 0) return source;
+  return null;
+}
+
 export function getCmsFieldTranslation(
   section: Record<string, unknown> | any,
   fieldKey: string,
@@ -47,6 +74,16 @@ export function getCmsFieldTranslation(
 ): CmsFieldTranslation {
   const normLang = normalizeLang(lang);
   const sec = (section && typeof section === 'object') ? (section as Record<string, unknown>) : undefined;
+
+  // Surcharge éditoriale `_elements[fieldKey]` : elle prime sur `_i18n` et sur le
+  // champ plat, pour que le rendu SSR (première version) utilise la valeur finale
+  // déjà sauvegardée, et non une valeur stale.
+  const override = readElementTextOverride(sec, fieldKey, normLang);
+  if (override) {
+    const status: CmsTranslationStatus = normLang === CMS_SOURCE_LANG ? 'source' : 'translated';
+    return { value: override, status, updatedAt: new Date().toISOString(), sourceText: override };
+  }
+
   const i18n = (sec?._i18n as CmsI18nStore | undefined)?.[fieldKey];
   const stored = i18n?.[normLang];
 

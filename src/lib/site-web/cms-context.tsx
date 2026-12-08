@@ -138,6 +138,9 @@ export const CmsProvider: React.FC<{
   // périmé et n'enverrait pas la valeur réellement modifiée au serveur.
   const pagesRef = useRef<Record<string, CmsPageData>>(pages);
   pagesRef.current = pages;
+  // Horodatages serveur acceptés par page : toute réponse réseau plus ancienne
+  // ne doit jamais écraser une version plus récente déjà connue (anti-flash).
+  const serverAckRef = useRef<Record<string, string>>({});
 
   /**
    * Applique une mutation de pages de façon synchrone : le miroir `pagesRef`
@@ -333,7 +336,17 @@ export const CmsProvider: React.FC<{
             const data = await res.json();
             if (data?.pages && typeof data.pages === 'object' && mounted) {
               // Les données serveur fraîches écrasent le fallback local
-              commitPages((prev) => ({ ...prev, ...data.pages }));
+              commitPages((prev) => {
+                const next: Record<string, CmsPageData> = { ...prev };
+                const incoming = data.pages as Record<string, CmsPageData>;
+                for (const id of Object.keys(incoming)) {
+                  const inc = incoming[id];
+                  const ack = serverAckRef.current[id];
+                  if (ack && inc?.updatedAt && inc.updatedAt < ack) continue;
+                  next[id] = inc;
+                }
+                return next;
+              });
               setBackendConnected(true);
             }
             // Serveur = source de vérité pour les settings aussi : les valeurs
@@ -409,7 +422,17 @@ export const CmsProvider: React.FC<{
         if (!res.ok || !mounted) return;
         const data = await res.json();
         if (data?.pages && typeof data.pages === 'object') {
-          commitPages((prev) => ({ ...prev, ...data.pages }));
+          commitPages((prev) => {
+            const next: Record<string, CmsPageData> = { ...prev };
+            const incoming = data.pages as Record<string, CmsPageData>;
+            for (const id of Object.keys(incoming)) {
+              const inc = incoming[id];
+              const ack = serverAckRef.current[id];
+              if (ack && inc?.updatedAt && inc.updatedAt < ack) continue;
+              next[id] = inc;
+            }
+            return next;
+          });
         }
         if (data?.settings && typeof data.settings === 'object') {
           setSettings(data.settings as CmsBackendSettings);
@@ -448,8 +471,13 @@ export const CmsProvider: React.FC<{
         if (res.ok) {
           const data = await res.json();
           if (data?.page && mounted) {
-            commitPages((prev) => ({ ...prev, [currentPageId]: data.page }));
-            setBackendConnected(true);
+            const incomingPage = data.page as CmsPageData;
+            const ack = serverAckRef.current[currentPageId];
+            const isStale = ack && incomingPage.updatedAt && incomingPage.updatedAt < ack;
+            if (!isStale) {
+              commitPages((prev) => ({ ...prev, [currentPageId]: incomingPage }));
+              setBackendConnected(true);
+            }
           }
         }
       } catch {
@@ -956,6 +984,7 @@ export const CmsProvider: React.FC<{
       if (res.ok) {
         const data = await res.json();
         if (data?.page) {
+          serverAckRef.current[targetPageId] = data.page.updatedAt || new Date().toISOString();
           commitPages((prev) => ({ ...prev, [targetPageId]: data.page }));
         }
         setSaveStatus('saved');
@@ -1026,7 +1055,16 @@ export const CmsProvider: React.FC<{
         setTimeout(() => setSaveStatus('idle'), 4000);
         return false;
       }
-      commitPages((prev) => ({ ...prev, [currentPageId]: data.page }));
+      const restoredPage = data.page as CmsPageData;
+      const ack = serverAckRef.current[currentPageId];
+      const isStale = ack && restoredPage.updatedAt && restoredPage.updatedAt < ack;
+      if (isStale) {
+        setSaveStatus('error');
+        setTimeout(() => setSaveStatus('idle'), 4000);
+        return false;
+      }
+      serverAckRef.current[currentPageId] = restoredPage.updatedAt || new Date().toISOString();
+      commitPages((prev) => ({ ...prev, [currentPageId]: restoredPage }));
       setBackendConnected(true);
       setSaveStatus('idle');
       return true;

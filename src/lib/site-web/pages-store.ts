@@ -48,20 +48,6 @@ function writeJsonDb(db: CmsDb): boolean {
 
 let firestoreDisabledInDev = false;
 
-// ─────────────────────────────────────────────────────────────────────────────
-// In-memory TTL caches pour lectures instantanées (serveur chaud)
-// ─────────────────────────────────────────────────────────────────────────────
-let _cmsPagesCache: { data: Record<string, CmsPageData>; timestamp: number } | null = null;
-let _cmsSettingsCache: { data: CmsBackendSettings; timestamp: number } | null = null;
-const _cmsPageCacheMap = new Map<string, { data: CmsPageData; timestamp: number }>();
-const CMS_CACHE_TTL_MS = 60_000; // 60 secondes
-
-export function clearCmsCache(): void {
-  _cmsPagesCache = null;
-  _cmsSettingsCache = null;
-  _cmsPageCacheMap.clear();
-}
-
 function handleFirestoreDevError(op: string, err: unknown): void {
   if (process.env.NODE_ENV === 'development') {
     if (!firestoreDisabledInDev) {
@@ -107,6 +93,12 @@ async function firestoreGetPage(pageId: string): Promise<CmsPageData | null> {
     return null;
   } catch (err) {
     handleFirestoreDevError(`getPage(${pageId})`, err);
+    // En production : toute erreur Firestore est propagée (jamais masquée par un
+    // fallback silencieux vers le JSON) — une panne ne doit pas faire servir un
+    // contenu périmé comme s'il était actuel.
+    if (process.env.NODE_ENV === 'production') {
+      throw err;
+    }
     return null;
   }
 }
@@ -126,6 +118,9 @@ async function firestoreGetAllPages(): Promise<Record<string, CmsPageData>> {
     return pages;
   } catch (err) {
     handleFirestoreDevError('getAllPages', err);
+    if (process.env.NODE_ENV === 'production') {
+      throw err;
+    }
     return {};
   }
 }
@@ -169,6 +164,9 @@ async function firestoreGetSettings(): Promise<CmsBackendSettings | null> {
     return null;
   } catch (err) {
     handleFirestoreDevError('getSettings', err);
+    if (process.env.NODE_ENV === 'production') {
+      throw err;
+    }
     return null;
   }
 }
@@ -231,24 +229,15 @@ export function writeCmsDb(db: CmsDb): boolean {
 // ─── Pages ────────────────────────────────────────────────────────────────────
 
 export async function getCmsPages(): Promise<Record<string, CmsPageData>> {
-  if (_cmsPagesCache && Date.now() - _cmsPagesCache.timestamp < CMS_CACHE_TTL_MS) {
-    return _cmsPagesCache.data;
-  }
   const jsonPages = readJsonDb().pages || {};
   const [firestorePages] = await Promise.all([firestoreGetAllPages()]);
-  const result = {
+  return {
     ...jsonPages,
     ...firestorePages,
   };
-  _cmsPagesCache = { data: result, timestamp: Date.now() };
-  return result;
 }
 
 export async function getCmsPage(pageId: string): Promise<CmsPageData | null> {
-  const cached = _cmsPageCacheMap.get(pageId);
-  if (cached && Date.now() - cached.timestamp < CMS_CACHE_TTL_MS) {
-    return cached.data;
-  }
   const jsonPage = readJsonDb().pages?.[pageId] || null;
   const firestorePage = await firestoreGetPage(pageId);
   if (firestorePage) {
@@ -265,13 +254,12 @@ export async function getCmsPage(pageId: string): Promise<CmsPageData | null> {
     } else {
       result = firestorePage;
     }
-    _cmsPageCacheMap.set(pageId, { data: result, timestamp: Date.now() });
     return result;
   }
   if (jsonPage) {
-    _cmsPageCacheMap.set(pageId, { data: jsonPage, timestamp: Date.now() });
+    return jsonPage;
   }
-  return jsonPage;
+  return null;
 }
 
 /**
@@ -280,10 +268,7 @@ export async function getCmsPage(pageId: string): Promise<CmsPageData | null> {
  */
 export async function saveCmsPage(pageId: string, page: CmsPageData): Promise<CmsDb> {
   const existing = await getCmsPage(pageId);
-  const mergedSections = {
-    ...((existing?.sections as Record<string, unknown> | undefined) || {}),
-    ...((page.sections as Record<string, unknown> | undefined) || {}),
-  };
+  const mergedSections = (page.sections ?? existing?.sections ?? {}) as Record<string, unknown>;
   const rawMerged: CmsPageData = {
     ...(existing || {}),
     ...page,
@@ -322,8 +307,7 @@ export async function saveCmsPage(pageId: string, page: CmsPageData): Promise<Cm
   }
 
   // Invalidation immédiate du cache CMS pour servir la nouvelle version
-  clearCmsCache();
-
+  // (aucun cache mémoire global n'existe plus — lecture fraîche à chaque requête)
   return {
     pages: { [pageId]: merged },
     updatedAt: new Date().toISOString(),
@@ -358,9 +342,6 @@ export async function saveCmsPageIfUnchanged(
 // ─── Settings ────────────────────────────────────────────────────────────────
 
 export async function getCmsSettings(): Promise<CmsBackendSettings> {
-  if (_cmsSettingsCache && Date.now() - _cmsSettingsCache.timestamp < CMS_CACHE_TTL_MS) {
-    return _cmsSettingsCache.data;
-  }
   const firestoreSettings = await firestoreGetSettings();
   let result: CmsBackendSettings;
   if (firestoreSettings) {
@@ -371,7 +352,6 @@ export async function getCmsSettings(): Promise<CmsBackendSettings> {
     const legacy = db.pages?.contact && (db.pages.contact.sections as Record<string, unknown> | undefined)?.settings as CmsBackendSettings | undefined;
     result = { ...DEFAULT_CMS_SETTINGS, ...(db.settings || {}), ...(legacy || {}) };
   }
-  _cmsSettingsCache = { data: result, timestamp: Date.now() };
   return result;
 }
 
@@ -402,12 +382,10 @@ export async function saveCmsSettings(partial: Partial<CmsBackendSettings>): Pro
     const db = readJsonDb();
     writeJsonDb({ ...db, settings: merged, updatedAt: new Date().toISOString() });
   } catch { /* ignoré */ }
-  clearCmsCache();
   return merged;
 }
 
 export async function resetCmsPages(): Promise<CmsDb> {
-  clearCmsCache();
   // Supprime toutes les pages dans Firestore
   const pages = await firestoreGetAllPages();
   await Promise.all(Object.keys(pages).map((id) => firestoreDeletePage(id)));
@@ -417,7 +395,6 @@ export async function resetCmsPages(): Promise<CmsDb> {
 }
 
 export async function deleteCmsPage(pageId: string): Promise<CmsDb> {
-  clearCmsCache();
   await firestoreDeletePage(pageId);
   try {
     const db = readJsonDb();
