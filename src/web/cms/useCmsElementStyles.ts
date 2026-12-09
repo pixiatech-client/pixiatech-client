@@ -895,11 +895,19 @@ export function applyElementStyle(el: HTMLElement, style: ElementStyle, lang?: s
     }
   } else {
     // Hover/active présents → on RETIRE les styles inline conflictuels
-    // (ils seront portés par le stylesheet, voir registerElementDynamicStyles)
-    el.style.removeProperty('color');
-    el.style.removeProperty('background-color');
-    el.style.removeProperty('border-color');
-    el.style.removeProperty('border-radius');
+    // uniquement si le CMS gère la propriété (sinon on préserve le style React du composant).
+    if (style.color !== undefined || style.hover?.color || style.active?.color) {
+      el.style.removeProperty('color');
+    }
+    if (style.backgroundColor !== undefined || style.hover?.backgroundColor || style.active?.backgroundColor) {
+      el.style.removeProperty('background-color');
+    }
+    if (style.borderColor !== undefined || style.hover?.borderColor || style.active?.borderColor) {
+      el.style.removeProperty('border-color');
+    }
+    if (style.borderRadius !== undefined || style.hover?.borderRadius || style.active?.borderRadius) {
+      el.style.removeProperty('border-radius');
+    }
     // NB: borderWidth/borderStyle ne sont pas override-ables par pseudo-class
     // dans le même sélecteur, donc on les laisse inline si aucun hover override.
     const hoverHasBorder = Boolean(style.hover?.borderWidth);

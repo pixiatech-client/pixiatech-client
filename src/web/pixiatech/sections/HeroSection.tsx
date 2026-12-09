@@ -366,9 +366,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ lang = 'FR', onOpenCon
 
           {/* Hero Bottom Telemetry Bar */}
           <div className="hero-meta">
-            <span data-cms-react-managed="text">{t.city}</span>
-            <span>{t.scroll}<span className="hero-meta-arrow" aria-hidden="true"> {t.scrollArrow}</span></span>
-            <span>{t.tagline}</span>
+            <span data-cms-react-managed="text" data-cms-styled-id={makeElementStyledId('hero', 'meta_city')}>{t.city}</span>
+            <span data-cms-styled-id={makeElementStyledId('hero', 'meta_scroll')}>{t.scroll}<span className="hero-meta-arrow" aria-hidden="true"> {t.scrollArrow}</span></span>
+            <span data-cms-styled-id={makeElementStyledId('hero', 'meta_tagline')}>{t.tagline}</span>
             <div className="hero-dots-inline" data-cms-ui>
               {slides.map((_, idx) => (
                 <button

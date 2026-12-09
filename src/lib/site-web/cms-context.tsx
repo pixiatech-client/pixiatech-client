@@ -146,6 +146,8 @@ export const CmsProvider: React.FC<{
   // Horodatages serveur acceptés par page : toute réponse réseau plus ancienne
   // ne doit jamais écraser une version plus récente déjà connue (anti-flash).
   const serverAckRef = useRef<Record<string, string>>({});
+  const fetchSeqRef = useRef(0);
+  const pageWriteSeqRef = useRef<Record<string, number>>({});
 
   /**
    * Applique une mutation de pages de façon synchrone : le miroir `pagesRef`
@@ -336,6 +338,7 @@ export const CmsProvider: React.FC<{
       if (local && mounted) commitPages((prev) => ({ ...DEFAULT_PAGES, ...prev, ...local }));
       if (mounted) {
         try {
+          const reqSeq = ++fetchSeqRef.current;
           const res = await fetch('/api/site-web/pages', { cache: 'no-store' });
           if (res.ok) {
             const data = await res.json();
@@ -345,6 +348,7 @@ export const CmsProvider: React.FC<{
                 const next: Record<string, CmsPageData> = { ...prev };
                 const incoming = data.pages as Record<string, CmsPageData>;
                 for (const id of Object.keys(incoming)) {
+                  if ((pageWriteSeqRef.current[id] || 0) > reqSeq) continue;
                   const inc = incoming[id];
                   const ack = serverAckRef.current[id];
                   if (ack && inc?.updatedAt && inc.updatedAt < ack) continue;
@@ -470,6 +474,7 @@ export const CmsProvider: React.FC<{
     let mounted = true;
     async function refreshCurrentPage() {
       try {
+        const reqSeq = ++fetchSeqRef.current;
         const res = await fetch(`/api/site-web/pages/${currentPageId}`, {
           cache: 'no-store',
         });
@@ -478,7 +483,8 @@ export const CmsProvider: React.FC<{
           if (data?.page && mounted) {
             const incomingPage = data.page as CmsPageData;
             const ack = serverAckRef.current[currentPageId];
-            const isStale = ack && incomingPage.updatedAt && incomingPage.updatedAt < ack;
+            const isStaleSeq = (pageWriteSeqRef.current[currentPageId] || 0) > reqSeq;
+            const isStale = isStaleSeq || (ack && incomingPage.updatedAt && incomingPage.updatedAt < ack);
             if (!isStale) {
               commitPages((prev) => ({ ...prev, [currentPageId]: incomingPage }));
               setBackendConnected(true);
@@ -989,6 +995,7 @@ export const CmsProvider: React.FC<{
       if (res.ok) {
         const data = await res.json();
         if (data?.page) {
+          pageWriteSeqRef.current[targetPageId] = ++fetchSeqRef.current;
           serverAckRef.current[targetPageId] = data.page.updatedAt || new Date().toISOString();
           commitPages((prev) => ({ ...prev, [targetPageId]: data.page }));
         }

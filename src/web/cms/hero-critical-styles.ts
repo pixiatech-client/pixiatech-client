@@ -22,6 +22,11 @@ import {
  */
 
 const CRITICAL_KEYS = ['badge', 'title', 'tagline', 'description', 'primaryCta', 'secondaryCta'] as const;
+const META_FALLBACK_KEYS: Array<{ alias: string; pathKey: string }> = [
+  { alias: 'meta_city', pathKey: 'section:1/div:5/div:1/div:3/span:1' },
+  { alias: 'meta_scroll', pathKey: 'section:1/div:5/div:1/div:3/span:2' },
+  { alias: 'meta_tagline', pathKey: 'section:1/div:5/div:1/div:3/span:3' },
+];
 
 type StyleBag = Record<string, Record<string, unknown>>;
 
@@ -130,6 +135,31 @@ export function buildHeroCriticalCss(heroSection: unknown): string {
 
     if (declarations.length === 0) continue;
     rules.push(`${highSpecSelector(makeElementStyledId('hero', key))}{${declarations.join('')}}`);
+  }
+
+  for (const { alias, pathKey } of META_FALLBACK_KEYS) {
+    const raw = bag[alias] || bag[pathKey];
+    if (!raw) continue;
+    const emitMeta = (st: Record<string, unknown>, media?: string) => {
+      const decls: string[] = [];
+      const fs = str(st.fontSize);
+      if (fs) decls.push(`font-size:${fluidFontSize(fs)}!important;`);
+      const fw = str(st.fontWeight);
+      if (fw) decls.push(`font-weight:${fw}!important;`);
+      const fg = color(st.color);
+      if (fg) decls.push(`color:${fg}!important;`);
+      const bg = color(st.backgroundColor);
+      if (bg) decls.push(`background-color:${bg}!important;`);
+      const w = str(st.width);
+      if (w) decls.push(`width:${w}!important;max-width:${w}!important;box-sizing:border-box!important;display:inline-block!important;`);
+      if (decls.length === 0) return;
+      const rule = `${highSpecSelector(makeElementStyledId('hero', alias))}{${decls.join('')}}`;
+      rules.push(media ? `@media ${media}{${rule}}` : rule);
+    };
+    emitMeta(raw);
+    const resp = raw._responsive as Record<string, Record<string, unknown>> | undefined;
+    if (resp?.tablet) emitMeta(resp.tablet, '(max-width:1023px)');
+    if (resp?.mobile) emitMeta(resp.mobile, '(max-width:767px)');
   }
 
   return rules.join('\n');
