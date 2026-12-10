@@ -5,7 +5,7 @@ import { motion, AnimatePresence, Reorder, useDragControls } from 'framer-motion
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { SortableContext, useSortable, arrayMove } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { useToast } from '@/hooks/use-toast';
+import { useToast, toast } from '@/hooks/use-toast';
 import {
   Activity, Cpu, Layers, Smartphone, Tv,
   Package, FileText, Search, Plus, ShoppingCart, Calendar,
@@ -47,7 +47,7 @@ import TipTapEditor from '@/components/TipTapEditor';
 import { Switch } from '@/components/ui/switch';
 import { parseProductPdf, type ParsedProductData } from '@/lib/product-pdf-parser';
 import { exportProductToPdf } from '@/lib/products/export-product-pdf';
-import type { Product } from '@/lib/products/types';
+import type { Product, ProductDesign } from '@/lib/products/types';
 import { optimizeStagedVideo, stageVideoFile, unstageVideoFile, uploadImageFull } from '@/lib/uploadImage';
 import { getUploadIdForSignal, logUpload } from '@/lib/media-upload-diag';
 import { MediaProgress } from '@/components/ui/media-progress';
@@ -142,31 +142,158 @@ const getSafeImageUrl = (product: any) => {
 /**
  * Convertit un produit de la boutique (schéma admin) en objet compatible
  * avec le schéma Product attendu par le générateur de PDF officiel.
- * Les champs non disponibles utilisent les valeurs par défaut du template PDF.
+ *
+ * Toutes les propriétés réellement disponibles sont mappées. Aucune
+ * caractéristique technique n'est inventée : quand une information est
+ * absente, le champ reste absent et le template PDF conserve sa valeur
+ * par défaut (ce qui est son comportement prévu).
  */
 function toPdfProduct(p: any): Product {
-  return {
+  const product: Product = {
     name: p.name || p.id || 'Produit',
     slug: p.slug || p.id || '',
     status: 'published',
     company: p.company,
     series: p.series,
     environment: p.environment,
-    hero: {
+    badge: p.badges?.[0] || undefined,
+  };
+
+  // ── Hero ──
+  if (p.name || p.image || p.photoUrl || p.videoUrl) {
+    product.hero = {
       title: p.name || '',
-      image: p.image || p.photoUrl || p.videoUrl || '',
-    },
-    description: {
+      subtitle: p.description || undefined,
+      primaryCta: undefined,
+      secondaryCta: undefined,
+      breadcrumbCategoryFr: undefined,
+      breadcrumbCategoryEn: undefined,
+      tags: Array.isArray(p.badges) && p.badges.length > 0 ? p.badges : undefined,
+      image: p.image || p.photoUrl || p.videoUrl || undefined,
+      hoverImage: undefined,
+      hoverImagePath: undefined,
+      bgColor: undefined,
+    };
+
+    // Badges clés du hero (pitch, luminosité, etc.) issus des caractéristiques
+    const heroSpecs: { label: string; value: string }[] = [];
+    const pitchChar = p.selectedChars?.find(
+      (c: any) => c.name === 'PIXEL PITCH' || c.id === 'char-1'
+    );
+    if (pitchChar?.value) {
+      heroSpecs.push({ label: 'Pixel Pitch', value: String(pitchChar.value) });
+    }
+    const brightnessChar = p.selectedChars?.find((c: any) => c.name === 'LUMINOSITÉ');
+    if (brightnessChar?.value) {
+      heroSpecs.push({ label: 'Luminosité', value: String(brightnessChar.value) });
+    }
+    if (p.pitch) {
+      heroSpecs.push({ label: 'Pitch', value: String(p.pitch) });
+    }
+    if (p.distance) {
+      heroSpecs.push({ label: 'Distance de visionnage', value: String(p.distance) });
+    }
+    if (heroSpecs.length > 0) {
+      product.hero.specs = heroSpecs;
+    }
+  }
+
+  // ── Description ──
+  if (p.description || p.descriptionDetaillee) {
+    product.description = {
       shortFr: p.description || '',
-      detailedFr: p.descriptionDetaillee || '',
-    },
-    design: {
-      cabinetDim:
-        p.largeurDalle && p.hauteurDalle
-          ? `${Number(p.largeurDalle)} × ${Number(p.hauteurDalle)} mm`
-          : '',
-    },
-  } as Product;
+      detailedFr: p.descriptionDetaillee || undefined,
+      keywords: undefined,
+    };
+  }
+
+  // ── Design ──
+  const designFields: Record<string, unknown> = {};
+  if (p.largeurDalle && p.hauteurDalle) {
+    designFields.moduleDim = `${Number(p.largeurDalle)} × ${Number(p.hauteurDalle)} mm`;
+  }
+  if (p.cabinetDimensions) {
+    designFields.cabinetDim = String(p.cabinetDimensions);
+  }
+  if (p.tileWidth && p.tileHeight) {
+    designFields.moduleDim = `${Number(p.tileWidth)} × ${Number(p.tileHeight)} mm`;
+  }
+  if (p.depth) {
+    designFields.depth = String(p.depth);
+  }
+  if (p.cabinetWeight) {
+    designFields.weight = String(p.cabinetWeight);
+  }
+  if (p.material) {
+    designFields.material = String(p.material);
+  }
+  if (Object.keys(designFields).length > 0) {
+    product.design = designFields as ProductDesign;
+  }
+
+  // ── Caractéristiques techniques ──
+  const characteristics: { key: string; value: string }[] = [];
+  const addChar = (name: string, value: unknown) => {
+    if (value !== undefined && value !== null && value !== '') {
+      characteristics.push({ key: name, value: String(value) });
+    }
+  };
+  addChar('Pixel Pitch', p.pixelPitch ?? p.pitch);
+  addChar('Luminosité', p.brightness);
+  addChar('Dimensions cabinet', p.cabinetDimensions);
+  addChar('Poids cabinet', p.cabinetWeight);
+  addChar('Puissance maximale', p.power);
+  addChar('Distance de visionnage', p.distance);
+  addChar('Surface min requise', p.surfaceMinRequise);
+  addChar('Surface max location', p.surfaceMaxLocation);
+  addChar('Prix au carreau', p.pricePerTile);
+  addChar('Prix de vente', p.price);
+  if (characteristics.length > 0) {
+    product.characteristics = characteristics;
+  }
+  // Champs dédiés du schéma Product
+  if (p.pixelPitch ?? p.pitch) product.pixelPitch = String(p.pixelPitch ?? p.pitch);
+  if (p.brightness) product.brightness = String(p.brightness);
+  if (p.cabinetDimensions) product.cabinetDimensions = String(p.cabinetDimensions);
+  if (p.cabinetWeight) product.cabinetWeight = String(p.cabinetWeight);
+
+  // ── Variantes ──
+  const safeVariants = normalizeProductVariants(p.variants);
+  if (safeVariants.length > 0) {
+    product.variants = safeVariants.map((v) => ({
+      name: v.name || '',
+      value: v.price !== undefined ? String(v.price) : v.description || '',
+      reference: v.reference || undefined,
+    }));
+  }
+
+  // ── Médias (galerie) ──
+  if (Array.isArray(p.galleryUrls) && p.galleryUrls.length > 0) {
+    product.media = {
+      photos: p.galleryUrls
+        .filter((g: any) => g.url && !g.url.startsWith('data:'))
+        .map((g: any) => ({
+          name: g.name || `Photo ${g.url}`,
+          url: g.url,
+          type: g.type === 'video' ? 'video' : 'image',
+        })),
+      videos: p.galleryUrls
+        .filter((g: any) => g.type === 'video' && g.url && !g.url.startsWith('data:'))
+        .map((g: any) => ({
+          name: g.name || `Vidéo ${g.url}`,
+          url: g.url,
+          type: 'video' as const,
+        })),
+    };
+  }
+
+  // ── Prix ──
+  if (p.price !== undefined && p.price !== '') {
+    // Le prix n'a pas de champ dédié dans Product ; on le stocke dans les caractéristiques
+    // (déjà ajouté ci-dessus) et dans les boutons si pertinent.
+  }
+
+  return product;
 }
 
 // --- Sortable gallery item component for drag & drop ---
@@ -2937,6 +3064,7 @@ const ProduitPage = ({
   }, []);
 
   const [isPricingMediaOpen, setIsPricingMediaOpen] = useState(false);
+  const [pdfExportingDetail, setPdfExportingDetail] = useState(false);
 
   return (
     <div className="w-full pb-32 md:pb-0">
@@ -4285,15 +4413,35 @@ const ProduitPage = ({
                     {(pdfImportMode ? importPdfFile : (pdfUrl || uploadedPdf)) && (
                       <div className="flex gap-2 mt-4" onClick={(e) => e.stopPropagation()}>
                         <button
-                          onClick={() => window.open(
-                            pdfImportMode
-                              ? (importPdfFile ? URL.createObjectURL(importPdfFile) : '')
-                              : (uploadedPdf ? URL.createObjectURL(uploadedPdf) : pdfUrl),
-                            '_blank'
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            setPdfExportingDetail(true);
+                            try {
+                              await exportProductToPdf(toPdfProduct(editingProduct), {
+                                lang: 'FR',
+                              });
+                            } catch (err) {
+                              console.error('Erreur génération PDF (détail):', err);
+                              toast({
+                                title: 'Erreur PDF',
+                                description: 'Impossible de générer la fiche technique.',
+                                variant: 'destructive',
+                              });
+                            } finally {
+                              setPdfExportingDetail(false);
+                            }
+                          }}
+                          disabled={pdfExportingDetail}
+                          className={cn(
+                            "px-3 py-1.5 border rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all",
+                            pdfExportingDetail
+                              ? "bg-slate-200 border-slate-400 text-slate-400 cursor-wait"
+                              : "bg-white border-emerald-200 text-emerald-600 hover:bg-emerald-600 hover:text-white"
                           )}
-                          className="px-3 py-1.5 bg-white border border-emerald-200 text-emerald-600 rounded-lg text-[10px] font-bold uppercase tracking-wider hover:bg-emerald-600 hover:text-white transition-all"
                         >
-                          {t('admin.productManagement.viewPdf')}
+                          {pdfExportingDetail
+                            ? (t('admin.productManagement.generating') || 'Génération…')
+                            : (t('admin.productManagement.viewPdf') || 'Voir le PDF')}
                         </button>
                         <button
                           onClick={() => {

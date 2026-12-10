@@ -249,12 +249,25 @@ export async function getCmsPages(): Promise<Record<string, CmsPageData>> {
 }
 
 export async function getCmsPage(pageId: string): Promise<CmsPageData | null> {
-  // Firestore est la source de vérité exclusive. Aucun mélange avec le JSON
-  // local : un champ supprimé dans Firestore ne doit pas réapparaître via le JSON.
-  const firestorePage = await firestoreGetPage(pageId);
-  if (firestorePage) {
-    return firestorePage;
+  // Firestore est la source de vérité absolue lorsqu'il est accessible.
+  // Document présent dans Firestore → on l'utilise.
+  // Document absent de Firestore → la page est considérée comme absente,
+  // aucun fallback JSON ne peut la faire réapparaître.
+  // Le fallback JSON n'est autorisé que lorsque Firestore est indisponible
+  // (situation hors-ligne ou erreur de connexion).
+  try {
+    const db = await getFirestoreDb();
+    if (db) {
+      const snap = await db.collection(FIRESTORE_COLLECTION).doc(pageId).get();
+      if (snap.exists) {
+        return snap.data() as CmsPageData;
+      }
+      return null;
+    }
+  } catch (err) {
+    console.warn(`[pages-store] Firestore indisponible pour "${pageId}", fallback JSON local.`);
   }
+
   const jsonPage = readJsonDb().pages?.[pageId] || null;
   return jsonPage;
 }
