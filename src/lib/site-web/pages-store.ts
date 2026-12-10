@@ -194,20 +194,27 @@ async function firestoreSetSettings(settings: CmsBackendSettings): Promise<boole
 
 /**
  * Lit la base complète.
- * Firestore est la source de vérité ; le JSON local est un fallback.
+ * Firestore est la source de vérité. Le JSON local ne complète que les pages
+ * absentes de Firestore (migration / hors-ligne). Jamais de fusion hybride
+ * qui pourrait faire réapparaître des champs obsolètes.
  */
 export async function readCmsDbAsync(): Promise<CmsDb> {
-  const jsonDb = readJsonDb();
   const [firestorePages, firestoreSettings] = await Promise.all([
     firestoreGetAllPages(),
     firestoreGetSettings(),
   ]);
 
+  const jsonDb = readJsonDb();
+
+  const pages: Record<string, CmsPageData> = { ...firestorePages };
+  for (const [id, page] of Object.entries(jsonDb.pages || {})) {
+    if (!pages[id]) {
+      pages[id] = page;
+    }
+  }
+
   return {
-    pages: {
-      ...(jsonDb.pages || {}),
-      ...firestorePages,
-    },
+    pages,
     settings: firestoreSettings || jsonDb.settings || undefined,
   };
 }
@@ -229,42 +236,34 @@ export function writeCmsDb(db: CmsDb): boolean {
 // ─── Pages ────────────────────────────────────────────────────────────────────
 
 export async function getCmsPages(): Promise<Record<string, CmsPageData>> {
+  const firestorePages = await firestoreGetAllPages();
   const jsonPages = readJsonDb().pages || {};
-  const [firestorePages] = await Promise.all([firestoreGetAllPages()]);
-  return {
-    ...jsonPages,
-    ...firestorePages,
-  };
+
+  const pages: Record<string, CmsPageData> = { ...firestorePages };
+  for (const [id, page] of Object.entries(jsonPages)) {
+    if (!pages[id]) {
+      pages[id] = page;
+    }
+  }
+  return pages;
 }
 
 export async function getCmsPage(pageId: string): Promise<CmsPageData | null> {
-  const jsonPage = readJsonDb().pages?.[pageId] || null;
+  // Firestore est la source de vérité exclusive. Aucun mélange avec le JSON
+  // local : un champ supprimé dans Firestore ne doit pas réapparaître via le JSON.
   const firestorePage = await firestoreGetPage(pageId);
   if (firestorePage) {
-    let result: CmsPageData;
-    if (jsonPage) {
-      result = {
-        ...jsonPage,
-        ...firestorePage,
-        sections: {
-          ...((jsonPage.sections as Record<string, unknown> | undefined) || {}),
-          ...((firestorePage.sections as Record<string, unknown> | undefined) || {}),
-        },
-      };
-    } else {
-      result = firestorePage;
-    }
-    return result;
+    return firestorePage;
   }
-  if (jsonPage) {
-    return jsonPage;
-  }
-  return null;
+  const jsonPage = readJsonDb().pages?.[pageId] || null;
+  return jsonPage;
 }
 
 /**
  * Sauvegarde une page.
- * Écrit dans Firestore ET dans le JSON local pour une persistance résiliente.
+ * Firestore est écrit en premier (source de vérité). Le JSON local est mis à
+ * jour comme cache secondaire, best-effort, jamais bloquant. Si Firestore
+ * échoue, la sauvegarde est considérée comme échouée et une erreur est levée.
  */
 export async function saveCmsPage(pageId: string, page: CmsPageData): Promise<CmsDb> {
   const existing = await getCmsPage(pageId);
@@ -279,16 +278,20 @@ export async function saveCmsPage(pageId: string, page: CmsPageData): Promise<Cm
   // Nettoie récursivement toute valeur undefined pour Firestore
   const merged: CmsPageData = JSON.parse(JSON.stringify(rawMerged));
 
-  // 1. Écriture Firestore (si dispo)
+  // 1. Écriture Firestore (source de vérité — obligatoire)
   let firestoreOk = false;
   try {
     firestoreOk = await firestoreSetPage(pageId, merged);
   } catch (err) {
-    console.warn(`[pages-store] Firestore setPage failed for "${pageId}":`, err);
+    console.error(`[pages-store] Firestore setPage failed for "${pageId}":`, err);
+    throw new Error(`Échec de la persistance Firestore pour la page "${pageId}".`);
   }
 
-  // 2. Écriture JSON local (persistance locale / fallback / dev)
-  let jsonOk = false;
+  if (!firestoreOk) {
+    throw new Error(`Échec de la persistance Firestore pour la page "${pageId}".`);
+  }
+
+  // 2. Écriture JSON local comme cache secondaire (best effort, jamais bloquant)
   try {
     const jsonDb = readJsonDb();
     const nextDb: CmsDb = {
@@ -296,14 +299,9 @@ export async function saveCmsPage(pageId: string, page: CmsPageData): Promise<Cm
       pages: { ...(jsonDb.pages || {}), [pageId]: merged },
       updatedAt: new Date().toISOString(),
     };
-    jsonOk = writeJsonDb(nextDb);
+    writeJsonDb(nextDb);
   } catch (err) {
-    console.warn(`[pages-store] JSON write failed for "${pageId}":`, err);
-  }
-
-  if (!firestoreOk && !jsonOk) {
-    console.error(`[pages-store] ÉCHEC Firestore ET JSON pour la page "${pageId}"`);
-    throw new Error(`Échec de la sauvegarde pour la page "${pageId}".`);
+    console.warn(`[pages-store] JSON cache write failed for "${pageId}":`, err);
   }
 
   // Invalidation immédiate du cache CMS pour servir la nouvelle version

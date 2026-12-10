@@ -1,5 +1,6 @@
 import type React from 'react';
 import { fluidFontSizePx } from './fluid-font-size';
+import { useCms } from '@/lib/site-web/cms-context';
 import {
   getWindowViewportMode,
   resolveSectionForDevice,
@@ -84,7 +85,11 @@ function numOrUndef(val: unknown): number | undefined {
 
 export function useSectionStyle(rawCmsData: Record<string, unknown>): SectionStyleResult {
   const [cmsMode] = useCmsViewportMode();
-  const effectiveDevice = cmsMode !== 'desktop' ? cmsMode : getWindowViewportMode();
+  const { isAdmin, isEditing } = useCms();
+  // En mode édition CMS, on suit toujours le sélecteur (desktop/tablet/mobile)
+  // pour que l'admin puisse prévisualiser chaque appareil indépendamment.
+  // En mode visiteur, on suit la vraie taille de la fenêtre.
+  const effectiveDevice = (isAdmin && isEditing) ? cmsMode : getWindowViewportMode();
   const cmsData = resolveSectionForDevice(rawCmsData, effectiveDevice);
   const paddingTop    = px(cmsData.paddingTop);
   const paddingBottom = px(cmsData.paddingBottom);

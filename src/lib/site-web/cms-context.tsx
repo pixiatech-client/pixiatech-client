@@ -326,54 +326,62 @@ export const CmsProvider: React.FC<{
     };
   }, [isAdmin, commitPages]);
 
-  // 2. Charge les données CMS (public) — fallback localStorage pour le premier paint.
+  // 2. Charge les données CMS (public) — le serveur est la source de vérité.
+  //    localStorage n'est utilisé qu'en dernier recours quand le serveur est
+  //    indisponible, jamais pour écraser des données serveur fraîches.
   useEffect(() => {
     let mounted = true;
     async function loadData() {
-      // Le HTML SSR contient déjà la source serveur fraîche (`initialPages`) :
-      // réappliquer le cache localStorage ici le ferait repasser dessus et
-      // réintroduirait d'anciennes valeurs CMS après l'hydratation. Le cache
-      // local ne sert que de repli quand aucune donnée serveur n'a été fournie.
-      const local = initialPages ? null : loadLocalPages();
-      if (local && mounted) commitPages((prev) => ({ ...DEFAULT_PAGES, ...prev, ...local }));
-      if (mounted) {
-        try {
-          const reqSeq = ++fetchSeqRef.current;
-          const res = await fetch('/api/site-web/pages', { cache: 'no-store' });
-          if (res.ok) {
-            const data = await res.json();
-            if (data?.pages && typeof data.pages === 'object' && mounted) {
-              // Les données serveur fraîches écrasent le fallback local
-              commitPages((prev) => {
-                const next: Record<string, CmsPageData> = { ...prev };
-                const incoming = data.pages as Record<string, CmsPageData>;
-                for (const id of Object.keys(incoming)) {
-                  if ((pageWriteSeqRef.current[id] || 0) > reqSeq) continue;
-                  const inc = incoming[id];
-                  const ack = serverAckRef.current[id];
-                  if (ack && inc?.updatedAt && inc.updatedAt < ack) continue;
-                  next[id] = inc;
+      let serverSucceeded = false;
+      try {
+        const reqSeq = ++fetchSeqRef.current;
+        const res = await fetch('/api/site-web/pages', { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.pages && typeof data.pages === 'object' && mounted) {
+            serverSucceeded = true;
+            commitPages((prev) => {
+              const next: Record<string, CmsPageData> = { ...prev };
+              const incoming = data.pages as Record<string, CmsPageData>;
+              for (const id of Object.keys(incoming)) {
+                if ((pageWriteSeqRef.current[id] || 0) > reqSeq) continue;
+                const inc = incoming[id];
+                const ack = serverAckRef.current[id];
+                if (ack && inc?.updatedAt && inc.updatedAt < ack) continue;
+                // Préserve une modification locale non encore sauvegardée :
+                // si la version locale est plus récente que la version serveur,
+                // on la garde dans l'état et dans localStorage. L'utilisateur
+                // pourra la pousser sur le serveur via le bouton Enregistrer.
+                const local = prev[id];
+                if (local && local.updatedAt && inc.updatedAt && local.updatedAt > inc.updatedAt) {
+                  continue;
                 }
-                return next;
-              });
-              setBackendConnected(true);
-            }
-            // Serveur = source de vérité pour les settings aussi : les valeurs
-            // renvoyées par /api/site-web/pages écrasent le cache local
-            // (DEFAULT + localStorage), et le cache est resynchronisé pour que
-            // le prochain refresh et n'importe quel autre onglet reçoivent la
-            // même valeur, sans jamais surcharger une donnée serveur.
-            if (mounted && data?.settings && typeof data.settings === 'object') {
-              setSettings(data.settings as CmsBackendSettings);
-              try {
-                localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(data.settings));
-              } catch {
-                // ignore quota
+                next[id] = inc;
               }
+              return next;
+            });
+            setBackendConnected(true);
+          }
+          // Serveur = source de vérité pour les settings aussi
+          if (mounted && data?.settings && typeof data.settings === 'object') {
+            setSettings(data.settings as CmsBackendSettings);
+            try {
+              localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(data.settings));
+            } catch {
+              // ignore quota
             }
           }
-        } catch (err) {
-          console.warn('[CMS] Pages fetch failed, using local fallback:', err);
+        }
+      } catch (err) {
+        console.warn('[CMS] Pages fetch failed:', err);
+      }
+
+      // Fallback localStorage uniquement si le serveur n'a pas répondu.
+      // Ne jamais écraser des données serveur déjà chargées.
+      if (!serverSucceeded && mounted) {
+        const local = typeof window !== 'undefined' ? loadLocalPages() : null;
+        if (local) {
+          commitPages((prev) => ({ ...DEFAULT_PAGES, ...prev, ...local }));
         }
       }
     }
@@ -397,9 +405,18 @@ export const CmsProvider: React.FC<{
       try {
         const parsed = JSON.parse(raw);
         if (!parsed || typeof parsed !== 'object') return;
-        // Pas de write-back : sinon les onglets s'enverraient l'événement
-        // storage en boucle.
-        const next = { ...pagesRef.current, ...parsed } as Record<string, CmsPageData>;
+        // Ne jamais écraser une page locale par une version distante plus ancienne.
+        // Comparaison sur updatedAt : seule une version plus récente remplace.
+        const next: Record<string, CmsPageData> = { ...pagesRef.current };
+        for (const [id, incomingPage] of Object.entries(parsed as Record<string, unknown>)) {
+          const incoming = incomingPage as CmsPageData | undefined;
+          if (!incoming || typeof incoming !== 'object') continue;
+          const current = next[id];
+          if (current && current.updatedAt && incoming.updatedAt && incoming.updatedAt < current.updatedAt) {
+            continue; // la version distante est plus ancienne, on garde la locale
+          }
+          next[id] = incoming;
+        }
         pagesRef.current = next;
         setPages(next);
       } catch {
@@ -998,11 +1015,18 @@ export const CmsProvider: React.FC<{
           pageWriteSeqRef.current[targetPageId] = ++fetchSeqRef.current;
           serverAckRef.current[targetPageId] = data.page.updatedAt || new Date().toISOString();
           commitPages((prev) => ({ ...prev, [targetPageId]: data.page }));
+          setSaveStatus('saved');
+          setBackendConnected(true);
+          setTimeout(() => setSaveStatus('idle'), 3000);
+          return true;
         }
-        setSaveStatus('saved');
-        setBackendConnected(true);
-        setTimeout(() => setSaveStatus('idle'), 3000);
-        return true;
+        // Le serveur a répondu 200 mais sans page confirmée : ce n'est pas
+        // une sauvegarde réussie. On ne confirme jamais une persistance
+        // dont on n'a pas la preuve effective.
+        console.error('[CMS] Save succeeded but no page returned by server');
+        setSaveStatus('error');
+        setTimeout(() => setSaveStatus('idle'), 4000);
+        return false;
       }
       const errData = await res.json().catch(() => null);
       if (res.status === 409 && errData?.code === 'HISTORY_FULL' && Array.isArray(errData?.versions)) {

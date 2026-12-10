@@ -145,6 +145,8 @@ export const RESPONSIVE_SECTION_STYLE_KEYS = new Set<string>([
   'marginBottom',
   'minHeight',
   'height',
+  'width',
+  'maxWidth',
   'titleFontSize',
   'bgColor',
   'textColor',

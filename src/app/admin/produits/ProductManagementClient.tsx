@@ -46,6 +46,8 @@ import {
 import TipTapEditor from '@/components/TipTapEditor';
 import { Switch } from '@/components/ui/switch';
 import { parseProductPdf, type ParsedProductData } from '@/lib/product-pdf-parser';
+import { exportProductToPdf } from '@/lib/products/export-product-pdf';
+import type { Product } from '@/lib/products/types';
 import { optimizeStagedVideo, stageVideoFile, unstageVideoFile, uploadImageFull } from '@/lib/uploadImage';
 import { getUploadIdForSignal, logUpload } from '@/lib/media-upload-diag';
 import { MediaProgress } from '@/components/ui/media-progress';
@@ -136,6 +138,36 @@ const getSafeImageUrl = (product: any) => {
 
   return null;
 };
+
+/**
+ * Convertit un produit de la boutique (schéma admin) en objet compatible
+ * avec le schéma Product attendu par le générateur de PDF officiel.
+ * Les champs non disponibles utilisent les valeurs par défaut du template PDF.
+ */
+function toPdfProduct(p: any): Product {
+  return {
+    name: p.name || p.id || 'Produit',
+    slug: p.slug || p.id || '',
+    status: 'published',
+    company: p.company,
+    series: p.series,
+    environment: p.environment,
+    hero: {
+      title: p.name || '',
+      image: p.image || p.photoUrl || p.videoUrl || '',
+    },
+    description: {
+      shortFr: p.description || '',
+      detailedFr: p.descriptionDetaillee || '',
+    },
+    design: {
+      cabinetDim:
+        p.largeurDalle && p.hauteurDalle
+          ? `${Number(p.largeurDalle)} × ${Number(p.hauteurDalle)} mm`
+          : '',
+    },
+  } as Product;
+}
 
 // --- Sortable gallery item component for drag & drop ---
 const GalleryImage = ({ item, onRemove }: { item: GalleryItem; onRemove: () => void; idx: number }) => {
@@ -360,6 +392,8 @@ const MobileProductCard = React.memo(({
   isActive
 }: any) => {
   const { t } = useI18n();
+  const { toast } = useToast();
+  const [pdfExporting, setPdfExporting] = useState(false);
   const imageUrl = getSafeImageUrl(product);
 
   // Extract key chars for badges
@@ -471,14 +505,49 @@ const MobileProductCard = React.memo(({
                     <Play className="w-5 h-5 fill-slate-900" />
                   </button>
                 )}
-                {product.pdfUrl && (
-                  <button
-                    onClick={(e) => { e.stopPropagation(); window.open(product.pdfUrl, '_blank'); }}
-                    className="w-10 h-10 bg-white/90 backdrop-blur-md rounded-full flex items-center justify-center text-slate-900 shadow-xl border border-white/20 active:scale-90 transition-all"
-                  >
+                <button
+                  onClick={async (e) => {
+                    e.stopPropagation();
+                    setPdfExporting(true);
+                    try {
+                      await exportProductToPdf(toPdfProduct(product), { lang: 'FR' });
+                    } catch (err) {
+                      console.error('Erreur génération PDF:', err);
+                      toast({
+                        title: 'Erreur PDF',
+                        description: 'Impossible de générer la fiche technique.',
+                        variant: 'destructive',
+                      });
+                    } finally {
+                      setPdfExporting(false);
+                    }
+                  }}
+                  disabled={pdfExporting}
+                  className={cn(
+                    "w-10 h-10 backdrop-blur-md rounded-full flex items-center justify-center shadow-xl border border-white/20 transition-all",
+                    pdfExporting
+                      ? "bg-slate-200 text-slate-400 cursor-wait"
+                      : "bg-white/90 text-slate-900 active:scale-90"
+                  )}
+                >
+                  {pdfExporting ? (
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      style={{ animation: 'spin 1s linear infinite' }}
+                    >
+                      <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+                    </svg>
+                  ) : (
                     <Info className="w-5 h-5" />
-                  </button>
-                )}
+                  )}
+                </button>
               </div>
             </motion.div>
           )}
