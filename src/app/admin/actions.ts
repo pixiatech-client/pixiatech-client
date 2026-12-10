@@ -12,7 +12,7 @@ import { getStorage } from 'firebase-admin/storage';
 import type { DocumentReference, DocumentSnapshot, Firestore, Query } from 'firebase-admin/firestore';
 import { createHash } from 'crypto';
 import nodemailer from 'nodemailer';
-import { buildSupplierEmailHtml } from '@/lib/email-templates';
+import { buildSupplierEmailHtml, buildSupplierEmailText } from '@/lib/email-templates';
 import { getReasonLabel } from '@/lib/client-status';
 
 import type { Product, Settings, DeliverySettings, LaborSettings, PdfSettings, ProductSpec, QuoteRequest, City, Locations, UserProfile, Theme, QuoteHistoryEntry, UserRole, QuoteDetails, WizardSettings, ActivityLogEntry, Dispute, PriceSnapshot } from '@/lib/types';
@@ -2896,25 +2896,43 @@ async function findQuoteRef(adminDb: Firestore, quoteId: string): Promise<Docume
   return docSnap.exists ? docRef : null;
 }
 
-async function sendSupplierEmail(supplierEmail: string, quoteNumber: string, clientName: string, message?: string) {
+async function sendSupplierEmail(params: {
+  supplierEmail: string;
+  supplierName?: string;
+  quoteId: string;
+  quoteNumber: string;
+  clientName: string;
+  productOrProjectName?: string;
+  message?: string;
+  transmittedAt?: string;
+}) {
   try {
     const { transporter, fromHeader, host, user, pass } = await getSmtpTransport();
 
     if (!host || !user || !pass) {
-      console.warn('SMTP credentials not configured, skipping supplier email.');
-      return;
+      console.warn('[SupplierEmail] SMTP credentials not configured, skipping supplier email.', {
+        quoteId: params.quoteId,
+      });
+      return { sent: false as const, reason: 'smtp_unconfigured' };
     }
 
-    const emailHtml = buildSupplierEmailHtml(supplierEmail, quoteNumber, clientName, message);
+    const emailHtml = buildSupplierEmailHtml(params);
+    const emailText = buildSupplierEmailText(params);
 
     await transporter.sendMail({
       from: fromHeader,
-      to: supplierEmail,
-      subject: `[PIXIATECH] Nouvelle estimation N°${quoteNumber}`,
+      to: params.supplierEmail,
+      subject: `[PixiaTech] Nouvelle demande à traiter — N° ${params.quoteNumber}`,
+      text: emailText,
       html: emailHtml,
     });
+    return { sent: true as const };
   } catch (err) {
-    console.error('Failed to send supplier email:', err);
+    console.error('[SupplierEmail] Failed to send supplier email (non-blocking):', {
+      quoteId: params.quoteId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return { sent: false as const, reason: 'smtp_error' };
   }
 }
 
@@ -2975,25 +2993,61 @@ export async function updateQuoteStatus(quoteId: string, data: Partial<QuoteRequ
     const timeStr = now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
     if (data.status === 'in_progress' && data.supplierId) {
+      const previousSupplierId = typeof quoteData?.supplierId === 'string' && quoteData.supplierId ? quoteData.supplierId : null;
+      const previousStatus = quoteData?.status;
+      const isSupplierAssignmentOrReassignment =
+        previousSupplierId !== data.supplierId || previousStatus !== 'in_progress';
+
       const supplier = await getUser(data.supplierId);
       details = `Submitted to supplier: ${supplier?.displayName || 'Unknown'}`;
       updatePayload.assignedAt = FieldValue.serverTimestamp();
       if (data.treatedBy && !data.treatedAt) {
         updatePayload.treatedAt = FieldValue.serverTimestamp();
       }
-      
-      // Notify the supplier (in-app only, no email)
-      if (supplier && supplier.uid !== adminUser.uid) {
+
+      if (isSupplierAssignmentOrReassignment && supplier && supplier.uid !== adminUser.uid) {
+        const quoteNumber = String(quoteData?.number || quoteId.substring(0, 8));
+        const clientName = String(
+          quoteData?.client?.companyName || quoteData?.client?.name || quoteData?.companyName || 'Client'
+        );
+        const firstProduct = Array.isArray(quoteData?.products) ? quoteData.products[0] : undefined;
+        const productOrProjectName = String(
+          quoteData?.productName ||
+          quoteData?.projectName ||
+          firstProduct?.name ||
+          firstProduct?.title ||
+          quoteData?.screenType ||
+          ''
+        ).trim();
+        const supplierNote = typeof data.supplierNotes === 'string'
+          ? data.supplierNotes
+          : typeof quoteData?.supplierNotes === 'string'
+          ? quoteData.supplierNotes
+          : undefined;
+
         notifications.push({
           userId: supplier.uid,
           type: 'estimation_sent',
           title: 'Nouveau devis reçu',
-          description: `Devis N°${quoteId.substring(0, 8)} (${quoteData?.client?.companyName || 'Client'}) vous a été soumis le ${dateStr} à ${timeStr}.`,
+          description: `Devis N°${quoteNumber} (${clientName}) vous a été soumis le ${dateStr} à ${timeStr}.`,
           href: `/admin/quotes/${quoteId}`,
           read: false,
           createdAt: FieldValue.serverTimestamp(),
           quoteRequestId: quoteId
         });
+
+        if (supplier.email) {
+          await sendSupplierEmail({
+            supplierEmail: supplier.email,
+            supplierName: supplier.displayName || undefined,
+            quoteId,
+            quoteNumber,
+            clientName,
+            productOrProjectName: productOrProjectName || undefined,
+            message: supplierNote,
+            transmittedAt: `${dateStr} à ${timeStr}`,
+          });
+        }
       }
     }
 

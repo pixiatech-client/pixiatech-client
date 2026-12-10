@@ -452,36 +452,148 @@ export function buildSecureEmailHtml(params: {
 </html>`;
 }
 
-export function buildSupplierEmailHtml(supplierEmail: string, quoteNumber: string, clientName: string, message?: string, lang?: string) {
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://app.pixiatech.com';
-  const dashboardUrl = `${baseUrl}/admin/quote-requests?tab=Fournisseur`;
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function resolveAppBaseUrl(): string {
+  const envUrl = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, '');
+  if (envUrl && !envUrl.includes('localhost')) {
+    return envUrl;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    return 'https://app.pixiatech.com';
+  }
+  return envUrl || 'http://localhost:3000';
+}
+
+export interface SupplierEmailOptions {
+  supplierName?: string;
+  quoteId?: string;
+  quoteNumber: string;
+  clientName: string;
+  productOrProjectName?: string;
+  message?: string;
+  transmittedAt?: string;
+  lang?: string;
+}
+
+export function buildSupplierEmailText(opts: SupplierEmailOptions): string {
+  const baseUrl = resolveAppBaseUrl();
+  const targetUrl = opts.quoteId
+    ? `${baseUrl}/admin/quotes/${encodeURIComponent(opts.quoteId)}`
+    : `${baseUrl}/admin/quote-requests?tab=Fournisseur`;
+  const isEn = opts.lang === 'en';
+  const greeting = opts.supplierName ? `${isEn ? 'Hello' : 'Bonjour'} ${opts.supplierName},` : isEn ? 'Hello,' : 'Bonjour,';
+
+  const lines = [
+    greeting,
+    '',
+    isEn
+      ? `You have a new request to process on PixiaTech (N° ${opts.quoteNumber}).`
+      : `Vous avez une nouvelle demande à traiter sur votre espace PixiaTech (N° ${opts.quoteNumber}).`,
+    '',
+    `${isEn ? 'Reference' : 'Référence'} : N° ${opts.quoteNumber}`,
+    `${isEn ? 'Client / Company' : 'Client / Entreprise'} : ${opts.clientName}`,
+  ];
+  if (opts.productOrProjectName) {
+    lines.push(`${isEn ? 'Product / Project' : 'Produit / Projet'} : ${opts.productOrProjectName}`);
+  }
+  if (opts.transmittedAt) {
+    lines.push(`${isEn ? 'Date' : 'Date de transmission'} : ${opts.transmittedAt}`);
+  }
+  if (opts.message) {
+    lines.push('', `${isEn ? 'Note from PixiaTech' : "Note de l'équipe PixiaTech"} :`, opts.message);
+  }
+  lines.push('', `${isEn ? 'View request' : 'Consulter la demande'} : ${targetUrl}`, '', 'PixiaTech');
+  return lines.join('\n');
+}
+
+export function buildSupplierEmailHtml(
+  optsOrEmail: string | SupplierEmailOptions,
+  quoteNumberArg?: string,
+  clientNameArg?: string,
+  messageArg?: string,
+  langArg?: string
+) {
+  const opts: SupplierEmailOptions =
+    typeof optsOrEmail === 'string'
+      ? {
+          quoteNumber: quoteNumberArg || '',
+          clientName: clientNameArg || '',
+          message: messageArg,
+          lang: langArg,
+        }
+      : optsOrEmail;
+
+  const baseUrl = resolveAppBaseUrl();
+  const dashboardUrl = opts.quoteId
+    ? `${baseUrl}/admin/quotes/${encodeURIComponent(opts.quoteId)}`
+    : `${baseUrl}/admin/quote-requests?tab=Fournisseur`;
+  const isEn = opts.lang === 'en';
+
+  const safeSupplier = opts.supplierName ? escapeHtml(opts.supplierName) : '';
+  const safeNumber = escapeHtml(opts.quoteNumber);
+  const safeClient = escapeHtml(opts.clientName);
+  const safeProduct = opts.productOrProjectName ? escapeHtml(opts.productOrProjectName) : '';
+  const safeDate = opts.transmittedAt ? escapeHtml(opts.transmittedAt) : '';
+  const safeMessage = opts.message ? escapeHtml(opts.message).replace(/\r?\n/g, '<br/>') : '';
 
   const body = `
     ${browserBar('PixiaTech Pro')}
     <div style="padding: 40px 30px;">
       ${logoSection()}
-      <h3 style="margin: 0 0 16px 0; font-family: sans-serif; font-size: 14px; font-weight: 900; color: #111827; letter-spacing: 1px; text-transform: uppercase; text-align: center;">
-        ${lang === 'en' ? 'New Estimate Transmitted' : 'Nouvelle Estimation Transmise'}
+      <h3 style="margin: 0 0 16px 0; font-family: sans-serif; font-size: 15px; font-weight: 900; color: #111827; letter-spacing: 0.8px; text-transform: uppercase; text-align: center;">
+        ${isEn ? 'New Request To Process' : 'Nouvelle Demande À Traiter'}
       </h3>
-      <p style="font-family: sans-serif; font-size: 12px; color: #4b5563; line-height: 1.6;">
-        ${lang === 'en' ? 'Hello,' : 'Bonjour,'}
+      <p style="font-family: sans-serif; font-size: 13px; color: #374151; line-height: 1.6;">
+        ${isEn ? 'Hello' : 'Bonjour'}${safeSupplier ? ` <b>${safeSupplier}</b>` : ''},
       </p>
-      <p style="font-family: sans-serif; font-size: 12px; color: #4b5563; line-height: 1.6;">
-        ${lang === 'en'
-          ? `A new estimate request (<b>N°${quoteNumber}</b>) for client <b>${clientName}</b> has been transmitted to you.`
-          : `Une nouvelle demande d'estimation (<b>N°${quoteNumber}</b>) pour le client <b>${clientName}</b> vous a été transmise.`}
+      <p style="font-family: sans-serif; font-size: 13px; color: #374151; line-height: 1.6;">
+        ${isEn
+          ? `You have a new request to process on your PixiaTech space.`
+          : `Vous avez une <b>nouvelle demande à traiter</b> sur votre espace PixiaTech.`}
       </p>
-      ${message ? `<div style="background: #f9f9f9; padding: 15px; border-left: 4px solid #0c0d12; border-radius: 8px; margin: 20px 0; font-family: sans-serif; font-size: 12px; color: #4b5563;">${message}</div>` : ''}
-      <p style="font-family: sans-serif; font-size: 12px; color: #4b5563; line-height: 1.6;">
-        ${lang === 'en' ? 'Please log in to your dashboard to process this request.' : 'Veuillez vous connecter à votre tableau de bord pour traiter cette demande.'}
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; margin: 20px 0; font-family: sans-serif; font-size: 12px; color: #334155;">
+        <tr>
+          <td style="padding: 14px 16px; border-bottom: 1px solid #e2e8f0;">
+            <strong style="color: #0f172a;">${isEn ? 'Reference' : 'Référence'} :</strong> N° ${safeNumber}
+          </td>
+        </tr>
+        <tr>
+          <td style="padding: 14px 16px;${safeProduct || safeDate ? ' border-bottom: 1px solid #e2e8f0;' : ''}">
+            <strong style="color: #0f172a;">${isEn ? 'Client / Company' : 'Client / Entreprise'} :</strong> ${safeClient}
+          </td>
+        </tr>
+        ${safeProduct ? `
+        <tr>
+          <td style="padding: 14px 16px;${safeDate ? ' border-bottom: 1px solid #e2e8f0;' : ''}">
+            <strong style="color: #0f172a;">${isEn ? 'Product / Project' : 'Produit / Projet'} :</strong> ${safeProduct}
+          </td>
+        </tr>` : ''}
+        ${safeDate ? `
+        <tr>
+          <td style="padding: 14px 16px;">
+            <strong style="color: #0f172a;">${isEn ? 'Transmitted on' : 'Date de transmission'} :</strong> ${safeDate}
+          </td>
+        </tr>` : ''}
+      </table>
+      ${safeMessage ? `<div style="background: #eff6ff; padding: 14px 16px; border-left: 4px solid #2563eb; border-radius: 8px; margin: 20px 0; font-family: sans-serif; font-size: 12px; color: #1e3a8a; line-height: 1.5;"><strong style="display: block; margin-bottom: 4px;">${isEn ? 'Note from PixiaTech' : "Note de l'équipe PixiaTech"} :</strong>${safeMessage}</div>` : ''}
+      <p style="font-family: sans-serif; font-size: 13px; color: #4b5563; line-height: 1.6;">
+        ${isEn ? 'Please log in to review the technical details and submit your response.' : 'Veuillez consulter les détails de la demande et renseigner votre retour dès que possible.'}
       </p>
-      <div style="text-align: center; margin-top: 30px; margin-bottom: 30px;">
-        <a href="${dashboardUrl}" style="display: inline-block; background-color: #0c0d12; color: #ffffff; padding: 14px 34px; font-family: sans-serif; font-weight: bold; border-radius: 9999px; text-decoration: none; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px;">
-          ${lang === 'en' ? 'Access dashboard' : 'Accéder au tableau de bord'}
+      <div style="text-align: center; margin-top: 28px; margin-bottom: 28px;">
+        <a href="${dashboardUrl}" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 14px 32px; font-family: sans-serif; font-weight: bold; border-radius: 9999px; text-decoration: none; font-size: 12px; text-transform: uppercase; letter-spacing: 0.6px;">
+          ${isEn ? 'View Request' : 'Consulter la demande'}
         </a>
       </div>
     </div>
-    ${footer(lang)}`;
+    ${footer(opts.lang)}`;
 
   return wrapper(body);
 }
