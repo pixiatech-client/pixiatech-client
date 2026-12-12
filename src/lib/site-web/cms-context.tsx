@@ -239,7 +239,14 @@ export const CmsProvider: React.FC<{
   const isEditingRef = useRef(isEditing);
   isEditingRef.current = isEditing;
 
+  useEffect(() => {
+    if (!isAdmin && isEditing) {
+      setIsEditing(false);
+    }
+  }, [isAdmin, isEditing]);
+
   const setIsEditingSynced = useCallback((next: boolean) => {
+    if (next && !isAdmin) return;
     setIsEditing(next);
     if (channelRef.current) {
       try {
@@ -252,7 +259,7 @@ export const CmsProvider: React.FC<{
         // ignore
       }
     }
-  }, []);
+  }, [isAdmin]);
 
   useEffect(() => {
     if (!isAdmin || typeof BroadcastChannel === 'undefined') return;
@@ -988,6 +995,7 @@ export const CmsProvider: React.FC<{
     saveMode: 'manual' | 'auto' = 'manual',
     replaceVersionId?: string
   ): Promise<boolean> => {
+    if (!isAdmin) return false;
     // Le miroir synchrone garantit qu'on envoie la page réellement modifiée,
     // y compris quand l'appel vient d'`updateSectionField()` dans le même tick.
     const activePage = pageOverride ?? pagesRef.current[currentPageId];
@@ -1113,6 +1121,7 @@ export const CmsProvider: React.FC<{
   };
 
   const saveSettings = async (override?: Partial<CmsBackendSettings>): Promise<boolean> => {
+    if (!isAdmin) return false;
     try {
       const payload = override ? { ...settings, ...override } : settings;
       const res = await fetch('/api/site-web/settings', {

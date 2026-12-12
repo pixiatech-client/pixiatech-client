@@ -19,7 +19,8 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isLoggedIn() && userDocExists() && getUserRole() == "admin";
+      let role = getUserRole();
+      return isLoggedIn() && userDocExists() && (role == "admin" || role == "super_admin");
     }
 
     function isCommercial() {
@@ -97,6 +98,45 @@ service cloud.firestore {
     match /settings/{settingId} {
       allow read: if true;
       allow list: if isLoggedIn();
+      allow write: if isAdmin();
+    }
+
+    match /siteWebCms/{pageId} {
+      allow read: if true;
+      allow write: if isAdmin();
+
+      match /versions/{versionId} {
+        allow read, write: if isAdmin();
+      }
+    }
+
+    match /siteWebArticles/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /siteWebCategories/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /siteWebCategoryGroups/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /siteWebRanges/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /siteWebMegaMenu/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /siteWebMediaLibrary/{docId} {
+      allow read: if true;
       allow write: if isAdmin();
     }
 

@@ -270,7 +270,7 @@ interface ThemePanelProps {
 export const ThemePanel: React.FC<ThemePanelProps> = ({ onClose }) => {
   // Le CMS est la source de vérité : le context est mis à jour par saveSettings,
   // ce qui évite que WebCmsBridge réapplique une ancienne couleur au prochain focus.
-  const { settings: cmsSettings, saveSettings } = useCms();
+  const { isAdmin, settings: cmsSettings, saveSettings } = useCms();
   const serverColor = cmsSettings?.accentColor && /^#[0-9a-fA-F]{6}$/.test(cmsSettings.accentColor)
     ? cmsSettings.accentColor
     : null;
@@ -359,6 +359,8 @@ export const ThemePanel: React.FC<ThemePanelProps> = ({ onClose }) => {
     onClose();
   }, [persistedColor, onClose]);
 
+  if (!isAdmin) return null;
+
   return (
     <div
       data-cms-ui
@@ -427,7 +429,9 @@ export const ThemePanel: React.FC<ThemePanelProps> = ({ onClose }) => {
           <div className="grid grid-cols-6 gap-2">
             {PRESET_COLORS.map((p) => {
               const isSelected = selectedColor.toLowerCase() === p.value.toLowerCase();
-              return (
+              if (!isAdmin) return null;
+
+  return (
                 <button
                   key={p.value}
                   type="button"

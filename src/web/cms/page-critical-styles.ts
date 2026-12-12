@@ -209,11 +209,12 @@ function buildRulesForDevice(
 
       const k = escapeAttr(elKey);
       const scope = `:is(#pixia-web, body) [data-cms-section="${s}"]`;
+      const notReactLayout = ':not([data-cms-react-managed*="layout"])';
       const targets = [
-        `${scope} [data-text-key="${k}"]`,
-        `${scope} [data-element-key="${k}"]`,
-        `${scope} [data-image-key="${k}"]`,
-        `${scope} [data-cms-link-key="${k}"]`,
+        `${scope} [data-text-key="${k}"]${notReactLayout}`,
+        `${scope} [data-element-key="${k}"]${notReactLayout}`,
+        `${scope} [data-image-key="${k}"]${notReactLayout}`,
+        `${scope} [data-cms-link-key="${k}"]${notReactLayout}`,
       ].join(',');
 
       rules.push(`${targets}{${declarations.join('')}}`);

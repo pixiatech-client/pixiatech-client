@@ -731,6 +731,7 @@ export function applyElementStyle(el: HTMLElement, style: ElementStyle, lang?: s
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
+  const skipLayout = reactManaged.includes('layout');
   const resolvedText = resolveElementText(style, lang || CMS_SOURCE_LANG);
   // Ne jamais écraser un conteneur qui possède des enfants structurels (img, div, etc.) :
   // seuls les nœuds feuilles (ou ne contenant que des <br>) peuvent recevoir textContent.
@@ -815,7 +816,9 @@ export function applyElementStyle(el: HTMLElement, style: ElementStyle, lang?: s
     }
   }
   if (style.padding !== undefined) el.style.padding = style.padding;
-  if (neutralizeLayout) {
+  if (skipLayout) {
+    // Propriétés de boîte et de décalage pilotées par React : ne ni poser ni supprimer.
+  } else if (neutralizeLayout) {
     // Titre Hero Contact sur écran étroit : on rend la main au CSS du composant
     // (`display:inline`, hauteur naturelle) pour que le texte se répartisse sur
     // plusieurs lignes au lieu d'être coupé. Les autres propriétés CMS posées
@@ -840,7 +843,7 @@ export function applyElementStyle(el: HTMLElement, style: ElementStyle, lang?: s
       el.style.removeProperty('display');
     }
   }
-  if (!neutralizeLayout && style.width !== undefined && style.width !== '') {
+  if (!skipLayout && !neutralizeLayout && style.width !== undefined && style.width !== '') {
     if (typeof window !== 'undefined' && window.getComputedStyle(el).display === 'inline') {
       el.style.setProperty('display', 'inline-block', 'important');
     }
@@ -850,7 +853,7 @@ export function applyElementStyle(el: HTMLElement, style: ElementStyle, lang?: s
     if (el.parentElement && (el.parentElement.tagName === 'P' || el.parentElement.classList.contains('ct-hero-lede'))) {
       el.parentElement.style.setProperty('max-width', style.width, 'important');
     }
-  } else if (!neutralizeLayout && (style.width === '' || style.width === undefined)) {
+  } else if (!skipLayout && !neutralizeLayout && (style.width === '' || style.width === undefined)) {
     el.style.removeProperty('width');
     el.style.removeProperty('max-width');
     el.style.removeProperty('box-sizing');
@@ -970,7 +973,9 @@ export function applyElementStyle(el: HTMLElement, style: ElementStyle, lang?: s
 
   const x = style.offsetX ?? 0;
   const y = style.offsetY ?? 0;
-  if (neutralizeLayout) {
+  if (skipLayout) {
+    // Transform géré directement par React (ex: parallaxe du Hero).
+  } else if (neutralizeLayout) {
     // Le décalage desktop ferait sortir le titre du viewport sur petit écran.
     el.style.removeProperty('transform');
     el.removeAttribute(OFFSET_MARK);

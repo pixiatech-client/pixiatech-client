@@ -8,7 +8,8 @@ import { useRawProduct3DPreviewModelId } from '@/components/product-3d/preview-s
 import { getRegisteredSections, subscribeSections, getSectionLabel } from './section-registry';
 import { getSectionDragController } from './SectionDragDropManager';
 import { heroSlideStore, megaMenuLockedStore, useStoreValue } from './editor-ui-store';
-import { computeValidHeroSlides } from '@/web/pixiatech/sections/hero-slides';
+import { resolveFramerHeroConfig } from '@/web/pixiatech/sections/hero-framer-types';
+import { HeroFramerManagerDrawer } from './HeroFramerManagerDrawer';
 import { SectionReorderDrawer } from './SectionReorderDrawer';
 
 /** Libellés pour les blocs qui ne passent pas par `EditableWrapper`. */
@@ -126,6 +127,7 @@ export const CmsSectionBar: React.FC = () => {
     selectedBlockId,
     setSelectedBlockId,
     toggleSectionVisibility,
+    updateSectionField,
     saveCurrentPage,
     currentPageId,
   } = useCms();
@@ -201,17 +203,18 @@ export const CmsSectionBar: React.FC = () => {
 
   const dragController = getSectionDragController();
 
-  const heroSlides = useMemo(
+  const heroConfig = useMemo(
     () =>
-      computeValidHeroSlides(
-        currentPageData?.sections?.hero as Record<string, unknown> | undefined,
-        currentLang
+      resolveFramerHeroConfig(
+        currentPageData?.sections?.hero as Record<string, unknown> | undefined
       ),
-    [currentPageData, currentLang]
+    [currentPageData]
   );
+  const heroSlides = heroConfig.slides;
 
   const activeHeroSlide = heroSlides.length ? heroSlide % heroSlides.length : 0;
   const [reorderDrawerOpen, setReorderDrawerOpen] = useState(false);
+  const [heroDrawerOpen, setHeroDrawerOpen] = useState(false);
 
   if (!isEditing) return null;
 
@@ -309,10 +312,22 @@ export const CmsSectionBar: React.FC = () => {
               </a>
             )}
 
-            {activeKey === 'hero' && heroSlides.length > 1 && (
+            {activeKey === 'hero' && (
               <span className="flex items-center gap-1 ml-1 pl-2 border-l border-[#2B2B28]">
-                <span className="text-[#6b6b64]">Photo :</span>
-                {heroSlides.map((_, i) => (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setHeroDrawerOpen((v) => !v);
+                  }}
+                  className="flex items-center gap-1 px-2 py-0.5 rounded border border-[#ff9900]/50 text-[#ff9900] hover:bg-[#ff9900]/15 transition-colors cursor-pointer text-[10px] font-bold"
+                  title="Gérer les slides, images, boutons et transitions du Hero"
+                >
+                  <Sliders className="w-3 h-3" />
+                  <span>Slides &amp; Hero</span>
+                </button>
+                {heroSlides.length > 1 && heroSlides.map((_, i) => (
                   <button
                     key={i}
                     type="button"
@@ -335,11 +350,64 @@ export const CmsSectionBar: React.FC = () => {
                         ? ''
                         : 'bg-[#171715] text-[#9A9A94] border-[#2B2B28] hover:text-white'
                     }`}
-                    title={`Afficher la photo ${i + 1}`}
+                    title={`Afficher le slide ${i + 1}`}
                   >
                     0{i + 1}
                   </button>
                 ))}
+                {/* Vitesse de slide (transitionDuration) */}
+                <label
+                  className="flex items-center gap-1 ml-1 pl-2 border-l border-[#2B2B28] text-[10px] text-[#9A9A94]"
+                  title="Vitesse de transition entre les slides"
+                >
+                  <span>Vitesse</span>
+                  <select
+                    value={String(heroConfig.transitionDuration)}
+                    onChange={(e) => {
+                      e.stopPropagation();
+                      updateSectionField('hero', 'transitionDuration', Number(e.target.value) || 600);
+                    }}
+                    className="bg-[#171715] text-white border border-[#2B2B28] rounded px-1.5 py-0.5 text-[10px] font-semibold cursor-pointer focus:outline-none focus:border-[#ff9900]"
+                  >
+                    <option value="300">0.3s</option>
+                    <option value="450">0.45s</option>
+                    <option value="600">0.6s</option>
+                    <option value="800">0.8s</option>
+                    <option value="1000">1.0s</option>
+                    <option value="1400">1.4s</option>
+                    <option value="2000">2.0s</option>
+                  </select>
+                </label>
+
+                {/* Durée d'attente avant passage automatique au slide suivant */}
+                <label
+                  className="flex items-center gap-1 text-[10px] text-[#9A9A94]"
+                  title="Temps d'affichage avant de passer au slide suivant"
+                >
+                  <span>Attente</span>
+                  <select
+                    value={heroConfig.autoplay ? String(heroConfig.autoplayDelay) : '0'}
+                    onChange={(e) => {
+                      e.stopPropagation();
+                      const val = Number(e.target.value);
+                      if (val <= 0) {
+                        updateSectionField('hero', 'autoplay', false);
+                      } else {
+                        updateSectionField('hero', 'autoplay', true);
+                        updateSectionField('hero', 'autoplayDelay', val);
+                      }
+                    }}
+                    className="bg-[#171715] text-white border border-[#2B2B28] rounded px-1.5 py-0.5 text-[10px] font-semibold cursor-pointer focus:outline-none focus:border-[#ff9900]"
+                  >
+                    <option value="0">Pause</option>
+                    <option value="2000">2s</option>
+                    <option value="3000">3s</option>
+                    <option value="4000">4s</option>
+                    <option value="5000">5s</option>
+                    <option value="7000">7s</option>
+                    <option value="10000">10s</option>
+                  </select>
+                </label>
               </span>
             )}
           </>
@@ -351,6 +419,7 @@ export const CmsSectionBar: React.FC = () => {
       </div>
     </div>
     <SectionReorderDrawer open={reorderDrawerOpen} onClose={() => setReorderDrawerOpen(false)} />
+    <HeroFramerManagerDrawer open={heroDrawerOpen} onClose={() => setHeroDrawerOpen(false)} />
     </>
   );
 };

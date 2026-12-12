@@ -11,12 +11,8 @@ export async function requireAdmin(
   const authHeader = request.headers.get('authorization');
   const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
 
-  // En local / développement : si aucun cookie/token n'est transmis,
-  // autoriser la session locale dev pour ne pas bloquer les modifications CMS.
+  // Toujours exiger un cookie de session ou un Bearer token valide (aucun bypass en dev)
   if (!sessionCookie && !bearerToken) {
-    if (process.env.NODE_ENV === 'development') {
-      return { uid: 'dev-admin-local' };
-    }
     return NextResponse.json(
       { success: false, message: 'Non authentifié', error: 'Non authentifié' },
       { status: 401 }
@@ -42,9 +38,6 @@ export async function requireAdmin(
     }
 
     if (!uid) {
-      if (process.env.NODE_ENV === 'development') {
-        return { uid: 'dev-admin-local' };
-      }
       return NextResponse.json(
         { success: false, message: 'Session invalide ou expirée', error: 'Session invalide' },
         { status: 401 }
@@ -53,12 +46,9 @@ export async function requireAdmin(
 
     const userDoc = await adminDb.collection('users').doc(uid).get();
     const role = userDoc.exists ? userDoc.data()?.role : null;
-    const isAllowed = userDoc.exists && (role === 'admin' || role === 'super_admin' || role === 'commercial');
+    const isAllowed = userDoc.exists && (role === 'admin' || role === 'super_admin');
 
     if (!isAllowed) {
-      if (process.env.NODE_ENV === 'development') {
-        return { uid };
-      }
       return NextResponse.json(
         { success: false, message: 'Non autorisé', error: 'Non autorisé' },
         { status: 403 }
@@ -67,10 +57,6 @@ export async function requireAdmin(
     return { uid };
   } catch (err: unknown) {
     console.error('[siteWeb requireAdmin] Error:', err);
-    if (process.env.NODE_ENV === 'development') {
-      console.warn('[siteWeb requireAdmin] Dev fallback actif malgré l\'erreur d\'authentification:', (err as Error).message);
-      return { uid: 'dev-admin-local' };
-    }
     return NextResponse.json(
       {
         success: false,

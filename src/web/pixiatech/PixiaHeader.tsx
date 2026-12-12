@@ -507,11 +507,17 @@ const PixiaHeaderContent: React.FC<PixiaHeaderProps> = ({
       let light = false;
 
       if (activeSection) {
+        const explicitHeaderTheme =
+          activeSection.getAttribute('data-header-theme') ||
+          activeSection.querySelector('[data-header-theme]')?.getAttribute('data-header-theme');
         const id = (activeSection.id || activeSection.getAttribute('data-cms-section') || '').toLowerCase();
         const className = (activeSection.className || '').toLowerCase();
 
-        // Check explicit ID rules for known PixiaTech sections
-        if (['products', 'manifesto', 'pitch', 'insights', 'fieldwork'].includes(id)) {
+        if (explicitHeaderTheme === 'light') {
+          light = true;
+        } else if (explicitHeaderTheme === 'dark') {
+          light = false;
+        } else if (['products', 'manifesto', 'pitch', 'insights', 'fieldwork'].includes(id)) {
           light = true;
         } else if (['top', 'hero', 'markets', 'technology', 'projects', 'process', 'experience', 'next', 'contact'].includes(id)) {
           light = false;
@@ -615,43 +621,32 @@ const PixiaHeaderContent: React.FC<PixiaHeaderProps> = ({
 
     window.addEventListener('scroll', handleScroll, { passive: true });
     window.addEventListener('resize', handleScroll);
+    window.addEventListener('pixia-header-recheck', handleScroll);
     detectTheme();
 
     return () => {
       if (animId) cancelAnimationFrame(animId);
       window.removeEventListener('scroll', handleScroll);
       window.removeEventListener('resize', handleScroll);
+      window.removeEventListener('pixia-header-recheck', handleScroll);
     };
   }, [scrolled, megaOpen, forceSolidDark, mobileMenuOpen, pathname]);
 
   const isLight = isLightMode && !forceSolidDark && !megaOpen;
-  const isDarkBar = forceSolidDark || scrolled || megaOpen;
 
   // True translucent frosted glass (effet verre dépoli)
-  // The translucency allows passing elements to be clearly visible and beautifully blurred underneath
+  // Always visible at the top and while scrolling, adapting to light/dark background
   const navBackground = isLight
-    ? scrolled
-      ? 'rgba(245, 244, 240, 0.72)'
-      : 'transparent'
-    : isDarkBar
-      ? 'rgba(8, 8, 8, 0.62)'
-      : 'transparent';
+    ? 'rgba(245, 244, 240, 0.72)'
+    : 'rgba(8, 8, 8, 0.62)';
 
   const navBorderColor = isLight
-    ? scrolled
-      ? 'rgba(17, 17, 16, 0.08)'
-      : 'transparent'
-    : isDarkBar
-      ? 'rgba(255, 255, 255, 0.1)'
-      : 'transparent';
+    ? 'rgba(17, 17, 16, 0.08)'
+    : 'rgba(255, 255, 255, 0.1)';
 
   const navBoxShadow = isLight
-    ? scrolled
-      ? '0 8px 32px 0 rgba(0, 0, 0, 0.05), inset 0 -1px 0 0 rgba(255, 255, 255, 0.6)'
-      : 'none'
-    : scrolled
-      ? '0 8px 32px 0 rgba(0, 0, 0, 0.5), inset 0 -1px 0 0 rgba(255, 255, 255, 0.08)'
-      : 'none';
+    ? '0 8px 32px 0 rgba(0, 0, 0, 0.05), inset 0 -1px 0 0 rgba(255, 255, 255, 0.6)'
+    : '0 8px 32px 0 rgba(0, 0, 0, 0.5), inset 0 -1px 0 0 rgba(255, 255, 255, 0.08)';
 
   // Racine CMS du header : aucun wrapper ajouté, le `fixed` est intact.
   useRegisterCmsSection(headerRootRef, 'header');
@@ -737,8 +732,8 @@ const PixiaHeaderContent: React.FC<PixiaHeaderProps> = ({
             padding: '0 clamp(16px, 2.1vw, 52px)',
             height: scrolled ? 64 : 88,
             background: navBackground,
-            backdropFilter: scrolled || isDarkBar ? 'blur(20px) saturate(180%)' : 'none',
-            WebkitBackdropFilter: scrolled || isDarkBar ? 'blur(20px) saturate(180%)' : 'none',
+            backdropFilter: 'blur(20px) saturate(180%)',
+            WebkitBackdropFilter: 'blur(20px) saturate(180%)',
             borderBottom: '1px solid ' + navBorderColor,
             boxShadow: navBoxShadow,
             transition:

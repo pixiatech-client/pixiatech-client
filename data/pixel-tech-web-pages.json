@@ -4,7 +4,7 @@
       "id": "home",
       "name": "home",
       "slug": "/home",
-      "updatedAt": "2026-11-29T12:44:56.623Z",
+      "updatedAt": "2026-12-12T18:18:12.663Z",
       "sections": {
         "pixia-web": {
           "text_1790257213042": "sdsdsdsdÉDITEUR DIRECT : CLIQUEZ SUR UN TEXTE OU UNE IMAGE",
@@ -71,7 +71,7 @@
           },
           "text_1790511327180": "SUPPORTQSZS",
           "text_1790511351723": "SUPPORT 2026",
-          "minHeight": 1267,
+          "minHeight": 1249,
           "paddingBottom": 0,
           "_elements": {
             "section:1/div:1/div:2/div:3/span:2": {
@@ -114,7 +114,17 @@
               "text_fr": "Nous restons à vos côtés après l’installation pour répondre à vos questions, vous aider dans l’utilisation de votre solution et organiser les interventions nécessaires selon les conditions convenues."
             },
             "title": {
-              "width": "1113px"
+              "width": "1113px",
+              "_responsive": {
+                "mobile": {
+                  "width": "305px",
+                  "offsetX": 4,
+                  "offsetY": 14,
+                  "fontSize": "41.9583px",
+                  "height": "57px",
+                  "fontWeight": "700"
+                }
+              }
             }
           },
           "paddingLeft": 0,
@@ -127,7 +137,19 @@
           },
           "badge": "05 / MÉTHODOLOGIE & PROCESS",
           "bgColor": "#000001",
-          "height": 1267
+          "height": 1249,
+          "_responsive": {
+            "tablet": {
+              "height": 1342,
+              "minHeight": 1342,
+              "paddingBottom": 75
+            },
+            "mobile": {
+              "height": 1730,
+              "minHeight": 1730,
+              "paddingBottom": 463
+            }
+          }
         },
         "insights": {
           "minHeight": 745,
@@ -161,7 +183,13 @@
             },
             "primaryCta": {
               "offsetX": -11,
-              "offsetY": 39
+              "offsetY": 39,
+              "_responsive": {
+                "mobile": {
+                  "offsetX": 11,
+                  "offsetY": -52
+                }
+              }
             }
           },
           "insight_2_image": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2F8d23b33e-8cda-483f-9765-8d5a2859c6ab_4ngro.png?alt=media",
@@ -181,7 +209,19 @@
           },
           "badge": "06 / RESSOURCES & INSIGHTS",
           "bgParallax": true,
-          "height": 745
+          "height": 745,
+          "_responsive": {
+            "tablet": {
+              "height": 1198,
+              "minHeight": 1198,
+              "paddingBottom": 453
+            },
+            "mobile": {
+              "height": 1676,
+              "minHeight": 1676,
+              "paddingBottom": 931
+            }
+          }
         },
         "hero": {
           "_i18n": {
@@ -227,10 +267,10 @@
             },
             "slider3.title": {
               "fr": {
-                "value": "Caisson LED dynamique",
+                "value": "Caisson dynamique",
                 "status": "source",
-                "updatedAt": "2026-11-19T18:26:44.372Z",
-                "sourceText": "Caisson LED dynamique"
+                "updatedAt": "2026-11-30T20:00:08.343Z",
+                "sourceText": "Caisson dynamique"
               }
             },
             "slider2.title": {
@@ -243,10 +283,10 @@
             },
             "slider3.description": {
               "fr": {
-                "value": "Des caissons lumineux animés pour valoriser vos vitrines, stands et espaces de vente.",
+                "value": "Disponible à l'achat ou en location, pour valoriser vos vitrines, stands et espaces de vente.",
                 "status": "source",
-                "updatedAt": "2026-11-19T18:45:55.242Z",
-                "sourceText": "Des caissons lumineux animés pour valoriser vos vitrines, stands et espaces de vente."
+                "updatedAt": "2026-11-30T19:52:17.176Z",
+                "sourceText": "Disponible à l'achat ou en location, pour valoriser vos vitrines, stands et espaces de vente."
               }
             },
             "slider2.description": {
@@ -267,34 +307,34 @@
             },
             "slider2.tagline": {
               "fr": {
-                "value": "Valorisez vos événements.",
+                "value": "Spécialiste de la location d'écrans géants LED",
                 "status": "source",
-                "updatedAt": "2026-11-19T18:27:34.213Z",
-                "sourceText": "Valorisez vos événements."
+                "updatedAt": "2026-11-30T19:39:52.516Z",
+                "sourceText": "Spécialiste de la location d'écrans géants LED"
               }
             },
             "slider1.title": {
               "fr": {
-                "value": "Écrans LED sur mesure",
+                "value": "Vente d’écrans LED ",
                 "status": "source",
-                "updatedAt": "2026-11-19T18:46:16.459Z",
-                "sourceText": "Écrans LED sur mesure"
+                "updatedAt": "2026-11-30T23:35:51.260Z",
+                "sourceText": "Vente d’écrans LED "
               }
             },
             "slider1.tagline": {
               "fr": {
-                "value": "Transformez vos espaces en expériences visuelles immersives.",
+                "value": "Spécialiste de la vente d'écrans géants LED",
                 "status": "source",
-                "updatedAt": "2026-11-19T18:27:19.381Z",
-                "sourceText": "Transformez vos espaces en expériences visuelles immersives."
+                "updatedAt": "2026-11-30T19:32:20.946Z",
+                "sourceText": "Spécialiste de la vente d'écrans géants LED"
               }
             },
             "slider3.tagline": {
               "fr": {
-                "value": "Illuminez votre enseigne.",
+                "value": "Captez tous les regards.",
                 "status": "source",
-                "updatedAt": "2026-11-22T17:31:41.244Z",
-                "sourceText": "Illuminez votre enseigne."
+                "updatedAt": "2026-11-30T19:51:18.690Z",
+                "sourceText": "Captez tous les regards."
               }
             },
             "slider1.badge": {
@@ -374,11 +414,43 @@
                 "updatedAt": "2026-11-01T18:43:08.806Z",
                 "sourceText": "Découvrir nos caissons dynamiques →"
               }
+            },
+            "slide_framer-5_title": {
+              "fr": {
+                "value": "Held in\nbalance. teste",
+                "status": "source",
+                "updatedAt": "2026-12-12T18:07:54.096Z",
+                "sourceText": "Held in\nbalance. teste"
+              }
+            },
+            "slide_framer-5_subtitle": {
+              "fr": {
+                "value": "Finding stillness in the unexpected. teste",
+                "status": "source",
+                "updatedAt": "2026-12-12T18:08:01.827Z",
+                "sourceText": "Finding stillness in the unexpected. teste"
+              }
+            },
+            "slide_framer-4_title": {
+              "fr": {
+                "value": "Nothing to hiderrr.",
+                "status": "source",
+                "updatedAt": "2026-12-12T18:12:05.863Z",
+                "sourceText": "Nothing to hiderrr."
+              }
+            },
+            "slide_framer-4_subtitle": {
+              "fr": {
+                "value": "rrrDesigned from the inside out.r",
+                "status": "source",
+                "updatedAt": "2026-12-12T18:12:15.175Z",
+                "sourceText": "rrrDesigned from the inside out.r"
+              }
             }
           },
-          "minHeight": 867,
-          "paddingBottom": 249,
-          "slideImage1": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2FInstallation_LED_immersive_dans_un_espace_commercial_haut_de_gamme_0mzdc.webp?alt=media",
+          "minHeight": 852,
+          "paddingBottom": 234,
+          "slideImage1": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2F8d23b33e-8cda-483f-9765-8d5a2859c6ab_zm5sd.png?alt=media",
           "_elements": {
             "div:2/section:1/div:7/div:1/div:3/span:2": {
               "text": "PROJETS INTERNATIONAUX 11"
@@ -392,7 +464,12 @@
               "fontWeight": "700",
               "width": "252px",
               "fontSize": "10px",
-              "backgroundColor": "transparent"
+              "backgroundColor": "transparent",
+              "_responsive": {
+                "mobile": {
+                  "fontSize": "16px"
+                }
+              }
             },
             "section:1/div:5/div:1/div:3/span:3/div:1/div:1/table:1/tbody:1/tr:1/td:1": {
               "borderStyle": "solid",
@@ -406,7 +483,7 @@
               "fontStyle": "normal"
             },
             "slideImage1": {
-              "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2FInstallation_LED_immersive_dans_un_espace_commercial_haut_de_gamme_0mzdc.webp?alt=media",
+              "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2F8d23b33e-8cda-483f-9765-8d5a2859c6ab_zm5sd.png?alt=media",
               "mediaType": "image",
               "overlay": {
                 "enabled": true,
@@ -502,19 +579,104 @@
               "href": "https://google.frzzzzz"
             },
             "title": {
-              "width": "646px",
-              "fontSize": "60px",
+              "width": "991px",
+              "fontSize": "84px",
               "_responsive": {
                 "mobile": {
-                  "width": "286px",
-                  "offsetX": 7,
-                  "offsetY": -14
+                  "width": "334px",
+                  "offsetX": 5,
+                  "offsetY": -16,
+                  "fontSize": "42px",
+                  "height": "95px"
+                },
+                "tablet": {
+                  "fontSize": "112px",
+                  "width": "1121px",
+                  "offsetX": -2
                 }
-              }
+              },
+              "height": "113px",
+              "offsetX": -16,
+              "offsetY": 25
             },
             "tagline": {
               "fontSize": "40px",
-              "width": "440px"
+              "width": "748px",
+              "_responsive": {
+                "mobile": {
+                  "fontSize": "38px",
+                  "offsetX": 6,
+                  "offsetY": 2,
+                  "width": "306px",
+                  "height": "77px"
+                }
+              },
+              "height": "51px"
+            },
+            "description": {
+              "width": "751px",
+              "_responsive": {
+                "mobile": {
+                  "width": "318px",
+                  "offsetX": 13,
+                  "offsetY": -32,
+                  "height": "60px"
+                }
+              },
+              "offsetX": 2,
+              "offsetY": -2
+            },
+            "slide_framer-4_btn_btn-1": {
+              "height": "41px",
+              "offsetY": -242,
+              "offsetX": 63
+            },
+            "slide_framer-5_bgImage": {
+              "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2FCAISSON_DYNAMIQUE_LED_1_hr5yd.webp?alt=media",
+              "mediaType": "image",
+              "overlay": {
+                "enabled": false,
+                "color": "#000000",
+                "opacity": 45,
+                "gradientEnabled": false,
+                "gradientStartColor": "#000000",
+                "gradientStartOpacity": 45,
+                "gradientEndColor": "#000000",
+                "gradientEndOpacity": 85,
+                "gradientDirection": "to bottom"
+              },
+              "offsetX": 214,
+              "offsetY": 3,
+              "width": "100%"
+            },
+            "slide_framer-2_btn_btn-1": {
+              "href": "/web/pxt-fine"
+            },
+            "slide_framer-4_title": {
+              "fontSize": "25px",
+              "color": "var(--accent, var(--ui-accent))"
+            },
+            "slide_framer-4_subtitle": {
+              "color": "#100e0f"
+            },
+            "slide_framer-4_cardImage": {
+              "src": "/uploads/products/spki/back.jpg",
+              "mediaType": "image",
+              "overlay": {
+                "enabled": false,
+                "color": "#000000",
+                "opacity": 45,
+                "gradientEnabled": false,
+                "gradientStartColor": "#000000",
+                "gradientStartOpacity": 45,
+                "gradientEndColor": "#000000",
+                "gradientEndOpacity": 85,
+                "gradientDirection": "to bottom"
+              },
+              "width": "329px",
+              "offsetX": -4,
+              "height": "291px",
+              "offsetY": -5
             }
           },
           "slideImage2": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2FECRAN_LED_LOCATION__2___2___2___2___2___2__etc9v.webp?alt=media",
@@ -529,15 +691,15 @@
           "layout": {
             "visible": true
           },
-          "slider3.title": "Caisson LED dynamique",
+          "slider3.title": "Caisson dynamique",
           "slider2.title": "Location d’écrans LED",
-          "slider3.description": "Des caissons lumineux animés pour valoriser vos vitrines, stands et espaces de vente.",
+          "slider3.description": "Disponible à l'achat ou en location, pour valoriser vos vitrines, stands et espaces de vente.",
           "slider2.description": "Des écrans LED pour vos salons, concerts et événements à Paris et en Île-de-France.",
           "slider1.description": "Écrans LED intérieurs et extérieurs à Paris et en Île-de-France.",
-          "slider2.tagline": "Valorisez vos événements.",
-          "slider1.title": "Écrans LED sur mesure",
-          "slider1.tagline": "Transformez vos espaces en expériences visuelles immersives.",
-          "slider3.tagline": "Illuminez votre enseigne.",
+          "slider2.tagline": "Spécialiste de la location d'écrans géants LED",
+          "slider1.title": "Vente d’écrans LED ",
+          "slider1.tagline": "Spécialiste de la vente d'écrans géants LED",
+          "slider3.tagline": "Captez tous les regards.",
           "slider1.badge": "PIXIATECH / TECHNOLOGIE VISUELLE",
           "slider2.badge": "PIXIATECH / TECHNOLOGIE VISUELLE",
           "slider3.badge": "PIXIATECH / TECHNOLOGIE VISUELLE ",
@@ -550,7 +712,23 @@
           "bgColor": "#000000",
           "textColor": "#ffffff",
           "bgParallax": false,
-          "height": 867
+          "height": 852,
+          "_responsive": {
+            "mobile": {
+              "height": 832,
+              "minHeight": 832,
+              "paddingBottom": 214
+            }
+          },
+          "transitionDuration": 2000,
+          "autoplay": true,
+          "autoplayDelay": 2000,
+          "slide_framer-5_bgImage": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2FCAISSON_DYNAMIQUE_LED_1_hr5yd.webp?alt=media",
+          "slide_framer-5_title": "Held in\nbalance. teste",
+          "slide_framer-5_subtitle": "Finding stillness in the unexpected. teste",
+          "slide_framer-4_title": "Nothing to hiderrr.",
+          "slide_framer-4_subtitle": "rrrDesigned from the inside out.r",
+          "slide_framer-4_cardImage": "/uploads/products/spki/back.jpg"
         },
         "markets": {
           "_elements": {
@@ -562,14 +740,32 @@
             },
             "badge": {
               "offsetX": 196,
-              "offsetY": 27
+              "offsetY": 27,
+              "_responsive": {
+                "tablet": {
+                  "offsetX": -5,
+                  "offsetY": 20
+                }
+              }
             },
             "title": {
               "offsetX": 184,
               "offsetY": 24,
               "color": "var(--accent, var(--ui-accent))",
               "fontSize": "47.792px",
-              "width": "960px"
+              "width": "960px",
+              "_responsive": {
+                "tablet": {
+                  "offsetX": -7,
+                  "offsetY": 34,
+                  "width": "699px"
+                },
+                "mobile": {
+                  "offsetX": -4,
+                  "offsetY": 36,
+                  "width": "306px"
+                }
+              }
             }
           },
           "market_rental_image": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2FLOCATION_ECRAN_EVENMENTIEL_3yxyk.webp?alt=media",
@@ -584,8 +780,8 @@
           "layout": {
             "visible": true
           },
-          "minHeight": 801,
-          "paddingBottom": 0,
+          "minHeight": 892,
+          "paddingBottom": 91,
           "bgColor": "#fcfcfc",
           "textColor": "#f5f4f0",
           "_i18n": {
@@ -599,7 +795,14 @@
             }
           },
           "badge": "02 / MARCHÉS",
-          "height": 801
+          "height": 892,
+          "_responsive": {
+            "mobile": {
+              "height": 750,
+              "minHeight": 750,
+              "paddingBottom": 0
+            }
+          }
         },
         "header": {
           "_elements": {
@@ -621,12 +824,6 @@
         },
         "manifesto": {
           "_elements": {
-            "div:2/section:1/div:1/h2:1/span:3": {
-              "text": "une partie intégrante a de l'espace.aaaaaa"
-            },
-            "div:2/section:1/div:1/h2:1/span:1": {
-              "color": "#e60505"
-            },
             "titleLine2": {
               "width": "40px",
               "offsetX": -51,
@@ -639,52 +836,64 @@
               "fontSize": "60px"
             },
             "title": {
-              "color": "#000000",
-              "offsetX": 7,
-              "offsetY": -4,
-              "width": "940px",
-              "fontSize": "20px",
-              "textTransform": "lowercase",
+              "color": "var(--accent, var(--ui-accent))",
+              "offsetX": -59,
+              "offsetY": -2,
+              "width": "1229px",
+              "fontSize": "44px",
+              "height": "113px",
               "_responsive": {
                 "tablet": {
-                  "offsetX": -44,
-                  "offsetY": 1
+                  "width": "626px",
+                  "offsetX": -52,
+                  "offsetY": 5,
+                  "height": "139px"
+                },
+                "mobile": {
+                  "fontSize": "50px",
+                  "width": "291px",
+                  "offsetX": -48,
+                  "offsetY": 15,
+                  "textAlign": "left",
+                  "buttonEffect": {
+                    "type": "none"
+                  },
+                  "height": "172px"
                 }
-              }
+              },
+              "textTransform": "uppercase",
+              "text_fr": "NOUS FAISONS DE LA TECHNOLOGIE LED, UNE PARTIE INTÉGRANTE DE VOS ESPACES."
             },
             "subtitle": {
               "fontSize": "20px",
               "width": "494px",
-              "offsetX": -55,
-              "offsetY": -132,
+              "offsetX": -54,
+              "offsetY": -117,
               "_responsive": {
                 "mobile": {
-                  "width": "331px",
-                  "offsetX": -61,
-                  "offsetY": -137
+                  "width": "307px",
+                  "offsetX": -41,
+                  "offsetY": -69,
+                  "height": "131px",
+                  "fontSize": "24px"
+                },
+                "tablet": {
+                  "offsetX": -45,
+                  "offsetY": -113,
+                  "height": "100px",
+                  "width": "519px"
                 }
               }
             },
             "badge": {
-              "offsetX": 10,
-              "offsetY": -91
-            },
-            "title__clone_mx0klvhk": {
-              "color": "var(--accent, var(--ui-accent))",
-              "offsetX": 0,
-              "offsetY": 0,
-              "width": "940px",
-              "fontSize": "70px",
-              "textTransform": "lowercase",
-              "height": "242px",
-              "cloneOf": "title",
-              "text": "NOUS FAISONS DE LA TECHNOLOGIE LED, UNE PARTIE INTÉGRANTE DE VOS ESPACES. ",
-              "text_fr": "NOUS FAISONS DE LA TECHNOLOGIE LED, UNE PARTIE INTÉGRANTE DE VOS ESPACES. ",
+              "offsetX": -56,
+              "offsetY": 31,
+              "width": "1415px",
+              "height": "29px",
               "_responsive": {
-                "tablet": {
-                  "width": "730px",
-                  "offsetX": -52,
-                  "offsetY": -1
+                "mobile": {
+                  "width": "1407px",
+                  "offsetX": -48
                 }
               }
             }
@@ -692,9 +901,9 @@
           "paddingTop": 0,
           "overlayColor": "#d50b0b",
           "overlayOpacity": 85,
-          "minHeight": 567,
+          "minHeight": 377,
           "marginBottom": 0,
-          "paddingBottom": 296,
+          "paddingBottom": 106,
           "visible": true,
           "layout": {
             "visible": true
@@ -718,10 +927,10 @@
             },
             "title": {
               "fr": {
-                "value": "01-le titre ici ",
+                "value": "NOUS FAISONS DE LA TECHNOLOGIE LED, UNE PARTIE INTÉGRANTE DE VOS ESPACES.",
                 "status": "source",
-                "updatedAt": "2026-11-28T15:34:44.570Z",
-                "sourceText": "01-le titre ici "
+                "updatedAt": "2026-11-30T18:01:45.754Z",
+                "sourceText": "NOUS FAISONS DE LA TECHNOLOGIE LED, UNE PARTIE INTÉGRANTE DE VOS ESPACES."
               }
             },
             "titleLine2": {
@@ -743,25 +952,27 @@
           },
           "subtitle": "PIXIATECH est une entreprise française spécialisée dans la vente, la location et l’installation d’écrans LED et de solutions d’affichage sur mesure pour les commerces, les entreprises et l’événementiel.",
           "badge": "01 / À PROPOS DE PIXIATECH",
-          "title": "01-le titre ici ",
+          "title": "NOUS FAISONS DE LA TECHNOLOGIE LED, UNE PARTIE INTÉGRANTE DE VOS ESPACES.",
           "titleLine2": "",
           "titleLine3": "",
-          "bgColor": "#fffff",
+          "bgColor": "",
           "paddingRight": 0,
           "paddingLeft": 72,
-          "height": 567,
+          "height": 377,
           "_responsive": {
             "tablet": {
-              "height": 477,
-              "minHeight": 477,
-              "paddingBottom": 206
+              "height": 509,
+              "minHeight": 509,
+              "paddingBottom": 238
             },
             "mobile": {
-              "height": 409,
-              "minHeight": 409,
-              "paddingBottom": 138
+              "height": 450,
+              "minHeight": 450,
+              "paddingBottom": 179
             }
-          }
+          },
+          "bgImage": "",
+          "bgParallax": false
         },
         "pitch": {
           "paddingTop": 16,
@@ -791,7 +1002,15 @@
             },
             "titleLine2": {
               "color": "#1f1f1e",
-              "fontSize": "48px"
+              "fontSize": "48px",
+              "_responsive": {
+                "mobile": {
+                  "offsetX": 1,
+                  "offsetY": 26,
+                  "height": "42px",
+                  "width": "263px"
+                }
+              }
             },
             "title": {
               "color": "#cf5a1c",
@@ -801,7 +1020,15 @@
               "text_fr": "DISTANCE MIN. DE VISION  *"
             },
             "description": {
-              "width": "627px"
+              "width": "496px",
+              "_responsive": {
+                "mobile": {
+                  "width": "342px",
+                  "offsetX": 2,
+                  "offsetY": 9,
+                  "height": "153px"
+                }
+              }
             }
           },
           "_i18n": {
@@ -848,11 +1075,18 @@
           "overlayColor": "#212121",
           "badge": "03 / PAS DE PIXEL",
           "bgColor": "#ffffff",
-          "bgParallax": false
+          "bgParallax": false,
+          "_responsive": {
+            "mobile": {
+              "height": 1111,
+              "minHeight": 1111,
+              "paddingBottom": 27
+            }
+          }
         },
         "projects": {
-          "minHeight": 797,
-          "paddingBottom": 0,
+          "minHeight": 959,
+          "paddingBottom": 229,
           "_elements": {
             "div:1/section:1/div:1/div:3/div:1/div:2/span:1": {
               "text_fr": "Comment sublime la scène du festival d’été."
@@ -912,7 +1146,16 @@
               "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fshowreel%2Fvideos%2FDesign_sans_titre_nntt3r.mp4?alt=media",
               "mediaType": "video",
               "offsetX": -4,
-              "offsetY": -2
+              "offsetY": -1,
+              "height": "376px",
+              "_responsive": {
+                "mobile": {
+                  "width": "336px",
+                  "height": "373px",
+                  "offsetY": -2,
+                  "offsetX": 3
+                }
+              }
             },
             "project_0_image": {
               "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fshowreel%2Fvideos%2F2025-11-07___09.19.19_a8308487_06z5m5.mp4?alt=media",
@@ -943,18 +1186,46 @@
               "color": "#cf5a1c",
               "fontSize": "60px",
               "offsetX": 2,
-              "offsetY": 15
+              "offsetY": 15,
+              "_responsive": {
+                "mobile": {
+                  "width": "343px",
+                  "offsetX": 3,
+                  "offsetY": -5,
+                  "fontSize": "54px"
+                }
+              }
             },
             "titleLine2": {
               "width": "497px"
             },
             "description": {
               "offsetX": 2,
-              "offsetY": -69
+              "offsetY": -69,
+              "_responsive": {
+                "tablet": {
+                  "offsetX": 8,
+                  "offsetY": -120
+                },
+                "mobile": {
+                  "height": "132px",
+                  "width": "805px",
+                  "offsetX": -105,
+                  "offsetY": -277
+                }
+              },
+              "width": "696px",
+              "height": "175px"
             },
             "badge": {
               "offsetX": 2,
-              "offsetY": 15
+              "offsetY": 15,
+              "_responsive": {
+                "mobile": {
+                  "offsetX": 2,
+                  "offsetY": 15
+                }
+              }
             },
             "section:1/div:1/div:3/div:1/div:2": {
               "offsetX": -6,
@@ -966,15 +1237,28 @@
             },
             "project-meta-0": {
               "offsetX": -5,
-              "offsetY": -130
+              "offsetY": -130,
+              "_responsive": {
+                "mobile": {
+                  "offsetX": 16,
+                  "offsetY": -489
+                }
+              }
             },
             "project-meta-1": {
-              "offsetX": -3,
-              "offsetY": -136
+              "offsetX": -2,
+              "offsetY": -141
             },
             "project-card-0": {
               "offsetX": 6,
-              "offsetY": -132
+              "offsetY": -132,
+              "_responsive": {
+                "mobile": {
+                  "height": "448px",
+                  "offsetX": 6,
+                  "offsetY": -138
+                }
+              }
             },
             "project-card-1": {
               "offsetX": 6,
@@ -982,19 +1266,84 @@
             },
             "project-title-0": {
               "offsetX": 7,
-              "offsetY": 133
+              "offsetY": 133,
+              "text_fr": "Espace professionnel Lightbox dynamique RGB grand format ",
+              "height": "25px",
+              "_responsive": {
+                "mobile": {
+                  "width": "312px",
+                  "height": "88px",
+                  "offsetX": -10,
+                  "offsetY": 483,
+                  "text_fr": "Plafond lumineux effet ciel naturel, cabinet dentaire."
+                }
+              }
             },
             "project-year-0": {
-              "offsetX": -2,
-              "offsetY": -163
+              "offsetX": -5,
+              "offsetY": -309,
+              "_responsive": {
+                "mobile": {
+                  "offsetX": -20,
+                  "offsetY": 187,
+                  "text_fr": "PARIS — 2026",
+                  "height": "20px"
+                }
+              }
             },
             "project-title-1": {
-              "offsetX": 7,
-              "offsetY": 133
+              "offsetX": 4,
+              "offsetY": 137,
+              "text_fr": " Cabinet dentaire Installation d’un plafond lumineux effet ciel artificiel",
+              "width": "460px",
+              "_responsive": {
+                "mobile": {
+                  "width": "266px",
+                  "text_fr": "Plafond lumineux effet ciel naturel, cabinet dentaire."
+                }
+              }
             },
             "project-year-1": {
-              "offsetX": -3,
-              "offsetY": -157
+              "offsetX": -4,
+              "offsetY": -307,
+              "_responsive": {
+                "mobile": {
+                  "offsetX": -4,
+                  "offsetY": -312,
+                  "text_fr": "PARIS— 2024"
+                }
+              }
+            },
+            "section:1/div:1/div:3/div:2/div:1": {
+              "height": "382px",
+              "minHeight": "354px",
+              "overflow": "hidden",
+              "offsetY": -19
+            },
+            "project-tag-1": {
+              "text_fr": "SANTÉ",
+              "width": "690px",
+              "offsetX": 4,
+              "height": "24px",
+              "offsetY": 2,
+              "_responsive": {
+                "mobile": {
+                  "text_fr": "SANTE"
+                }
+              }
+            },
+            "project-tag-0": {
+              "text_fr": "ESPACES PROFESSIONNELS",
+              "width": "690px",
+              "offsetX": 2,
+              "_responsive": {
+                "mobile": {
+                  "width": "243px",
+                  "offsetX": 9,
+                  "offsetY": -21,
+                  "text_fr": "ESPACE PROFESSIONNELLE "
+                }
+              }
             }
           },
           "_i18n": {
@@ -1042,7 +1391,15 @@
           "title": "Déployé dans le monde réel.\nDe l’idée à la première lumière.",
           "titleLine2": "",
           "badge": "07 / PROJETS & RÉALISATIONS",
-          "bgColor": "#0d0d0d"
+          "bgColor": "#0d0d0d",
+          "_responsive": {
+            "mobile": {
+              "height": 1476,
+              "minHeight": 1476,
+              "paddingBottom": 247
+            }
+          },
+          "height": 959
         },
         "showreel": {
           "_elements": {
@@ -1838,38 +2195,128 @@
               "color": "#cf5a1c"
             },
             "tech_solidskin_image": {
-              "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2Fe04d1b87-6c5c-46ae-b3ce-fa2978731c40__2__lvn1h.webp?alt=media",
-              "mediaType": "image"
+              "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2Ffond_noir_f32a4.webp?alt=media",
+              "mediaType": "image",
+              "overlay": {
+                "enabled": false,
+                "color": "#000000",
+                "opacity": 45,
+                "gradientEnabled": false,
+                "gradientStartColor": "#000000",
+                "gradientStartOpacity": 45,
+                "gradientEndColor": "#000000",
+                "gradientEndOpacity": 85,
+                "gradientDirection": "to bottom"
+              },
+              "_responsive": {
+                "mobile": {
+                  "width": "314px"
+                }
+              }
             },
             "tech_solidskin_desc": {
               "width": "495px",
               "backgroundColor": "transparent",
               "fontWeight": "400",
-              "height": "303px",
-              "offsetY": -235,
-              "fontSize": "34.5px",
-              "textAlign": "justify",
-              "offsetX": 0
+              "height": "357px",
+              "offsetY": -63,
+              "fontSize": "32.5px",
+              "textAlign": "left",
+              "offsetX": -14,
+              "textTransform": "uppercase",
+              "_responsive": {
+                "tablet": {
+                  "width": "656px",
+                  "height": "226px",
+                  "offsetX": -5,
+                  "offsetY": 10,
+                  "textTransform": "lowercase"
+                },
+                "mobile": {
+                  "offsetX": 9,
+                  "offsetY": 92,
+                  "width": "282px",
+                  "fontSize": "30.5px",
+                  "textTransform": "lowercase"
+                }
+              }
             },
             "tech_armorled_image": {
-              "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2F2f8ed08b-d78d-4283-9273-b227a5b96dea_13gjc.webp?alt=media",
-              "mediaType": "image"
+              "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2Ffond_noir_mwx72.webp?alt=media",
+              "mediaType": "image",
+              "overlay": {
+                "enabled": false,
+                "color": "#000000",
+                "opacity": 45,
+                "gradientEnabled": false,
+                "gradientStartColor": "#000000",
+                "gradientStartOpacity": 45,
+                "gradientEndColor": "#000000",
+                "gradientEndOpacity": 85,
+                "gradientDirection": "to bottom"
+              }
             },
             "tech_cbsf_image": {
-              "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2Ff820cc21-5b77-4b45-abb0-da8059e2b0ec__2__8vlv7.webp?alt=media",
-              "mediaType": "image"
+              "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2Ffond_noir_oxpqa.webp?alt=media",
+              "mediaType": "image",
+              "overlay": {
+                "enabled": false,
+                "color": "#000000",
+                "opacity": 45,
+                "gradientEnabled": false,
+                "gradientStartColor": "#000000",
+                "gradientStartOpacity": 45,
+                "gradientEndColor": "#000000",
+                "gradientEndOpacity": 85,
+                "gradientDirection": "to bottom"
+              }
             },
             "tech_infinite_image": {
-              "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2F9f059472-2817-41ae-814f-da912a5bdbe9__2__3lfyl.webp?alt=media",
-              "mediaType": "image"
+              "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2Ffond_noir_y1x6w.webp?alt=media",
+              "mediaType": "image",
+              "overlay": {
+                "enabled": false,
+                "color": "#000000",
+                "opacity": 45,
+                "gradientEnabled": false,
+                "gradientStartColor": "#000000",
+                "gradientStartOpacity": 45,
+                "gradientEndColor": "#000000",
+                "gradientEndOpacity": 85,
+                "gradientDirection": "to bottom"
+              }
             },
             "tech_coldled_desc": {
               "color": "#ffffff",
               "backgroundColor": "transparent",
-              "width": "435px"
+              "width": "502px",
+              "offsetX": 5,
+              "offsetY": -52,
+              "fontSize": "32.5px",
+              "fontWeight": "400",
+              "fontStyle": "normal",
+              "textDecoration": "none",
+              "textTransform": "uppercase",
+              "_responsive": {
+                "tablet": {
+                  "width": "652px",
+                  "textTransform": "lowercase"
+                },
+                "mobile": {
+                  "width": "280px",
+                  "offsetX": -3,
+                  "offsetY": -7,
+                  "buttonEffect": {
+                    "type": "none"
+                  },
+                  "fontSize": "30.5px",
+                  "textTransform": "lowercase",
+                  "height": "180px"
+                }
+              }
             },
             "tech_coldled_image": {
-              "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2F6766e48f-c4ff-464d-8f80-06d8be171aab__2__m7wvu.webp?alt=media",
+              "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2Ffond_noir_5ic68.webp?alt=media",
               "mediaType": "image",
               "overlay": {
                 "enabled": true,
@@ -1881,6 +2328,12 @@
                 "gradientEndColor": "#000000",
                 "gradientEndOpacity": 0,
                 "gradientDirection": "to top"
+              },
+              "_responsive": {
+                "mobile": {
+                  "offsetX": 3,
+                  "offsetY": 10
+                }
               }
             },
             "tech_coldled_name": {
@@ -1982,6 +2435,64 @@
             "mk250-photo-check-3": {
               "offsetX": 30,
               "offsetY": -77
+            },
+            "tech_armorled_desc": {
+              "offsetX": -1,
+              "offsetY": -69,
+              "fontSize": "32.5px",
+              "textTransform": "uppercase",
+              "height": "304px",
+              "_responsive": {
+                "tablet": {
+                  "height": "195px",
+                  "offsetX": -2,
+                  "offsetY": -6,
+                  "textTransform": "lowercase"
+                },
+                "mobile": {
+                  "textTransform": "lowercase",
+                  "height": "215px"
+                }
+              }
+            },
+            "tech_cbsf_desc": {
+              "offsetX": -3,
+              "offsetY": -48,
+              "fontSize": "32.5px",
+              "textTransform": "uppercase",
+              "height": "306px",
+              "_responsive": {
+                "tablet": {
+                  "height": "221px",
+                  "offsetX": -4,
+                  "offsetY": -13,
+                  "textTransform": "lowercase"
+                },
+                "mobile": {
+                  "height": "171px",
+                  "fontSize": "30.5px",
+                  "textTransform": "lowercase"
+                }
+              }
+            },
+            "tech_infinite_desc": {
+              "offsetX": 0,
+              "offsetY": -60,
+              "fontSize": "32.5px",
+              "textTransform": "uppercase",
+              "_responsive": {
+                "mobile": {
+                  "height": "230px",
+                  "offsetY": 17,
+                  "fontSize": "30.5px",
+                  "offsetX": 0,
+                  "textTransform": "lowercase"
+                },
+                "tablet": {
+                  "textTransform": "lowercase",
+                  "height": "199px"
+                }
+              }
             }
           },
           "_i18n": {
@@ -2100,11 +2611,11 @@
           "tech_armorled_desc": "Votre devis détaille les équipements, les prestations et les options retenues pour vous permettre de comprendre les coûts et de maîtriser votre budget.",
           "tech_infinite_desc": "Vos équipements achetés bénéficient d’une garantie de 2 ans selon les conditions prévues. Notre équipe reste disponible pour vous accompagner après l’installation.",
           "tech_infinite_name": "GARANTIE ET SUIVI ASSURÉS",
-          "tech_solidskin_image": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2Fe04d1b87-6c5c-46ae-b3ce-fa2978731c40__2__lvn1h.webp?alt=media",
-          "tech_coldled_image": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2F6766e48f-c4ff-464d-8f80-06d8be171aab__2__m7wvu.webp?alt=media",
-          "tech_armorled_image": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2F2f8ed08b-d78d-4283-9273-b227a5b96dea_13gjc.webp?alt=media",
-          "tech_infinite_image": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2F9f059472-2817-41ae-814f-da912a5bdbe9__2__3lfyl.webp?alt=media",
-          "tech_cbsf_image": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2Ff820cc21-5b77-4b45-abb0-da8059e2b0ec__2__8vlv7.webp?alt=media",
+          "tech_solidskin_image": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2Ffond_noir_f32a4.webp?alt=media",
+          "tech_coldled_image": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2Ffond_noir_5ic68.webp?alt=media",
+          "tech_armorled_image": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2Ffond_noir_mwx72.webp?alt=media",
+          "tech_infinite_image": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2Ffond_noir_y1x6w.webp?alt=media",
+          "tech_cbsf_image": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2Ffond_noir_oxpqa.webp?alt=media",
           "visible": true,
           "layout": {
             "visible": true
@@ -2140,8 +2651,8 @@
               }
             }
           },
-          "minHeight": 467,
-          "paddingBottom": 0,
+          "minHeight": 507,
+          "paddingBottom": 40,
           "visible": true,
           "layout": {
             "visible": true
@@ -2158,7 +2669,19 @@
           },
           "badge": "04 / PIXIATECH EXPERIENCE CENTER",
           "bgParallax": true,
-          "height": 467
+          "height": 507,
+          "_responsive": {
+            "tablet": {
+              "height": 621,
+              "minHeight": 621,
+              "paddingBottom": 154
+            },
+            "mobile": {
+              "height": 614,
+              "minHeight": 614,
+              "paddingBottom": 147
+            }
+          }
         },
         "products": {
           "_elements": {
@@ -2182,36 +2705,113 @@
               "borderWidth": "1px",
               "borderRadius": "12px",
               "color": "#edeef0",
-              "href": "https://pixiatech.com/products"
+              "href": "https://pixiatech.com/products",
+              "_responsive": {
+                "mobile": {
+                  "height": "54px",
+                  "offsetX": -14,
+                  "offsetY": 78,
+                  "width": "293px",
+                  "textAlign": "center",
+                  "buttonEffect": {
+                    "type": "signature",
+                    "intensity": 60,
+                    "duration": 300,
+                    "color": "#C3F910",
+                    "amplitude": 4
+                  }
+                },
+                "tablet": {
+                  "offsetX": 72,
+                  "offsetY": 96
+                }
+              },
+              "offsetX": 72,
+              "offsetY": -45
             },
             "badge": {
               "offsetX": 7,
               "offsetY": -48
             },
             "title": {
-              "width": "827px",
-              "offsetX": -2,
+              "width": "974px",
+              "offsetX": -15,
               "offsetY": -37,
-              "fontSize": "70px"
+              "fontSize": "70px",
+              "_responsive": {
+                "mobile": {
+                  "width": "351px",
+                  "offsetX": -12,
+                  "buttonEffect": {
+                    "type": "none"
+                  },
+                  "offsetY": -64,
+                  "textAlign": "left",
+                  "fontSize": "70px",
+                  "textTransform": "uppercase",
+                  "fontWeight": "700"
+                },
+                "tablet": {
+                  "offsetX": -5,
+                  "offsetY": -54,
+                  "width": "687px",
+                  "fontSize": "60px"
+                }
+              }
             },
             "titleLine2": {
-              "offsetX": -1,
+              "offsetX": -15,
               "offsetY": -38,
-              "fontSize": "70px"
+              "fontSize": "72px",
+              "_responsive": {
+                "mobile": {
+                  "offsetX": -9,
+                  "offsetY": -56,
+                  "textTransform": "uppercase",
+                  "fontWeight": "700",
+                  "color": "var(--accent, var(--ui-accent))",
+                  "width": "334px"
+                },
+                "tablet": {
+                  "offsetX": -4,
+                  "offsetY": -55,
+                  "fontSize": "60px"
+                }
+              },
+              "color": "var(--accent, var(--ui-accent))",
+              "width": "936px"
             },
             "description": {
-              "offsetX": 0,
-              "offsetY": -50,
-              "width": "745px"
+              "offsetX": -12,
+              "offsetY": -23,
+              "width": "990px",
+              "_responsive": {
+                "mobile": {
+                  "width": "334px",
+                  "offsetX": -6,
+                  "offsetY": -115,
+                  "buttonEffect": {
+                    "type": "none"
+                  },
+                  "fontSize": "18.16px",
+                  "height": "91px"
+                },
+                "tablet": {
+                  "offsetX": 4,
+                  "offsetY": -107,
+                  "width": "514px"
+                }
+              },
+              "fontSize": "21px"
             }
           },
           "_i18n": {
             "title": {
               "fr": {
-                "value": "Des solutions visuelles.",
+                "value": "TOUT L’UNIVERS PIXIATECH.",
                 "status": "source",
-                "updatedAt": "2026-11-01T18:47:00.637Z",
-                "sourceText": "Des solutions visuelles."
+                "updatedAt": "2026-11-30T18:36:00.752Z",
+                "sourceText": "TOUT L’UNIVERS PIXIATECH."
               },
               "en": {
                 "value": "display series.",
@@ -2235,18 +2835,42 @@
                 "updatedAt": "2026-11-01T18:47:31.088Z",
                 "sourceText": "EXPLORER LE CATALOGUE →"
               }
+            },
+            "titleLine2": {
+              "fr": {
+                "value": "EN UN SEUL\nCATALOGUE.",
+                "status": "source",
+                "updatedAt": "2026-11-30T23:33:29.574Z",
+                "sourceText": "EN UN SEUL\nCATALOGUE."
+              }
             }
           },
-          "title": "Des solutions visuelles.",
+          "title": "TOUT L’UNIVERS PIXIATECH.",
           "description": "Écrans LED, OLED et Micro LED, écrans holographiques, ventilateurs 3D et caissons lumineux dynamiques. Découvrez nos gammes et trouvez la solution adaptée à votre projet.  ",
           "visible": true,
           "layout": {
             "visible": true
           },
           "primaryCta": "EXPLORER LE CATALOGUE →",
-          "minHeight": 320,
-          "paddingBottom": 0,
-          "bgColor": "#f5f4f0"
+          "minHeight": 423,
+          "paddingBottom": 59,
+          "bgColor": "#ffffff",
+          "titleLine2": "EN UN SEUL\nCATALOGUE.",
+          "_responsive": {
+            "mobile": {
+              "height": 494,
+              "minHeight": 494,
+              "paddingBottom": 67
+            },
+            "tablet": {
+              "height": 427,
+              "minHeight": 427,
+              "paddingBottom": 0
+            }
+          },
+          "height": 423,
+          "bgImage": "",
+          "bgParallax": false
         },
         "kinetic": {
           "_elements": {
@@ -2402,7 +3026,13 @@
             },
             "div:1/section:1/div:2/div:1/p:1": {
               "color": "#7d7d7d",
-              "fontSize": "12.5px"
+              "fontSize": "12.5px",
+              "_responsive": {
+                "mobile": {
+                  "fontSize": "18.5px",
+                  "fontWeight": "700"
+                }
+              }
             },
             "div:1/section:1/div:2/div:1/p:2": {
               "offsetX": 0,
@@ -2414,6 +3044,14 @@
               "color": "var(--accent, var(--ui-accent))",
               "offsetX": -1,
               "offsetY": 13
+            },
+            "mk250-view-switcher": {
+              "_responsive": {
+                "mobile": {
+                  "offsetX": -184,
+                  "offsetY": 56
+                }
+              }
             }
           },
           "height": 602,
@@ -2434,9 +3072,7 @@
         "insights",
         "experience",
         "projects",
-        "header",
         "contact",
-        "footer",
         "kinetic"
       ]
     },
@@ -8242,5 +8878,5 @@
     "backendApiUrl": "/api/site-web",
     "cmsEditorAutoSave": false
   },
-  "updatedAt": "2026-12-05T13:07:40.555Z"
+  "updatedAt": "2026-12-12T18:18:12.798Z"
 }
