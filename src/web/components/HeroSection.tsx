@@ -102,7 +102,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
     ? undefined
     : (cmsHero.image as string) || (cmsHero.heroImage as string) || image;
   const secondaryCta =
-    getCmsElementText(cmsHero, 'section:1/div:1/div:3/div:2/a:1', activeLang) || text(data?.secondaryCta);
+    getCmsText(cmsHero, 'secondaryCta', activeLang) ||
+    getCmsElementText(cmsHero, 'section:1/div:1/div:3/div:2/a:1', activeLang) ||
+    text(data?.secondaryCta);
 
   // Tags et grille de specs : les valeurs affichées vivent dans les surcroquis
   // `_elements` (chemins des puces/cellules). Résolus ici dès le SSR, ils
@@ -255,7 +257,12 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               {quoteCta}
             </button>
             {secondaryCta && (
-              <a className={`btn btn-ghost ${styles.datasheetCta}`} href="#specs" data-cms-react-managed="text" style={{ alignSelf: 'center' }}>
+              <a
+                className={`btn btn-ghost ${styles.datasheetCta}`}
+                href="#specs"
+                data-text-key="secondaryCta"
+                style={{ alignSelf: 'center' }}
+              >
                 {secondaryCta}
               </a>
             )}

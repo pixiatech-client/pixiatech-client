@@ -220,8 +220,8 @@ function buildRulesForDevice(
 
       if (needsInlineBlock) {
         const spanTargets = [
-          `${scope} span[data-text-key="${k}"]`,
-          `${scope} span[data-element-key="${k}"]`,
+          `${scope} span[data-text-key="${k}"]:not([style*="display:"])`,
+          `${scope} span[data-element-key="${k}"]:not([style*="display:"])`,
         ].join(',');
         rules.push(`${spanTargets}{display:inline-block!important;}`);
       }
