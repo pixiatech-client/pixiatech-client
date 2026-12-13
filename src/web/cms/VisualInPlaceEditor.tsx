@@ -1348,13 +1348,13 @@ export const VisualInPlaceEditor: React.FC = () => {
       {activeImageTarget && (
         <div
           id="image-edit-modal"
-          className="fixed inset-0 z-[400] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-150"
+          className="fixed inset-0 z-[400] flex items-center justify-center p-4 sm:p-6 bg-black/80 backdrop-blur-md animate-in fade-in duration-150"
         >
-          <div className="relative w-full max-w-2xl bg-[#0e0e0d] border border-[#2b2b28] text-[#f5f4f0] p-6 rounded-2xl shadow-2xl font-sans max-h-[90vh] overflow-y-auto">
+          <div className="relative w-[94vw] max-w-[1280px] max-h-[90vh] flex flex-col bg-[#0e0e0d] border border-[#2b2b28] text-[#f5f4f0] rounded-2xl shadow-2xl font-sans overflow-hidden">
             {/* Header */}
-            <div className="flex items-center justify-between pb-4 border-b border-[#222220] mb-5">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-[rgba(var(--ui-accent-rgb),0.15)] text-[color:var(--ui-accent)] flex items-center justify-center">
+            <div className="flex items-center justify-between px-7 py-4 border-b border-[#222220] shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-[rgba(var(--ui-accent-rgb),0.15)] text-[color:var(--ui-accent)] flex items-center justify-center">
                   {isMediaVideo(newImageSrc || activeImageTarget.currentSrc) ? (
                     <Film className="w-4 h-4" />
                   ) : (
@@ -1364,7 +1364,7 @@ export const VisualInPlaceEditor: React.FC = () => {
                 <div>
                   <h3 className="text-base font-bold text-white m-0 flex items-center gap-2">
                     <span>Modifier / Remplacer ce média</span>
-                    <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-[rgba(var(--ui-accent-rgb),0.2)] text-[color:var(--ui-accent)]">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-[rgba(var(--ui-accent-rgb),0.2)] text-[color:var(--ui-accent)]">
                       {isMediaVideo(newImageSrc || activeImageTarget.currentSrc) ? 'VIDÉO' : 'IMAGE'}
                     </span>
                   </h3>
@@ -1376,14 +1376,19 @@ export const VisualInPlaceEditor: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveImageTarget(null)}
-                className="text-[#7a7a76] hover:text-white p-1 rounded transition-colors cursor-pointer"
+                className="text-[#8a8880] hover:text-white p-2 rounded-xl hover:bg-[#1a1a18] border border-transparent hover:border-[#2b2b28] transition-colors cursor-pointer"
+                aria-label="Fermer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Current & Preview Side by Side avec couche d'overlay en temps réel */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
+            {/* Corps 2 colonnes sans barre de défilement globale */}
+            <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-6 px-7 py-5 overflow-y-auto lg:overflow-hidden">
+              {/* Colonne gauche : aperçus, overlay, URL / upload */}
+              <div className="lg:col-span-5 flex flex-col gap-4 lg:overflow-y-auto lg:pr-1 [scrollbar-width:thin]">
+                {/* Current & Preview Side by Side avec couche d'overlay en temps réel */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
                 <label className="block text-[11px] font-mono text-[#8a8880] uppercase mb-2 flex items-center justify-between">
                   <span>Média actuel</span>
@@ -1466,7 +1471,7 @@ export const VisualInPlaceEditor: React.FC = () => {
             </div>
 
             {/* ── NOUVELLE SECTION : OVERLAY / SUPERPOSITION (FONCTIONNALITÉ 1) ── */}
-            <div className="mb-6 bg-[#141412] border border-[#262624] rounded-2xl p-4 shadow-sm">
+            <div className="bg-[#141412] border border-[#262624] rounded-2xl p-4 shadow-sm">
               {/* En-tête de section avec Interrupteur ON/OFF */}
               <div className="flex items-center justify-between pb-3 border-b border-[#222220] mb-4">
                 <div className="flex items-center gap-2">
@@ -1769,7 +1774,7 @@ export const VisualInPlaceEditor: React.FC = () => {
             </div>
 
             {/* Input URL Directe */}
-            <div className="mb-5">
+            <div>
               <label className="block text-[11px] font-mono text-[#8a8880] uppercase mb-2 flex items-center gap-1.5">
                 <LinkIcon className="w-3.5 h-3.5 text-[color:var(--ui-accent)]" />
                 <span>URL ou chemin du média (Image ou Vidéo)</span>
@@ -1786,7 +1791,7 @@ export const VisualInPlaceEditor: React.FC = () => {
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={isUploading}
-                  className="flex items-center gap-1.5 bg-[#20201d] hover:bg-[#2b2b28] text-white px-3.5 py-2.5 rounded-xl text-xs font-mono font-bold transition-colors cursor-pointer border border-[#333]"
+                  className="flex items-center gap-1.5 bg-[#20201d] hover:bg-[#2b2b28] text-white px-4 py-2.5 rounded-xl text-xs font-mono font-bold transition-colors cursor-pointer border border-[#333] shrink-0"
                 >
                   <Upload className="w-3.5 h-3.5 text-[color:var(--ui-accent)]" />
                   <span>{isUploading ? 'Chargement...' : 'Uploader'}</span>
@@ -1803,10 +1808,11 @@ export const VisualInPlaceEditor: React.FC = () => {
                 Formats acceptés : Images (PNG, JPG, WebP, SVG) ou Vidéos (MP4, WebM, MOV jusqu’à 512 Mo).
               </p>
             </div>
+              </div>
 
-            {/* Bibliothèque de médias réelle (démo + uploads admin) */}
-            <div className="mb-6">
-              <label className="block text-[11px] font-mono text-[#8a8880] uppercase mb-2.5 flex items-center gap-1.5">
+              {/* Colonne droite : bibliothèque de médias aérée */}
+              <div className="lg:col-span-7 flex flex-col min-h-0">
+              <label className="block text-[11px] font-mono text-[#8a8880] uppercase mb-2.5 flex items-center gap-1.5 shrink-0">
                 <Sparkles className="w-3.5 h-3.5 text-[color:var(--ui-accent)]" />
                 <span>Bibliothèque de médias du site</span>
                 {libraryItems && (
@@ -1874,7 +1880,7 @@ export const VisualInPlaceEditor: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 max-h-56 overflow-y-auto p-1 bg-[#141413] rounded-xl border border-[#222]">
+              <div className="flex-1 min-h-[260px] grid grid-cols-3 sm:grid-cols-4 xl:grid-cols-5 gap-2.5 overflow-y-auto p-2 bg-[#141413] rounded-xl border border-[#222] [scrollbar-width:thin] content-start">
                 {libraryLoading && (
                   <div className="col-span-3 sm:col-span-6 flex items-center justify-center gap-2 py-8 text-xs text-[#555] font-mono">
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -1900,7 +1906,7 @@ export const VisualInPlaceEditor: React.FC = () => {
                       <div
                         key={img.url}
                         onClick={() => setNewImageSrc(img.url)}
-                        className={`relative rounded-xl overflow-hidden h-20 border transition-all cursor-pointer group bg-[#111] select-none ${
+                        className={`relative rounded-xl overflow-hidden h-24 border transition-all cursor-pointer group bg-[#111] select-none ${
                           newImageSrc === img.url
                             ? 'border-[color:var(--ui-accent)] ring-2 ring-[rgba(var(--ui-accent-rgb),0.5)]'
                             : 'border-[#222] hover:border-[#444]'
@@ -1986,10 +1992,11 @@ export const VisualInPlaceEditor: React.FC = () => {
               </div>
 
               {libraryError && (
-                <p className="mt-2 text-[10.5px] font-mono text-[#ff8a8a]">
+                <p className="mt-2 text-[10.5px] font-mono text-[#ff8a8a] shrink-0">
                   Bibliothèque serveur indisponible ({libraryError}) — médias de démonstration affichés.
                 </p>
               )}
+              </div>
             </div>
 
             {/* Dialogue de confirmation de suppression */}
@@ -2029,11 +2036,11 @@ export const VisualInPlaceEditor: React.FC = () => {
             )}
 
       {/* Actions */}
-            <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#222220]">
+            <div className="flex items-center justify-end gap-3 px-7 py-4 border-t border-[#222220] bg-[#111110] shrink-0">
               <button
                 type="button"
                 onClick={() => setActiveImageTarget(null)}
-                className="px-4 py-2.5 text-xs font-mono text-[#8a8880] hover:text-white transition-colors cursor-pointer"
+                className="px-5 py-2.5 rounded-xl border border-[#2b2b28] bg-[#171715] hover:bg-[#222220] text-xs font-mono font-semibold text-[#c7c5be] hover:text-white transition-colors cursor-pointer"
               >
                 Annuler
               </button>
@@ -2041,7 +2048,7 @@ export const VisualInPlaceEditor: React.FC = () => {
                 type="button"
                 onClick={() => void handleApplyImage()}
                 disabled={isApplying}
-                className="flex items-center gap-2 bg-[color:var(--ui-accent)] hover:bg-[color:var(--ui-accent-hover)] disabled:opacity-60 text-[#080808] font-mono font-bold text-xs px-5 py-2.5 rounded-xl transition-all cursor-pointer shadow-[0_0_15px_rgba(var(--ui-accent-rgb),0.25)]"
+                className="flex items-center gap-2 bg-[color:var(--ui-accent)] hover:bg-[color:var(--ui-accent-hover)] disabled:opacity-60 text-[#080808] font-mono font-bold text-xs px-6 py-2.5 rounded-xl transition-all cursor-pointer shadow-[0_0_15px_rgba(var(--ui-accent-rgb),0.25)]"
               >
                 {isApplying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
                 <span>

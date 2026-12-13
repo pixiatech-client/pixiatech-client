@@ -410,19 +410,19 @@
     transform: skew(90deg) rotate(180deg) translate(-50%, -50%);
   }
 
-  .btn:hover::before {
+  .btn:not([data-cms-no-effect="1"]):not([data-cms-styled-id]):hover::before {
     transform: skew(45deg) rotate(180deg) translate(-50%, -50%);
   }
 
-  .btn:hover::after {
+  .btn:not([data-cms-no-effect="1"]):not([data-cms-styled-id]):hover::after {
     transform: skew(45deg) translate(-50%, -50%);
   }
 
-  .btn:hover {
+  .btn:not([data-cms-no-effect="1"]):not([data-cms-styled-id]):hover {
     color: var(--color2);
   }
 
-  .btn:active {
+  .btn:not([data-cms-no-effect="1"]):not([data-cms-styled-id]):active {
     filter: brightness(.7);
     transform: scale(.98);
   }

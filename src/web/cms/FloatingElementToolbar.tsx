@@ -33,6 +33,7 @@ import {
   Zap,
   Ban,
   GripVertical,
+  Upload,
   Undo2,
   Redo2,
   ArrowLeft,
@@ -274,6 +275,10 @@ export const FloatingElementToolbar: React.FC<{
   const [activeAccordion, setActiveAccordion] = useState<'typo' | 'colors' | 'position' | null>('typo');
   const [paletteStateTab, setPaletteStateTab] = useState<'normal' | 'hover' | 'active'>('normal');
   const [effectsPreviewState, setEffectsPreviewState] = useState<'normal' | 'hover' | 'active'>('normal');
+  const [effectsRowPage, setEffectsRowPage] = useState<number>(0);
+  const [uploadingPdf, setUploadingPdf] = useState<boolean>(false);
+  const [effectsCleared, setEffectsCleared] = useState<boolean>(false);
+  const pdfInputRef = useRef<HTMLInputElement>(null);
   const [coords, setCoords] = useState<{ top: number; left: number; placeBelow: boolean } | null>(null);
   const [, setElRectTick] = useState(0);
   
@@ -1995,8 +2000,41 @@ export const FloatingElementToolbar: React.FC<{
           </div>
         )}
 
-        {/* ── Contrôles à l'extrême droite : Auto-save, Enregistrer, Sparkles, Corbeille, Fermer ── */}
+        {/* ── Contrôles à l'extrême droite : Effacer tous les effets, Auto-save, Enregistrer, Sparkles, Corbeille, Fermer ── */}
         <div className="flex items-center gap-1.5 pl-2 ml-auto border-l border-[#2b2b28] shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              switchEffectsPreviewState('normal');
+              setEffectsRowPage(0);
+              commit({
+                buttonEffect: { type: 'none' },
+                hover: undefined,
+                active: undefined,
+              });
+              setEffectsCleared(true);
+              window.setTimeout(() => setEffectsCleared(false), 1800);
+            }}
+            className={`flex items-center gap-1 px-2 py-1 rounded-lg border font-mono text-[10px] font-bold transition-all duration-200 cursor-pointer whitespace-nowrap active:scale-95 ${
+              effectsCleared
+                ? 'border-emerald-500/60 bg-emerald-950/50 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.28)] scale-[1.03]'
+                : 'border-red-500/40 bg-red-950/30 hover:bg-red-900/40 text-red-300 hover:text-red-200'
+            }`}
+            title="Réinitialiser et supprimer toutes les animations, effets au survol et effets au clic sur cet élément"
+          >
+            {effectsCleared ? (
+              <>
+                <Check className="w-3 h-3 text-emerald-400" />
+                <span>Effets effacés</span>
+              </>
+            ) : (
+              <>
+                <Ban className="w-3 h-3" />
+                <span>Effacer tous les effets</span>
+              </>
+            )}
+          </button>
+
           {/* Switch Auto-save — Goo Switch partagé, préférence persistée */}
           <div
             className="flex items-center gap-1.5 px-1"
@@ -2569,6 +2607,65 @@ export const FloatingElementToolbar: React.FC<{
                 className="w-full bg-transparent text-xs text-white font-mono focus:outline-none"
                 title="URL de destination du bouton ou du lien"
               />
+              <input
+                ref={pdfInputRef}
+                type="file"
+                accept="application/pdf,.pdf"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  setUploadingPdf(true);
+                  try {
+                    const dataUrl = await new Promise<string>((resolve, reject) => {
+                      const reader = new FileReader();
+                      reader.onload = () => resolve(String(reader.result || ''));
+                      reader.onerror = () => reject(new Error('Lecture du PDF impossible'));
+                      reader.readAsDataURL(file);
+                    });
+                    const res = await fetch('/api/site-web/upload', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ image: dataUrl, filename: file.name }),
+                    });
+                    const json = (await res.json()) as { success?: boolean; url?: string; message?: string };
+                    if (!res.ok || !json.success || !json.url) {
+                      throw new Error(json.message || 'Échec du téléversement PDF');
+                    }
+                    if (clickableNode && isAnchor) {
+                      clickableNode.setAttribute('href', json.url);
+                      clickableNode.setAttribute('target', '_blank');
+                      clickableNode.setAttribute('rel', 'noopener noreferrer');
+                    }
+                    if (selected.el.tagName === 'A') {
+                      (selected.el as HTMLAnchorElement).setAttribute('href', json.url);
+                      (selected.el as HTMLAnchorElement).setAttribute('target', '_blank');
+                      (selected.el as HTMLAnchorElement).setAttribute('rel', 'noopener noreferrer');
+                    } else {
+                      selected.el.setAttribute('data-href', json.url);
+                      selected.el.setAttribute('data-target', '_blank');
+                    }
+                    commit({ href: json.url, target: '_blank', rel: 'noopener noreferrer' });
+                  } catch (err) {
+                    console.error('[FloatingElementToolbar] PDF upload error:', err);
+                    setSaveState('error');
+                    window.setTimeout(() => setSaveState('idle'), 3000);
+                  } finally {
+                    setUploadingPdf(false);
+                  }
+                }}
+              />
+              <button
+                type="button"
+                disabled={uploadingPdf}
+                onClick={() => pdfInputRef.current?.click()}
+                className="flex items-center gap-1 bg-[#1f1f1d] hover:bg-[#2a2a27] disabled:opacity-60 border border-[#333] hover:border-[color:var(--ui-accent)] rounded px-2 py-0.5 text-[10.5px] text-white font-mono font-bold transition-colors cursor-pointer shrink-0"
+                title="Téléverser un fichier PDF depuis votre ordinateur vers Firebase Storage"
+              >
+                <Upload className="w-3 h-3 text-[color:var(--ui-accent)]" />
+                <span>{uploadingPdf ? 'Envoi…' : 'Téléverser PDF'}</span>
+              </button>
               <select
                 value=""
                 onChange={(e) => {
@@ -2640,29 +2737,59 @@ export const FloatingElementToolbar: React.FC<{
                 )}
               </div>
 
-              {/* Aperçu direct des états sur le bouton */}
-              <div className="flex items-center gap-1 bg-[#0a0a09] p-0.5 rounded-lg border border-[#262624]">
-                {(['normal', 'hover', 'active'] as const).map((st) => (
-                  <button
-                    key={st}
-                    type="button"
-                    onClick={() => switchEffectsPreviewState(st)}
-                    className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold transition-all cursor-pointer ${
-                      effectsPreviewState === st
-                        ? 'bg-[color:var(--ui-accent)] text-[#080808] shadow-sm'
-                        : 'text-[#888] hover:text-white'
-                    }`}
-                    title={`Tester l'état ${st === 'normal' ? 'Normal' : st === 'hover' ? 'Survol (Hover)' : 'Clic (Active)'} sur l'élément réel`}
-                  >
-                    {st === 'normal' ? 'Normal' : st === 'hover' ? 'Survol' : 'Clic'}
-                  </button>
-                ))}
+              {/* Aperçu direct des états sur le bouton + pagination haut/bas */}
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-1 bg-[#0a0a09] p-0.5 rounded-lg border border-[#262624]">
+                  {(['normal', 'hover', 'active'] as const).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => switchEffectsPreviewState(st)}
+                      className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold transition-all cursor-pointer ${
+                        effectsPreviewState === st
+                          ? 'bg-[color:var(--ui-accent)] text-[#080808] shadow-sm'
+                          : 'text-[#888] hover:text-white'
+                      }`}
+                      title={`Tester l'état ${st === 'normal' ? 'Normal' : st === 'hover' ? 'Survol (Hover)' : 'Clic (Active)'} sur l'élément réel`}
+                    >
+                      {st === 'normal' ? 'Normal' : st === 'hover' ? 'Survol' : 'Clic'}
+                    </button>
+                  ))}
+                </div>
+
+                {(() => {
+                  const totalRows = Math.max(1, Math.ceil(BUTTON_EFFECTS_CATALOG.length / 4));
+                  const safeRow = Math.min(effectsRowPage, totalRows - 1);
+                  return (
+                    <div className="flex items-center gap-1 bg-[#0a0a09] px-1 py-0.5 rounded-lg border border-[#262624]">
+                      <button
+                        type="button"
+                        onClick={() => setEffectsRowPage((r) => (r - 1 + totalRows) % totalRows)}
+                        className="px-1.5 py-0.5 rounded text-[10px] font-mono text-[#a0a09a] hover:text-white hover:bg-[#1e1e1b] transition-colors cursor-pointer"
+                        title="Ligne d'effets précédente"
+                      >
+                        ▲
+                      </button>
+                      <span className="font-mono text-[9.5px] text-[#8a8880] px-1 select-none">
+                        {safeRow + 1}/{totalRows}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setEffectsRowPage((r) => (r + 1) % totalRows)}
+                        className="px-1.5 py-0.5 rounded text-[10px] font-mono text-[#a0a09a] hover:text-white hover:bg-[#1e1e1b] transition-colors cursor-pointer"
+                        title="Ligne d'effets suivante"
+                      >
+                        ▼
+                      </button>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
 
-            {/* Grille des effets */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-              {BUTTON_EFFECTS_CATALOG.map((item) => {
+            {/* Grille compacte : 1 seule ligne (4 effets) */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {BUTTON_EFFECTS_CATALOG.slice(effectsRowPage * 4, effectsRowPage * 4 + 4).map((item) => {
                 const isCurrent = (style.buttonEffect?.type || 'none') === item.id;
                 return (
                   <div

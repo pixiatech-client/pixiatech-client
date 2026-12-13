@@ -8864,6 +8864,438 @@
           }
         }
       }
+    },
+    "product__ecrans-led-exterieurs": {
+      "id": "product__ecrans-led-exterieurs",
+      "name": "Nouveau produit 2",
+      "slug": "/web/product/ecrans-led-exterieurs",
+      "updatedAt": "2026-12-13T18:52:45.177Z",
+      "sections": {
+        "next": {
+          "_elements": {
+            "div:2/section:1/div:1/div:2/h2:1": {
+              "text": "Donnons vie à\nvotre affichage. Ça c'est bien je peux je vais prendre ça ça ça marche parfaitement c'est intuitif c'est correct on va prendre cette logique là et la mélanger avec cette ce style là attends voir je vais je vais faire un truc"
+            }
+          }
+        },
+        "specs": {
+          "visible": true,
+          "layout": {
+            "visible": true
+          }
+        },
+        "hero": {
+          "_elements": {
+            "section:1/div:1/div:3/div:2/a:1": {
+              "backgroundColor": "#ff9900",
+              "color": "#19c5f0",
+              "hover": {
+                "backgroundColor": "#e2e1df",
+                "borderRadius": "0px",
+                "borderStyle": "solid",
+                "color": "#409ab0"
+              },
+              "active": {
+                "color": "#eceaea",
+                "backgroundColor": "#ff9900",
+                "borderRadius": "0px",
+                "borderStyle": "solid"
+              },
+              "buttonEffect": {
+                "type": "none"
+              },
+              "fontSize": "13px"
+            },
+            "title": {
+              "offsetX": 19,
+              "offsetY": -20
+            },
+            "section:1/div:1/div:4/div:1/div:1": {
+              "text_fr": "P2.9 à P10.4"
+            },
+            "section:1/div:1/div:4/div:2/div:1": {
+              "text_fr": " 8 000 "
+            },
+            "section:1/div:1/div:4/div:3/div:1": {
+              "text_fr": "IP65 / IP67"
+            },
+            "primaryCta": {
+              "buttonEffect": {
+                "type": "none"
+              }
+            },
+            "section:1/div:1/div:3/div:1/div:2/span:1": {
+              "text_fr": "EXTÉRIEUR"
+            },
+            "section:1/div:1/div:3/div:1/div:2/span:2": {
+              "text_fr": "ENTREPRISES"
+            },
+            "section:1/div:1/div:3/div:1/div:2/span:3": {
+              "text_fr": "COMMERCES"
+            },
+            "section:1/div:1/div:3/div:1/div:2/span:4": {
+              "text_fr": "ESPACES D’ACCUEIL"
+            },
+            "section:1/div:1/div:3/div:1/div:2/span:5": {
+              "text_fr": "ÉVÉNEMENTIEL"
+            },
+            "section:1/div:1/div:1/span:2": {
+              "width": "191px",
+              "text_fr": "ÉCRAN LED EXTÉRIEUR"
+            },
+            "secondaryCta": {
+              "href": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2Festimation-new_star__7__2pcml.pdf?alt=media",
+              "target": "_blank",
+              "rel": "noopener noreferrer",
+              "buttonEffect": {
+                "type": "none"
+              }
+            }
+          },
+          "_i18n": {
+            "title": {
+              "fr": {
+                "value": "QJKSBFJbePXT Fine (template maitre)",
+                "status": "source",
+                "updatedAt": "2026-11-14T15:55:42.400Z",
+                "sourceText": "QJKSBFJbePXT Fine (template maitre)"
+              }
+            }
+          },
+          "title": "QJKSBFJbePXT Fine (template maitre)",
+          "height": 857,
+          "minHeight": 857,
+          "paddingBottom": 56
+        },
+        "fieldwork": {
+          "minHeight": 839,
+          "paddingBottom": 94,
+          "_elements": {
+            "fieldwork-img-0": {
+              "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2FChatGPT_Image_1_sept._2026__12_58_12_argv8.png?alt=media",
+              "mediaType": "image",
+              "overlay": {
+                "enabled": false,
+                "color": "#000000",
+                "opacity": 45,
+                "gradientEnabled": false,
+                "gradientStartColor": "#000000",
+                "gradientStartOpacity": 45,
+                "gradientEndColor": "#000000",
+                "gradientEndOpacity": 85,
+                "gradientDirection": "to bottom"
+              }
+            },
+            "fieldwork-img-1": {
+              "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2FImage_2026-09-09_152541_229_zfd7n.jpg?alt=media",
+              "mediaType": "image",
+              "overlay": {
+                "enabled": false,
+                "color": "#000000",
+                "opacity": 45,
+                "gradientEnabled": false,
+                "gradientStartColor": "#000000",
+                "gradientStartOpacity": 45,
+                "gradientEndColor": "#000000",
+                "gradientEndOpacity": 85,
+                "gradientDirection": "to bottom"
+              },
+              "height": "489px"
+            }
+          }
+        },
+        "overview": {
+          "_elements": {
+            "title": {
+              "width": "717px"
+            },
+            "section:1/div:1/div:4/div:1/div:1": {
+              "text_fr": "7 680 Hz"
+            },
+            "section:1/div:1/div:4/div:1/div:2": {
+              "text_fr": "Un rafraîchissement élevé pour limiter le scintillement."
+            },
+            "section:1/div:1/div:4/div:2/div:1": {
+              "text_fr": "40 mm"
+            },
+            "section:1/div:1/div:4/div:2/div:2": {
+              "text_fr": "Une faible épaisseur pour une intégration discrète."
+            },
+            "section:1/div:1/div:4/div:3/div:1": {
+              "text_fr": "20 kg/m²"
+            },
+            "section:1/div:1/div:4/div:3/div:2": {
+              "text_fr": "Un poids maîtrisé pour les installations fixes."
+            },
+            "section:1/div:1/div:5/div:2/div:1/div:2": {
+              "text_fr": "LED SMD"
+            },
+            "section:1/div:1/div:5/div:2/div:2/div:2": {
+              "text_fr": "PROTECTION GOB"
+            },
+            "section:1/div:1/div:5/div:2/div:1/div:3": {
+              "text_fr": "Des LED conçues pour offrir une forte luminosité, une excellente visibilité et une restitution homogène des couleurs, adaptées aux écrans d'affichage extérieur."
+            },
+            "section:1/div:1/div:5/div:2/div:2/div:3": {
+              "text_fr": "Des modules conçus pour résister aux contraintes extérieures, avec une protection adaptée à l'exposition à la poussière, à l'humidité et aux intempéries."
+            },
+            "description": {
+              "width": "640px",
+              "offsetX": -43,
+              "offsetY": 1,
+              "height": "119px"
+            }
+          },
+          "_i18n": {
+            "title": {
+              "fr": {
+                "value": "Écrans LED extérieurs pour affichage permanent.",
+                "status": "source",
+                "updatedAt": "2026-12-11T09:10:44.604Z",
+                "sourceText": "Écrans LED extérieurs pour affichage permanent."
+              }
+            }
+          },
+          "title": "Écrans LED extérieurs pour affichage permanent."
+        },
+        "features": {
+          "_i18n": {
+            "feature_0_title": {
+              "fr": {
+                "value": "Centres commerciaux & zones commerciales",
+                "status": "source",
+                "updatedAt": "2026-12-11T08:07:14.994Z",
+                "sourceText": "Centres commerciaux & zones commerciales"
+              }
+            },
+            "feature_0_desc": {
+              "fr": {
+                "value": "Des écrans LED pour dynamiser les espaces commerciaux, valoriser les enseignes et diffuser campagnes publicitaires, promotions et contenus visuels.",
+                "status": "source",
+                "updatedAt": "2026-12-11T08:07:23.130Z",
+                "sourceText": "Des écrans LED pour dynamiser les espaces commerciaux, valoriser les enseignes et diffuser campagnes publicitaires, promotions et contenus visuels."
+              }
+            },
+            "feature_1_title": {
+              "fr": {
+                "value": "Collectivités & espaces publics",
+                "status": "source",
+                "updatedAt": "2026-12-11T08:07:33.498Z",
+                "sourceText": "Collectivités & espaces publics"
+              }
+            },
+            "feature_1_desc": {
+              "fr": {
+                "value": "Des écrans LED pour diffuser informations municipales, événements locaux, messages institutionnels et actualités auprès des citoyens.",
+                "status": "source",
+                "updatedAt": "2026-12-11T08:07:41.378Z",
+                "sourceText": "Des écrans LED pour diffuser informations municipales, événements locaux, messages institutionnels et actualités auprès des citoyens."
+              }
+            },
+            "feature_2_title": {
+              "fr": {
+                "value": "Façades & bâtiments",
+                "status": "source",
+                "updatedAt": "2026-12-11T08:07:50.891Z",
+                "sourceText": "Façades & bâtiments"
+              }
+            },
+            "feature_2_desc": {
+              "fr": {
+                "value": "Des écrans LED intégrés aux façades pour valoriser les bâtiments, renforcer la visibilité des entreprises et diffuser une communication extérieure impactante.",
+                "status": "source",
+                "updatedAt": "2026-12-11T08:08:04.108Z",
+                "sourceText": "Des écrans LED intégrés aux façades pour valoriser les bâtiments, renforcer la visibilité des entreprises et diffuser une communication extérieure impactante."
+              }
+            },
+            "feature_3_title": {
+              "fr": {
+                "value": "Hôtellerie, restauration & loisirs",
+                "status": "source",
+                "updatedAt": "2026-12-11T08:08:52.796Z",
+                "sourceText": "Hôtellerie, restauration & loisirs"
+              }
+            },
+            "feature_3_desc": {
+              "fr": {
+                "value": "Des écrans LED pour valoriser les établissements, présenter leurs services, promouvoir leurs offres et améliorer leur visibilité auprès des visiteurs.",
+                "status": "source",
+                "updatedAt": "2026-12-11T08:09:01.644Z",
+                "sourceText": "Des écrans LED pour valoriser les établissements, présenter leurs services, promouvoir leurs offres et améliorer leur visibilité auprès des visiteurs."
+              }
+            },
+            "feature_4_title": {
+              "fr": {
+                "value": "Publicité urbaine & grands axes",
+                "status": "source",
+                "updatedAt": "2026-12-11T08:09:09.685Z",
+                "sourceText": "Publicité urbaine & grands axes"
+              }
+            },
+            "feature_4_desc": {
+              "fr": {
+                "value": "Des solutions LED conçues pour diffuser des campagnes publicitaires visibles, capter l’attention et toucher les publics dans les zones à forte fréquentation.",
+                "status": "source",
+                "updatedAt": "2026-12-11T08:09:25.909Z",
+                "sourceText": "Des solutions LED conçues pour diffuser des campagnes publicitaires visibles, capter l’attention et toucher les publics dans les zones à forte fréquentation."
+              }
+            },
+            "feature_5_title": {
+              "fr": {
+                "value": "Retail & enseignes",
+                "status": "source",
+                "updatedAt": "2026-12-11T08:09:31.519Z",
+                "sourceText": "Retail & enseignes"
+              }
+            },
+            "feature_5_desc": {
+              "fr": {
+                "value": "Des écrans LED extérieurs pour mettre en avant les produits, attirer les passants, promouvoir les offres et renforcer l’identité visuelle des enseignes.",
+                "status": "source",
+                "updatedAt": "2026-12-11T08:10:13.290Z",
+                "sourceText": "Des écrans LED extérieurs pour mettre en avant les produits, attirer les passants, promouvoir les offres et renforcer l’identité visuelle des enseignes."
+              }
+            },
+            "feature_6_title": {
+              "fr": {
+                "value": "Stades & infrastructures sportives",
+                "status": "source",
+                "updatedAt": "2026-12-11T08:09:44.758Z",
+                "sourceText": "Stades & infrastructures sportives"
+              }
+            },
+            "feature_6_desc": {
+              "fr": {
+                "value": "Des écrans LED pour afficher scores, actualités sportives, partenaires, publicités et contenus immersifs au cœur des infrastructures sportives.",
+                "status": "source",
+                "updatedAt": "2026-12-11T08:10:31.669Z",
+                "sourceText": "Des écrans LED pour afficher scores, actualités sportives, partenaires, publicités et contenus immersifs au cœur des infrastructures sportives."
+              }
+            }
+          },
+          "feature_0_title": "Centres commerciaux & zones commerciales",
+          "_elements": {
+            "section:1/div:1/div:2/div:1/div:1/div:1/img:1": {
+              "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2FCentres_commerciaux___zones_commerciales_2xtwr.webp?alt=media",
+              "mediaType": "image",
+              "overlay": {
+                "enabled": false,
+                "color": "#000000",
+                "opacity": 45,
+                "gradientEnabled": false,
+                "gradientStartColor": "#000000",
+                "gradientStartOpacity": 45,
+                "gradientEndColor": "#000000",
+                "gradientEndOpacity": 85,
+                "gradientDirection": "to bottom"
+              }
+            },
+            "section:1/div:1/div:2/div:1/div:1/div:2/img:1": {
+              "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2FCollectivit_s___espaces_publics_75mz7.webp?alt=media",
+              "mediaType": "image",
+              "overlay": {
+                "enabled": false,
+                "color": "#000000",
+                "opacity": 45,
+                "gradientEnabled": false,
+                "gradientStartColor": "#000000",
+                "gradientStartOpacity": 45,
+                "gradientEndColor": "#000000",
+                "gradientEndOpacity": 85,
+                "gradientDirection": "to bottom"
+              }
+            },
+            "section:1/div:1/div:2/div:1/div:1/div:3/img:1": {
+              "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2FFa_ades___b_timents_ac45n.webp?alt=media",
+              "mediaType": "image",
+              "overlay": {
+                "enabled": false,
+                "color": "#000000",
+                "opacity": 45,
+                "gradientEnabled": false,
+                "gradientStartColor": "#000000",
+                "gradientStartOpacity": 45,
+                "gradientEndColor": "#000000",
+                "gradientEndOpacity": 85,
+                "gradientDirection": "to bottom"
+              }
+            },
+            "section:1/div:1/div:2/div:1/div:1/div:4/img:1": {
+              "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2FH_tellerie__restauration___loisirs_cy538.webp?alt=media",
+              "mediaType": "image",
+              "overlay": {
+                "enabled": false,
+                "color": "#000000",
+                "opacity": 45,
+                "gradientEnabled": false,
+                "gradientStartColor": "#000000",
+                "gradientStartOpacity": 45,
+                "gradientEndColor": "#000000",
+                "gradientEndOpacity": 85,
+                "gradientDirection": "to bottom"
+              }
+            },
+            "section:1/div:1/div:2/div:1/div:1/div:5/img:1": {
+              "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2FPublicit__urbaine___grands_axes_7tk7c.webp?alt=media",
+              "mediaType": "image",
+              "overlay": {
+                "enabled": false,
+                "color": "#000000",
+                "opacity": 45,
+                "gradientEnabled": false,
+                "gradientStartColor": "#000000",
+                "gradientStartOpacity": 45,
+                "gradientEndColor": "#000000",
+                "gradientEndOpacity": 85,
+                "gradientDirection": "to bottom"
+              }
+            },
+            "section:1/div:1/div:2/div:1/div:1/div:6/img:1": {
+              "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2FRetail___enseignes_ftjbq.webp?alt=media",
+              "mediaType": "image",
+              "overlay": {
+                "enabled": false,
+                "color": "#000000",
+                "opacity": 45,
+                "gradientEnabled": false,
+                "gradientStartColor": "#000000",
+                "gradientStartOpacity": 45,
+                "gradientEndColor": "#000000",
+                "gradientEndOpacity": 85,
+                "gradientDirection": "to bottom"
+              }
+            },
+            "section:1/div:1/div:2/div:1/div:1/div:7/img:1": {
+              "src": "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/site%2Fcms%2FStades___infrastructures_sportives_f37vf.webp?alt=media",
+              "mediaType": "image",
+              "overlay": {
+                "enabled": false,
+                "color": "#000000",
+                "opacity": 45,
+                "gradientEnabled": false,
+                "gradientStartColor": "#000000",
+                "gradientStartOpacity": 45,
+                "gradientEndColor": "#000000",
+                "gradientEndOpacity": 85,
+                "gradientDirection": "to bottom"
+              }
+            }
+          },
+          "feature_0_desc": "Des écrans LED pour dynamiser les espaces commerciaux, valoriser les enseignes et diffuser campagnes publicitaires, promotions et contenus visuels.",
+          "feature_1_title": "Collectivités & espaces publics",
+          "feature_1_desc": "Des écrans LED pour diffuser informations municipales, événements locaux, messages institutionnels et actualités auprès des citoyens.",
+          "feature_2_title": "Façades & bâtiments",
+          "feature_2_desc": "Des écrans LED intégrés aux façades pour valoriser les bâtiments, renforcer la visibilité des entreprises et diffuser une communication extérieure impactante.",
+          "feature_3_title": "Hôtellerie, restauration & loisirs",
+          "feature_3_desc": "Des écrans LED pour valoriser les établissements, présenter leurs services, promouvoir leurs offres et améliorer leur visibilité auprès des visiteurs.",
+          "feature_4_title": "Publicité urbaine & grands axes",
+          "feature_4_desc": "Des solutions LED conçues pour diffuser des campagnes publicitaires visibles, capter l’attention et toucher les publics dans les zones à forte fréquentation.",
+          "feature_5_title": "Retail & enseignes",
+          "feature_5_desc": "Des écrans LED extérieurs pour mettre en avant les produits, attirer les passants, promouvoir les offres et renforcer l’identité visuelle des enseignes.",
+          "feature_6_title": "Stades & infrastructures sportives",
+          "feature_6_desc": "Des écrans LED pour afficher scores, actualités sportives, partenaires, publicités et contenus immersifs au cœur des infrastructures sportives."
+        }
+      }
     }
   },
   "settings": {
@@ -8878,5 +9310,5 @@
     "backendApiUrl": "/api/site-web",
     "cmsEditorAutoSave": false
   },
-  "updatedAt": "2026-12-12T18:18:12.798Z"
+  "updatedAt": "2026-12-13T18:52:45.846Z"
 }

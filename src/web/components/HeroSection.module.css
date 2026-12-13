@@ -18,7 +18,7 @@
   border-color: var(--accent, #ff9900);
 }
 
-.datasheetCta:hover {
+.datasheetCta:not([data-cms-no-effect="1"]):not([data-cms-styled-id]):hover {
   background: #fff;
   color: #080808;
   border-color: var(--accent, #ff9900);

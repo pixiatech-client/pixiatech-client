@@ -828,7 +828,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ lang = 'FR', onOpenCon
       objectFit: bgFit as React.CSSProperties['objectFit'],
       objectPosition: bgPos,
       display: 'block',
-      pointerEvents: 'none',
+      pointerEvents: isEditing && !isIncoming ? 'auto' : 'none',
+      cursor: isEditing && !isIncoming ? 'pointer' : undefined,
       transform: `translate3d(${(baseOffsetX + bgOffsetX).toFixed(1)}px, ${baseOffsetY}px, 0)`,
       willChange: transition ? 'transform' : undefined,
     };
@@ -844,7 +845,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ lang = 'FR', onOpenCon
           clipPath: wipeClipPath,
           WebkitClipPath: wipeClipPath,
           zIndex: isIncoming ? 2 : 1,
-          pointerEvents: 'none',
+          pointerEvents: isEditing && !isIncoming ? 'auto' : 'none',
           willChange: isIncoming ? 'clip-path' : undefined,
         }}
       >

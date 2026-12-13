@@ -195,6 +195,27 @@ export function withoutLinkStyle(style: Partial<ElementStyle>): ElementStyle {
 }
 
 
+function isLightHexColor(colorStr?: string): boolean {
+  if (!colorStr) return true;
+  const c = colorStr.trim().toLowerCase();
+  if (c === 'white' || c === '#fff' || c === '#ffffff') return true;
+  if (c === 'black' || c === '#000' || c === '#000000' || c === 'transparent') return false;
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c);
+  if (hex) {
+    const raw = hex[1].length === 3 ? hex[1].split('').map((x) => x + x).join('') : hex[1];
+    const n = parseInt(raw, 16);
+    const r = (n >> 16) & 255;
+    const g = (n >> 8) & 255;
+    const b = n & 255;
+    return 0.299 * r + 0.587 * g + 0.114 * b > 145;
+  }
+  const rgb = c.match(/\d+/g);
+  if (rgb && rgb.length >= 3) {
+    return 0.299 * Number(rgb[0]) + 0.587 * Number(rgb[1]) + 0.114 * Number(rgb[2]) > 145;
+  }
+  return true;
+}
+
 /**
  * Gère l'application de la couche visuelle d'overlay par-dessus un média
  */
@@ -275,6 +296,7 @@ export function registerElementDynamicStyles(styledId: string, style: ElementSty
   const hasHover = Boolean(style.hover && Object.keys(style.hover).length > 0);
   const hasActive = Boolean(style.active && Object.keys(style.active).length > 0);
   const hasButtonEffect = Boolean(style.buttonEffect && style.buttonEffect.type && style.buttonEffect.type !== 'none');
+  const hasExplicitNoEffect = style.buttonEffect?.type === 'none';
 
   // Propriétés de l'état Normal qui doivent passer par le stylesheet (pas inline)
   // afin que hover/active puissent les écraser via CSS.
@@ -289,7 +311,7 @@ export function registerElementDynamicStyles(styledId: string, style: ElementSty
 
   const hasNormalOverridable = hasNormalColor || hasNormalBg || hasNormalBorderColor || hasNormalBorderRadius || hasNormalBorderWidth;
 
-  if (!hasHover && !hasActive && !hasNormalOverridable && !hasButtonEffect) {
+  if (!hasHover && !hasActive && !hasNormalOverridable && !hasButtonEffect && !hasExplicitNoEffect) {
     if (dynamicRulesMap.has(styledId)) {
       dynamicRulesMap.delete(styledId);
       updateDynamicStylesheet();
@@ -337,6 +359,19 @@ export function registerElementDynamicStyles(styledId: string, style: ElementSty
     rules += `}\n`;
   }
 
+  // ── Neutralisation explicite si l'utilisateur a choisi « Aucun effet » ──
+  if (hasExplicitNoEffect) {
+    rules += `${base}::before, ${base}::after {\n`;
+    rules += `  content: none !important;\n`;
+    rules += `  display: none !important;\n`;
+    rules += `}\n`;
+    rules += `${baseHover}, ${previewHover}, ${baseActive}, ${previewActive} {\n`;
+    rules += `  transform: none !important;\n`;
+    rules += `  box-shadow: none !important;\n`;
+    rules += `  animation: none !important;\n`;
+    rules += `}\n`;
+  }
+
   // ── Bibliothèque d'effets de boutons (Fonctionnalité 2) ──
   if (hasButtonEffect && style.buttonEffect) {
     const eff = style.buttonEffect;
@@ -344,20 +379,27 @@ export function registerElementDynamicStyles(styledId: string, style: ElementSty
     const duration = eff.duration ?? 300; // ms
     const effectColor = (eff.color?.toUpperCase() === '#C3F910' ? 'var(--accent, var(--ui-accent))' : eff.color) || 'var(--accent, var(--ui-accent))';
     const amp = eff.amplitude ?? 4; // px
+    const needsClip = eff.type === 'shine' || eff.type === 'fill' || eff.type === 'magnetic';
 
     rules += `${base} {\n`;
     rules += `  position: relative !important;\n`;
     rules += `  isolation: isolate !important;\n`;
-    rules += `  overflow: hidden !important;\n`;
+    if (needsClip) rules += `  overflow: hidden !important;\n`;
     rules += `  transition-duration: ${duration}ms !important;\n`;
+    rules += `}\n`;
+    rules += `${base}::before, ${base}::after {\n`;
+    rules += `  content: none !important;\n`;
+    rules += `  display: none !important;\n`;
     rules += `}\n`;
     rules += `${base} > * {\n`;
     rules += `  position: relative !important;\n`;
     rules += `  z-index: 2 !important;\n`;
     rules += `}\n`;
 
-    // Priorité à la couleur de texte personnalisée de l'utilisateur en mode hover
+    // Priorité à la couleur de texte personnalisée de l'utilisateur en mode hover,
+    // sinon contraste automatique (texte foncé sur fond clair, texte clair sur fond foncé).
     const userHoverColor = style.hover?.color;
+    const autoFillContrast = userHoverColor || (isLightHexColor(eff.color || '#C3F910') ? '#080808' : '#ffffff');
 
     switch (eff.type) {
       case 'signature': {
@@ -425,6 +467,7 @@ export function registerElementDynamicStyles(styledId: string, style: ElementSty
         // Deux demi-rideaux se referment derrière le texte depuis la gauche et la droite
         rules += `${base}::before {\n`;
         rules += `  content: '' !important;\n`;
+        rules += `  display: block !important;\n`;
         rules += `  position: absolute !important;\n`;
         rules += `  top: 0 !important;\n`;
         rules += `  bottom: 0 !important;\n`;
@@ -437,6 +480,7 @@ export function registerElementDynamicStyles(styledId: string, style: ElementSty
         rules += `}\n`;
         rules += `${base}::after {\n`;
         rules += `  content: '' !important;\n`;
+        rules += `  display: block !important;\n`;
         rules += `  position: absolute !important;\n`;
         rules += `  top: 0 !important;\n`;
         rules += `  bottom: 0 !important;\n`;
@@ -454,11 +498,11 @@ export function registerElementDynamicStyles(styledId: string, style: ElementSty
         rules += `  width: 51% !important;\n`;
         rules += `}\n`;
         rules += `${baseHover}, ${previewHover} {\n`;
-        rules += `  color: ${userHoverColor || '#080808'} !important;\n`;
+        rules += `  color: ${autoFillContrast} !important;\n`;
         rules += `  box-shadow: 0 0 ${Math.round(intensity * 0.2 + 8)}px ${hexToRgba(eff.color || '#C3F910', 45)} !important;\n`;
         rules += `}\n`;
         rules += `${baseHoverStar}, ${previewHoverStar} {\n`;
-        rules += `  color: ${userHoverColor || '#080808'} !important;\n`;
+        rules += `  color: ${autoFillContrast} !important;\n`;
         rules += `}\n`;
         rules += `${baseActive}, ${previewActive} {\n`;
         rules += `  transform: scale(0.97) !important;\n`;
@@ -471,6 +515,7 @@ export function registerElementDynamicStyles(styledId: string, style: ElementSty
         // Le fond monte du bas vers le haut derrière le texte
         rules += `${base}::before {\n`;
         rules += `  content: '' !important;\n`;
+        rules += `  display: block !important;\n`;
         rules += `  position: absolute !important;\n`;
         rules += `  left: 0 !important;\n`;
         rules += `  right: 0 !important;\n`;
@@ -485,12 +530,12 @@ export function registerElementDynamicStyles(styledId: string, style: ElementSty
         rules += `  height: 100% !important;\n`;
         rules += `}\n`;
         rules += `${baseHover}, ${previewHover} {\n`;
-        rules += `  color: ${userHoverColor || '#080808'} !important;\n`;
+        rules += `  color: ${autoFillContrast} !important;\n`;
         rules += `  border-color: ${effectColor} !important;\n`;
         rules += `  box-shadow: 0 0 ${Math.round(intensity * 0.25 + 6)}px ${hexToRgba(eff.color || '#C3F910', 40)} !important;\n`;
         rules += `}\n`;
         rules += `${baseHoverStar}, ${previewHoverStar} {\n`;
-        rules += `  color: ${userHoverColor || '#080808'} !important;\n`;
+        rules += `  color: ${autoFillContrast} !important;\n`;
         rules += `}\n`;
         rules += `${baseActive}, ${previewActive} {\n`;
         rules += `  transform: scale(0.97) !important;\n`;
@@ -504,13 +549,13 @@ export function registerElementDynamicStyles(styledId: string, style: ElementSty
         const sc = (1 + (amp / 100) * (intensity / 50)).toFixed(3);
         rules += `${baseHover}, ${previewHover} {\n`;
         rules += `  background: linear-gradient(90deg, ${effectColor}, #00e5ff, #ff6ec7) !important;\n`;
-        rules += `  color: ${userHoverColor || '#080808'} !important;\n`;
+        rules += `  color: ${autoFillContrast} !important;\n`;
         rules += `  border-color: transparent !important;\n`;
         rules += `  transform: scale(${sc}) !important;\n`;
         rules += `  box-shadow: 0 0 ${Math.round(intensity * 0.3 + 10)}px rgba(var(--ui-accent-rgb), 0.5) !important;\n`;
         rules += `}\n`;
         rules += `${baseHoverStar}, ${previewHoverStar} {\n`;
-        rules += `  color: ${userHoverColor || '#080808'} !important;\n`;
+        rules += `  color: ${autoFillContrast} !important;\n`;
         rules += `}\n`;
         rules += `${baseActive}, ${previewActive} {\n`;
         rules += `  transform: scale(0.98) !important;\n`;
@@ -526,11 +571,9 @@ export function registerElementDynamicStyles(styledId: string, style: ElementSty
         rules += `  border: 2px solid transparent !important;\n`;
         rules += `  background: linear-gradient(#0e0e0d, #0e0e0d) padding-box, linear-gradient(90deg, ${effectColor}, #00e5ff, #ff6ec7, ${effectColor}) border-box !important;\n`;
         rules += `  box-shadow: 0 0 ${glowB}px ${hexToRgba(eff.color || '#C3F910', 60)}, inset 0 0 8px ${hexToRgba(eff.color || '#C3F910', 25)} !important;\n`;
-        if (userHoverColor) rules += `  color: ${userHoverColor} !important;\n`;
+        rules += `  color: ${userHoverColor || '#ffffff'} !important;\n`;
         rules += `}\n`;
-        if (userHoverColor) {
-          rules += `${baseHoverStar}, ${previewHoverStar} { color: ${userHoverColor} !important; }\n`;
-        }
+        rules += `${baseHoverStar}, ${previewHoverStar} { color: ${userHoverColor || '#ffffff'} !important; }\n`;
         rules += `${baseActive}, ${previewActive} {\n`;
         rules += `  transform: scale(0.98) !important;\n`;
         rules += `}\n`;
@@ -582,6 +625,7 @@ export function registerElementDynamicStyles(styledId: string, style: ElementSty
         // Déplacement subtil vers le curseur et shimmer latéral
         rules += `${base}::after {\n`;
         rules += `  content: '' !important;\n`;
+        rules += `  display: block !important;\n`;
         rules += `  position: absolute !important;\n`;
         rules += `  top: 0 !important;\n`;
         rules += `  left: -100% !important;\n`;
@@ -615,6 +659,7 @@ export function registerElementDynamicStyles(styledId: string, style: ElementSty
         const lineH = Math.max(2, Math.round(amp / 2));
         rules += `${base}::after {\n`;
         rules += `  content: '' !important;\n`;
+        rules += `  display: block !important;\n`;
         rules += `  position: absolute !important;\n`;
         rules += `  bottom: 3px !important;\n`;
         rules += `  left: 0 !important;\n`;
@@ -627,6 +672,7 @@ export function registerElementDynamicStyles(styledId: string, style: ElementSty
         rules += `}\n`;
         rules += `${base}::before {\n`;
         rules += `  content: '' !important;\n`;
+        rules += `  display: block !important;\n`;
         rules += `  position: absolute !important;\n`;
         rules += `  bottom: 0px !important;\n`;
         rules += `  right: 0 !important;\n`;
@@ -669,10 +715,16 @@ export function registerElementDynamicStyles(styledId: string, style: ElementSty
   // ── État Hover ──
   if (hasHover && style.hover) {
     const h = style.hover;
+    const resolvedHoverBg = h.backgroundColor ? resolveThemeColor(h.backgroundColor) : undefined;
+    const autoHoverText = h.color
+      ? resolveThemeColor(h.color)
+      : resolvedHoverBg
+        ? (isLightHexColor(resolvedHoverBg) ? '#080808' : '#ffffff')
+        : undefined;
     rules += `${baseHover}, ${previewHover} {\n`;
-    if (h.color) rules += `  color: ${h.color} !important;\n`;
-    if (h.backgroundColor) rules += `  background-color: ${h.backgroundColor} !important;\n`;
-    if (h.borderColor) rules += `  border-color: ${h.borderColor} !important;\n`;
+    if (autoHoverText) rules += `  color: ${autoHoverText} !important;\n`;
+    if (resolvedHoverBg) rules += `  background-color: ${resolvedHoverBg} !important;\n`;
+    if (h.borderColor) rules += `  border-color: ${resolveThemeColor(h.borderColor)} !important;\n`;
     if (h.borderWidth) {
       rules += `  border-width: ${h.borderWidth} !important;\n`;
       rules += `  border-style: ${h.borderStyle || 'solid'} !important;\n`;
@@ -680,7 +732,7 @@ export function registerElementDynamicStyles(styledId: string, style: ElementSty
     if (h.borderRadius) rules += `  border-radius: ${h.borderRadius} !important;\n`;
     rules += `}\n`;
     // Propagation aux enfants textuels (span, strong, em, a, p, etc.)
-    if (h.color) {
+    if (autoHoverText) {
       rules += `${baseHoverStar}, ${previewHoverStar} { color: inherit !important; }\n`;
     }
   }
@@ -997,7 +1049,14 @@ export function applyElementStyle(el: HTMLElement, style: ElementStyle, lang?: s
   const styledId = elementStyledId || el.getAttribute('data-cms-styled-id');
   const hasOverridableNormal = Boolean(style.color || style.backgroundColor || style.borderColor || style.borderRadius || style.borderWidth);
   const hasButtonEffect = Boolean(style.buttonEffect && style.buttonEffect.type && style.buttonEffect.type !== 'none');
-  const shouldRegister = Boolean(style.hover || style.active) || hasOverridableNormal || hasButtonEffect;
+  const hasExplicitNoEffect = style.buttonEffect?.type === 'none';
+  const shouldRegister = Boolean(style.hover || style.active) || hasOverridableNormal || hasButtonEffect || hasExplicitNoEffect;
+
+  if (hasExplicitNoEffect) {
+    el.setAttribute('data-cms-no-effect', '1');
+  } else {
+    el.removeAttribute('data-cms-no-effect');
+  }
 
   const effectiveStyledId = styledId || `cms_el_${Math.random().toString(36).slice(2, 9)}`;
 

@@ -5,7 +5,8 @@ import { getStorage } from 'firebase-admin/storage';
 
 export const dynamic = 'force-dynamic';
 
-const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 Mo
+const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 Mo (images)
+const MAX_PDF_BYTES = 25 * 1024 * 1024; // 25 Mo (PDF)
 const ALLOWED_MIME: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/jpg': 'jpg',
@@ -13,6 +14,7 @@ const ALLOWED_MIME: Record<string, string> = {
   'image/webp': 'webp',
   'image/gif': 'gif',
   'image/svg+xml': 'svg',
+  'application/pdf': 'pdf',
 };
 
 /**
@@ -92,9 +94,10 @@ export async function POST(request: NextRequest) {
   if (buffer.byteLength === 0) {
     return NextResponse.json({ success: false, message: 'Image vide.' }, { status: 400 });
   }
-  if (buffer.byteLength > MAX_FILE_BYTES) {
+  const maxBytes = contentType === 'application/pdf' ? MAX_PDF_BYTES : MAX_FILE_BYTES;
+  if (buffer.byteLength > maxBytes) {
     return NextResponse.json(
-      { success: false, message: `Image trop volumineuse (max ${MAX_FILE_BYTES / 1024 / 1024} Mo).` },
+      { success: false, message: `Fichier trop volumineux (max ${Math.round(maxBytes / (1024 * 1024))} Mo).` },
       { status: 413 }
     );
   }
