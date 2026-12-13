@@ -1002,7 +1002,9 @@ export function applyElementStyle(el: HTMLElement, style: ElementStyle, lang?: s
   const effectiveStyledId = styledId || `cms_el_${Math.random().toString(36).slice(2, 9)}`;
 
   // Application de l'overlay personnalisé pour les images et médias (Fonctionnalité 1)
-  applyImageOverlay(el, style.overlay, effectiveStyledId);
+  if (!reactManaged.includes('overlay')) {
+    applyImageOverlay(el, style.overlay, effectiveStyledId);
+  }
 
   // Gestion de l'effet magnétique interactif (Fonctionnalité 2)
   if (style.buttonEffect?.type === 'magnetic') {

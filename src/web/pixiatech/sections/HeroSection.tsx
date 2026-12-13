@@ -69,6 +69,50 @@ function parseColorLum(colorStr?: string): number | null {
   return null;
 }
 
+function hexToRgba(hex: string, opacityPct: number): string {
+  const clean = (hex || '#000000').replace('#', '').trim();
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+  const n = /^[0-9a-f]{6}$/i.test(full) ? parseInt(full, 16) : 0;
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  const a = Math.max(0, Math.min(1, opacityPct / 100));
+  return `rgba(${r}, ${g}, ${b}, ${a.toFixed(2)})`;
+}
+
+function buildOverlayStyle(
+  overlay: Record<string, unknown> | undefined,
+  fallbackPct = 0
+): React.CSSProperties | null {
+  if (overlay && typeof overlay === 'object') {
+    if (overlay.enabled === false) {
+      return fallbackPct > 0
+        ? { backgroundColor: `rgba(8,8,8,${(fallbackPct / 100).toFixed(2)})` }
+        : null;
+    }
+    if (overlay.enabled === true) {
+      if (overlay.gradientEnabled) {
+        const dir = typeof overlay.gradientDirection === 'string' ? overlay.gradientDirection : 'to bottom';
+        const c1 = hexToRgba(
+          typeof overlay.gradientStartColor === 'string' ? overlay.gradientStartColor : '#000000',
+          typeof overlay.gradientStartOpacity === 'number' ? overlay.gradientStartOpacity : 45
+        );
+        const c2 = hexToRgba(
+          typeof overlay.gradientEndColor === 'string' ? overlay.gradientEndColor : '#000000',
+          typeof overlay.gradientEndOpacity === 'number' ? overlay.gradientEndOpacity : 85
+        );
+        return { backgroundImage: `linear-gradient(${dir}, ${c1}, ${c2})` };
+      }
+      const color = typeof overlay.color === 'string' ? overlay.color : '#000000';
+      const opacity = typeof overlay.opacity === 'number' ? overlay.opacity : 45;
+      return { backgroundColor: hexToRgba(color, opacity) };
+    }
+  }
+  return fallbackPct > 0
+    ? { backgroundColor: `rgba(8,8,8,${(fallbackPct / 100).toFixed(2)})` }
+    : null;
+}
+
 export const HeroSection: React.FC<HeroSectionProps> = ({ lang = 'FR', onOpenConsultation }) => {
   const router = useRouter();
   const { pages, currentLang, isEditing, isAdmin } = useCms();
@@ -768,6 +812,10 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ lang = 'FR', onOpenCon
     const baseOffsetY = typeof elBg?.offsetY === 'number' ? elBg.offsetY : 0;
     const bgFit = (typeof elBg?.objectFit === 'string' && elBg.objectFit) || slide.bgFit || 'cover';
     const bgPos = (typeof elBg?.objectPosition === 'string' && elBg.objectPosition) || slide.bgPosition || '50% 50%';
+    const bgOverlayStyle = buildOverlayStyle(
+      elBg?.overlay as Record<string, unknown> | undefined,
+      overlayPct
+    );
 
     const mediaStyle: React.CSSProperties = {
       position: 'absolute',
@@ -809,7 +857,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ lang = 'FR', onOpenCon
               muted
               playsInline
               data-image-key={!isIncoming ? `slide_${slide.id}_bgImage` : undefined}
-              data-cms-react-managed="src,layout"
+              data-cms-react-managed="src,layout,overlay"
               style={mediaStyle}
             />
           ) : (
@@ -819,16 +867,16 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ lang = 'FR', onOpenCon
               alt=""
               draggable={false}
               data-image-key={!isIncoming ? `slide_${slide.id}_bgImage` : undefined}
-              data-cms-react-managed="src,layout"
+              data-cms-react-managed="src,layout,overlay"
               style={mediaStyle}
             />
           ))}
-        {overlayPct > 0 && (
+        {bgOverlayStyle && (
           <div
             style={{
               position: 'absolute',
               inset: 0,
-              backgroundColor: `rgba(8,8,8,${(overlayPct / 100).toFixed(2)})`,
+              ...bgOverlayStyle,
               pointerEvents: 'none',
             }}
           />
