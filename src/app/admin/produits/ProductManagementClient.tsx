@@ -20,6 +20,8 @@ import {
   Menu, Send, Navigation, ZoomIn, ZoomOut, Minus as MinusIcon, Unlink
 } from 'lucide-react';
 import LiquidLoader from '@/components/LiquidLoader';
+import { HistoryDrawer } from '@/components/admin/HistoryDrawer';
+import { recordAuditEventAction } from '@/app/admin/actions';
 import { cn, normalizeSearchText } from '@/lib/utils';
 import { mergeVariantValues, ensureCharacteristicVariant } from '@/lib/characteristic-variants';
 import {
@@ -829,7 +831,8 @@ const ProductListItem = ({
   onDeleteProduct,
   setDeletingId,
   deletingId,
-  dragEnabled = true
+  dragEnabled = true,
+  onOpenHistory
 }: any) => {
   const { t } = useI18n();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: product.id, disabled: !dragEnabled });
@@ -976,6 +979,16 @@ const ProductListItem = ({
       </div>
 
       <div className="flex items-center gap-1 shrink-0">
+        {onOpenHistory && (
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); onOpenHistory(product); }}
+            className="p-2 text-blue-500 hover:text-blue-400 transition-colors"
+            title="Historique & traçabilité"
+          >
+            <History className="w-4 h-4" />
+          </button>
+        )}
         <button
           onClick={(e) => { e.stopPropagation(); onEditProduct(product); }}
           className="p-2 text-slate-400 hover:text-[#a3e635] transition-colors"
@@ -4812,6 +4825,7 @@ const GestionProduits = ({
   const [isSortOpen, setIsSortOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<any>(null);
+  const [historyProduct, setHistoryProduct] = useState<{ id: string; title: string } | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [emblaRef, emblaApi] = useEmblaCarousel({
     align: 'center',
@@ -5208,7 +5222,7 @@ const GestionProduits = ({
           <SortableContext items={paginatedProducts.map(p => p.id)}>
             <div className="space-y-4">
               {paginatedProducts.map((product) => (
-                <ProductListItem key={product.id} product={product} selectedIds={selectedIds} toggleSelect={toggleSelect} onEditProduct={onEditProduct} onDuplicateProduct={onDuplicateProduct} onDeleteProduct={onDeleteProduct} setDeletingId={setDeletingId} deletingId={deletingId} dragEnabled={sortBy === 'manual'} />
+                <ProductListItem key={product.id} product={product} selectedIds={selectedIds} toggleSelect={toggleSelect} onEditProduct={onEditProduct} onDuplicateProduct={onDuplicateProduct} onDeleteProduct={onDeleteProduct} setDeletingId={setDeletingId} deletingId={deletingId} dragEnabled={sortBy === 'manual'} onOpenHistory={(p: any) => setHistoryProduct({ id: p.id, title: p.name || p.title || p.id })} />
               ))}
             </div>
           </SortableContext>
@@ -5236,6 +5250,13 @@ const GestionProduits = ({
         }}
         totalItems={filteredProducts.length}
         itemsPerPage={itemsPerPage}
+      />
+      <HistoryDrawer
+        open={Boolean(historyProduct)}
+        onClose={() => setHistoryProduct(null)}
+        documentId={historyProduct?.id || null}
+        documentType="product"
+        documentTitle={historyProduct?.title}
       />
     </div>
   );
@@ -5657,6 +5678,7 @@ export default function ProductManagementClient() {
 
   const [products, setProducts] = useState<any[]>([]);
   const [editingProduct, setEditingProduct] = useState<any>(null);
+  const [historyProduct, setHistoryProduct] = useState<{ id: string; title: string } | null>(null);
   const [copyModalOpen, setCopyModalOpen] = useState(false);
   const [copyTargetSpace, setCopyTargetSpace] = useState<'boutique' | 'configuration'>('configuration');
   const [isCopying, setIsCopying] = useState(false);
@@ -6461,13 +6483,31 @@ export default function ProductManagementClient() {
       if (editingProduct) {
         console.log("Updating product:", editingProduct.id, productData);
         await updateDoc(doc(db, prodCol, editingProduct.id), productData);
+        void recordAuditEventAction({
+          documentId: editingProduct.id,
+          documentType: 'product',
+          documentLabel: productName,
+          actionType: 'update',
+          actionLabel: 'Modification du produit',
+          details: `Produit "${productName}" mis à jour`,
+          module: 'produits',
+        });
         toast({
           title: t('admin.productManagement.productUpdated'),
           description: t('admin.productManagement.productUpdatedDesc', { name: productName }),
           variant: "success"
         });
       } else {
-        await addDoc(collection(db, prodCol), productData);
+        const createdRef = await addDoc(collection(db, prodCol), productData);
+        void recordAuditEventAction({
+          documentId: createdRef.id,
+          documentType: 'product',
+          documentLabel: productName,
+          actionType: 'create',
+          actionLabel: 'Création du produit',
+          details: `Produit "${productName}" créé`,
+          module: 'produits',
+        });
         toast({
           title: t('admin.productManagement.productAdded'),
           description: t('admin.productManagement.productAddedDesc', { name: productName }),

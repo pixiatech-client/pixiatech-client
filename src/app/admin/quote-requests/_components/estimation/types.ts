@@ -76,5 +76,6 @@ export interface Estimation {
   delayDays?: number;
   lastDelayNotificationDay?: number;
   previousStatus?: string;
+  hasHistory?: boolean;
 }
 

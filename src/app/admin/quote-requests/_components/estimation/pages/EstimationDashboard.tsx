@@ -135,6 +135,7 @@ function quoteToEstimation(q: QuoteRequest, t: (key: string, options?: Record<st
      delayDays: (q as any).delayDays,
      lastDelayNotificationDay: (q as any).lastDelayNotificationDay,
      previousStatus: (q as any).previousStatus,
+     hasHistory: Boolean((q as any).hasHistory),
    };
 }
 

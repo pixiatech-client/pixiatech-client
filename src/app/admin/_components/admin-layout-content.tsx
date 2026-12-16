@@ -63,6 +63,8 @@ import { ResetApplicationDialog } from './ResetApplicationDialog';
 import { AboutApplicationDialog } from './AboutApplicationDialog';
 import { VersionUpdateDialog } from '@/components/VersionUpdateDialog';
 import { APP_VERSION } from '@/lib/build-info';
+import { useRolePreview } from '@/contexts/RolePreviewContext';
+import { RolePreviewSwitcher } from '@/components/admin/RolePreviewSwitcher';
 import { isVersionNewer } from '@/lib/version';
 import LiquidLoader from '@/components/LiquidLoader';
 import { FullscreenToggle } from '@/components/ui/FullscreenToggle';
@@ -512,8 +514,8 @@ const SidebarContentWrapper = ({ children, pageTitle, pageSubtitle, headerColor,
 
             <div className="flex items-center justify-end gap-3">
 
-              {/* Module PIXIATECH SITE WEB / ADMIN toggle */}
-              {roleId === 'admin' && (
+              {/* Module PIXIATECH SITE WEB / ADMIN toggle (Administrateur uniquement) */}
+              {roleId === 'admin' && role === UserRoleEnum.ADMINISTRATEUR && (
                 <button
                   type="button"
                   onMouseEnter={() => { try { router.prefetch(isSiteWeb ? '/admin' : '/admin/site-web/analytics'); } catch {} }}
@@ -764,19 +766,22 @@ const SidebarContentWrapper = ({ children, pageTitle, pageSubtitle, headerColor,
               </div>
 
               {userProfile && (
-                <div className="relative group/profile">
-                  <button
-                    onClick={() => setIsProfileOpen(!isProfileOpen)}
-                    className="flex items-center p-0.5 rounded-full hover:ring-2 hover:ring-blue-500 transition-all outline-none"
-                  >
-                    <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-white shadow-sm relative">
-                      <img
-                        src={getAvatarUrl(userProfile.photoURL, userProfile.role, userProfile.displayName)}
-                        alt={userProfile.displayName}
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                  </button>
+                <div className="flex items-center gap-2.5">
+                  <RolePreviewSwitcher />
+                  <div className="relative group/profile">
+                    <button
+                      onClick={() => setIsProfileOpen(!isProfileOpen)}
+                      className="flex items-center p-0.5 rounded-full hover:ring-2 hover:ring-blue-500 transition-all outline-none"
+                    >
+                      <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-white shadow-sm relative">
+                        <img
+                          src={getAvatarUrl(userProfile.photoURL, userProfile.role, userProfile.displayName)}
+                          alt={userProfile.displayName}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -1121,20 +1126,21 @@ export function AdminLayoutContent({ children }: { children: React.ReactNode }) 
     fetchData();
   }, [fetchData]);
 
-  useEffect(() => {
-    if (userProfile) {
-      const role = userProfile.role as 'admin' | 'fournisseur' | 'commercial';
+  const { effectiveAdminRole } = useRolePreview();
+  const effectiveRole = (effectiveAdminRole || userProfile?.role) as 'admin' | 'fournisseur' | 'commercial' | undefined;
 
-      // Check route permissions
-      if (!canAccessRoute(role, pathname)) {
-        if (role === 'admin') {
+  useEffect(() => {
+    if (userProfile && effectiveRole) {
+      // Check route permissions against the active preview/real role
+      if (!canAccessRoute(effectiveRole, pathname)) {
+        if (effectiveRole === 'admin') {
           router.push('/admin');
         } else {
           router.push('/admin/quote-requests');
         }
       }
     }
-  }, [pathname, userProfile, router]);
+  }, [pathname, userProfile, effectiveRole, router]);
 
   const childrenWithProps = useMemo(() => {
     return React.Children.map(children, (child) => {
@@ -1152,13 +1158,13 @@ export function AdminLayoutContent({ children }: { children: React.ReactNode }) 
   }, [children, fetchData]);
 
   const buildMainNavItems = () => {
-    if (userProfile?.role === 'fournisseur') {
+    if (effectiveRole === 'fournisseur') {
       return [
         { href: '/admin', label: t('admin.dashboard'), icon: LayoutGrid, exact: true, color: 'text-blue-500', subtitle: t('admin.dashboardSubtitle') },
         { href: '/admin/quote-requests', label: t('admin.estimations'), icon: ListTodo, exact: false, color: 'text-orange-500', subtitle: t('admin.estimationsSubtitle') },
       ];
     }
-    if (userProfile?.role === 'commercial') {
+    if (effectiveRole === 'commercial') {
       return [
         { href: '/admin', label: t('admin.dashboard'), icon: LayoutGrid, exact: true, color: 'text-blue-500', subtitle: t('admin.dashboardSubtitle') },
         { href: '/admin/quote-requests', label: t('admin.estimations'), icon: ListTodo, exact: false, color: 'text-orange-500', subtitle: t('admin.estimationsSubtitle') },
@@ -1222,7 +1228,7 @@ export function AdminLayoutContent({ children }: { children: React.ReactNode }) 
       activeSettingsSection={activeSettingsSection}
       onSettingsSectionChange={handleSettingsSectionChange}
       isSettingsPage={isSettingsPage}
-      role={userProfile?.role ? mapRoleToUserRoleEnum(userProfile.role) : undefined}
+      role={effectiveRole ? mapRoleToUserRoleEnum(effectiveRole) : undefined}
       onOpenAccountDrawer={() => { }}
       initialSettings={settings}
     />

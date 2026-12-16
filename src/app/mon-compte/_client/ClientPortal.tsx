@@ -5,6 +5,9 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { CheckCircle2, XCircle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/contexts/CartContext';
+import { useRolePreview } from '@/contexts/RolePreviewContext';
+import { AssistanceAccountSelector } from '@/components/admin/RolePreviewSwitcher';
+import { useUser } from '@/firebase';
 import type {
   UserProfile,
   Order,
@@ -61,6 +64,10 @@ const EMPTY_USER: UserProfile = {
 export function ClientPortal({ initialTab, initialDisputeId }: ClientPortalProps) {
   const router = useRouter();
   const { addItem } = useCart();
+  const { canPreviewSpaces, previewRole, assistanceSession } = useRolePreview();
+  const { userProfile } = useUser();
+  const isAdminUserPreview = Boolean(canPreviewSpaces && previewRole === 'user');
+  const isClientAssistanceActive = Boolean(canPreviewSpaces && assistanceSession?.targetType === 'client');
 
   // Session lifecycle: 'loading' | 'authenticated' | 'expired'
   const [sessionState, setSessionState] = useState<'loading' | 'authenticated' | 'expired'>('loading');
@@ -233,14 +240,38 @@ export function ClientPortal({ initialTab, initialDisputeId }: ClientPortalProps
           }));
 
           refreshData();
+        } else if (isAdminUserPreview) {
+          // Admin previewing the user/client interface without a separate customer session
+          setSessionState('authenticated');
+          setUser((prev) => ({
+            ...prev,
+            id: userProfile?.uid || 'admin-preview',
+            name: userProfile?.displayName || 'Aperçu Utilisateur',
+            email: userProfile?.email || '',
+            avatarUrl: userProfile?.photoURL || '',
+            emailVerified: true,
+            role: 'client',
+          }));
         } else {
           // Not logged in or session invalid — clear everything and show the login screen.
           expireSession();
         }
       })
       .catch(() => {
-        // Session status lookup failed — do not fabricate data, show login screen.
-        if (isMounted) {
+        if (!isMounted) return;
+        if (isAdminUserPreview) {
+          setSessionState('authenticated');
+          setUser((prev) => ({
+            ...prev,
+            id: userProfile?.uid || 'admin-preview',
+            name: userProfile?.displayName || 'Aperçu Utilisateur',
+            email: userProfile?.email || '',
+            avatarUrl: userProfile?.photoURL || '',
+            emailVerified: true,
+            role: 'client',
+          }));
+        } else {
+          // Session status lookup failed — do not fabricate data, show login screen.
           expireSession();
         }
       });
@@ -248,12 +279,12 @@ export function ClientPortal({ initialTab, initialDisputeId }: ClientPortalProps
     return () => {
       isMounted = false;
     };
-  }, [refreshData, expireSession]);
+  }, [refreshData, expireSession, isAdminUserPreview, isClientAssistanceActive, assistanceSession?.targetId, userProfile]);
 
   // Gentle polling every 15 seconds to keep invoices and disputes up to date with admin replies.
-  // Only runs while the session is authenticated.
+  // Only runs while the session is authenticated (skipped in admin preview mode).
   useEffect(() => {
-    if (sessionState !== 'authenticated') return;
+    if (sessionState !== 'authenticated' || (isAdminUserPreview && !isClientAssistanceActive)) return;
     const timer = setInterval(() => {
       refreshData();
     }, 15000);
@@ -630,6 +661,14 @@ export function ClientPortal({ initialTab, initialDisputeId }: ClientPortalProps
 
   return (
     <div className="w-full flex min-h-screen flex-col bg-[#080A0B] font-sans text-neutral-100 antialiased selection:bg-[color:var(--ui-accent)] selection:text-black">
+      {(isAdminUserPreview || isClientAssistanceActive) && (
+        <div className="max-w-[1536px] w-full mx-auto px-4 sm:px-6 pt-4">
+          <AssistanceAccountSelector
+            targetType="client"
+            defaultExpanded={!isClientAssistanceActive}
+          />
+        </div>
+      )}
       {/* 1. Header (Identique aux captures) */}
       <Header
         user={user}

@@ -8,8 +8,10 @@ import {
   ImageOff, CircleDollarSign, Building2, Users, Timer, Box,
   Euro, RotateCcw, Trash2, Archive, Eye,
   CalendarRange, Check, User, Clock, Send, Phone, MessageSquare,
-  DollarSign, ExternalLink, Truck,
+  DollarSign, ExternalLink, Truck, History,
 } from 'lucide-react';
+import { HistoryDrawer } from '@/components/admin/HistoryDrawer';
+import { recordAuditEventAction } from '@/app/admin/actions';
 import { getSaleOrders, updateSaleOrder, deleteSaleOrder, type SaleOrder, type SaleStatus } from '@/lib/sale-orders';
 import { getRentalOrders, updateRentalOrder, deleteRentalOrder, type RentalOrder, type RentalStatus } from '@/lib/rental-orders';
 import { formatPrice } from '@/lib/boutique-data';
@@ -408,6 +410,7 @@ export default function BoutiquePage() {
   const [quoteRequests, setQuoteRequests] = useState<QuoteRequest[]>([]);
   const [quoteStatus, setQuoteStatus] = useState<QuoteRequestStatus | 'all'>('all');
   const [detailQuote, setDetailQuote] = useState<QuoteRequest | null>(null);
+  const [historyDoc, setHistoryDoc] = useState<{ id: string; title: string; type: 'order' | 'estimation' } | null>(null);
   const [quoteSupplierPrice, setQuoteSupplierPrice] = useState('');
   const [quoteFinalPrice, setQuoteFinalPrice] = useState('');
   const [quoteUpdating, setQuoteUpdating] = useState<string | null>(null);
@@ -520,8 +523,20 @@ export default function BoutiquePage() {
   const handleSaleAction = async (id: string, status: SaleStatus) => {
     setUpdating(id);
     try {
+      const prev = saleOrders.find(o => o.id === id);
       await updateSaleOrder(id, { status });
-      setSaleOrders(prev => prev.map(o => o.id === id ? { ...o, status } : o));
+      setSaleOrders(prevOrders => prevOrders.map(o => o.id === id ? { ...o, status } : o));
+      void recordAuditEventAction({
+        documentId: id,
+        documentType: 'order',
+        documentLabel: `Commande Vente #${id.substring(0, 8)}`,
+        actionType: status === 'archive' ? 'archive' : status === 'corbeille' ? 'cancel' : 'status_change',
+        actionLabel: status === 'archive' ? 'Archivage de la commande' : status === 'corbeille' ? 'Annulation / Corbeille' : 'Changement de statut commande',
+        previousStatus: prev?.status || null,
+        newStatus: status,
+        details: `Statut commande vente modifié : ${prev?.status || '—'} → ${status}`,
+        module: 'boutique',
+      });
       toast.success('Statut mis à jour');
     } catch {
       toast.error('Erreur lors de la mise à jour');
@@ -532,8 +547,20 @@ export default function BoutiquePage() {
   const handleRentalAction = async (id: string, status: RentalStatus) => {
     setUpdating(id);
     try {
+      const prev = rentalOrders.find(o => o.id === id);
       await updateRentalOrder(id, { status });
-      setRentalOrders(prev => prev.map(o => o.id === id ? { ...o, status } : o));
+      setRentalOrders(prevOrders => prevOrders.map(o => o.id === id ? { ...o, status } : o));
+      void recordAuditEventAction({
+        documentId: id,
+        documentType: 'order',
+        documentLabel: `Commande Location #${id.substring(0, 8)}`,
+        actionType: status === 'validated' ? 'validate' : status === 'cancelled' || status === 'corbeille' ? 'cancel' : 'status_change',
+        actionLabel: status === 'validated' ? 'Validation commande location' : status === 'cancelled' || status === 'corbeille' ? 'Annulation commande location' : 'Changement de statut location',
+        previousStatus: prev?.status || null,
+        newStatus: status,
+        details: `Statut commande location modifié : ${prev?.status || '—'} → ${status}`,
+        module: 'boutique',
+      });
       toast.success('Statut mis à jour');
     } catch {
       toast.error('Erreur lors de la mise à jour');
@@ -1141,6 +1168,11 @@ export default function BoutiquePage() {
                             </td>
                             <td className="px-4 py-3 text-right" onClick={e => e.stopPropagation()}>
                               <div className="flex items-center justify-end gap-1">
+                                <button onClick={(e) => { e.stopPropagation(); o.id && setHistoryDoc({ id: o.id, title: `Commande #${o.id.substring(0, 8)}`, type: 'order' }); }}
+                                  className="p-1.5 rounded-lg hover:bg-blue-50 text-blue-500 hover:text-blue-600 transition-colors"
+                                  title="Historique">
+                                  <History className="w-4 h-4" />
+                                </button>
                                 <button onClick={(e) => { e.stopPropagation(); setDetailOrder(o); }}
                                   className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors"
                                   title="Détails">
@@ -1291,6 +1323,11 @@ export default function BoutiquePage() {
                             </td>
                             <td className="px-4 py-3 text-right" onClick={e => e.stopPropagation()}>
                               <div className="flex items-center justify-end gap-1">
+                                <button onClick={(e) => { e.stopPropagation(); o.id && setHistoryDoc({ id: o.id, title: `Commande #${o.id.substring(0, 8)}`, type: 'order' }); }}
+                                  className="p-1.5 rounded-lg hover:bg-blue-50 text-blue-500 hover:text-blue-600 transition-colors"
+                                  title="Historique">
+                                  <History className="w-4 h-4" />
+                                </button>
                                 <button onClick={(e) => { e.stopPropagation(); setDetailOrder(o); }}
                                   className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors"
                                   title="Détails">
@@ -1452,6 +1489,11 @@ export default function BoutiquePage() {
                             </td>
                             <td className="px-4 py-3 text-right" onClick={e => e.stopPropagation()}>
                               <div className="flex items-center justify-end gap-1">
+                                <button onClick={(e) => { e.stopPropagation(); q.id && setHistoryDoc({ id: q.id, title: `Demande #${q.id.substring(0, 8)}`, type: 'estimation' }); }}
+                                  className="p-1.5 rounded-lg hover:bg-blue-50 text-blue-500 hover:text-blue-600 transition-colors"
+                                  title="Historique">
+                                  <History className="w-4 h-4" />
+                                </button>
                                 <button onClick={(e) => { e.stopPropagation(); setDetailQuote(q); setQuoteSupplierPrice(q.supplierPrice?.toString() || ''); setQuoteFinalPrice(q.finalPrice?.toString() || ''); }}
                                   className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors"
                                   title="Détails">
@@ -1761,6 +1803,14 @@ export default function BoutiquePage() {
         open={!!trackingDrawerNumber}
         onClose={() => setTrackingDrawerNumber(null)}
         trackingNumber={trackingDrawerNumber || ''}
+      />
+
+      <HistoryDrawer
+        open={Boolean(historyDoc)}
+        onClose={() => setHistoryDoc(null)}
+        documentId={historyDoc?.id || null}
+        documentType={historyDoc?.type || 'order'}
+        documentTitle={historyDoc?.title}
       />
 
       <style>{`

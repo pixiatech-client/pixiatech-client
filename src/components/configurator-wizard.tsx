@@ -1378,8 +1378,8 @@ export function StepRentalDatesAndPhoto({ state, updateState, products = [], t, 
                   <Button
                     variant={"outline"}
                     className={cn(
-                      "w-full justify-start text-left font-normal border-slate-200 rounded-xl",
-                      !startDate && "text-muted-foreground"
+                      "w-full justify-start text-left font-normal border-slate-200 rounded-xl bg-white hover:bg-slate-50 hover:text-slate-900",
+                      !startDate && "text-slate-500"
                     )}
                     style={{ height: '40px' }}
                   >

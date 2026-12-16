@@ -38,6 +38,15 @@ const STATUS_TRANSLATIONS: Record<string, { fr: string; en: string }> = {
   generated: { fr: 'Générée', en: 'Generated' },
   draft: { fr: 'Brouillon', en: 'Draft' },
   failed: { fr: 'Échouée', en: 'Failed' },
+  confirmed: { fr: 'Confirmé', en: 'Confirmed' },
+  cancelled: { fr: 'Annulé', en: 'Cancelled' },
+  validated: { fr: 'Validé', en: 'Validated' },
+  pending_validation: { fr: 'En attente de validation', en: 'Pending validation' },
+  en_attente: { fr: 'En attente', en: 'Pending' },
+  traite: { fr: 'Traité', en: 'Processed' },
+  fournisseur: { fr: 'Fournisseur', en: 'Supplier' },
+  livraison: { fr: 'Livraison', en: 'Delivery' },
+  corbeille: { fr: 'Corbeille', en: 'Trash' },
 };
 
 const STATUS_REVERSE_MAP: Record<string, string> = {};

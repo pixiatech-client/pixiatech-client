@@ -11,15 +11,30 @@ const root = join(__dirname, '..');
 const pkgPath = join(root, 'package.json');
 
 const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
-const [major, minor, patch] = String(pkg.version || '0.0.0')
+const oldVersion = String(pkg.version || '0.0.0');
+const [major, minor, patch] = oldVersion
   .replace(/^v/, '')
   .split('.')
   .map((n) => parseInt(n, 10) || 0);
 
-const newVersion = `${major}.${minor}.${patch + 1}`;
+let nextPatch = patch;
+let nextMinor = minor;
+let nextMajor = major;
+if (minor >= 10 && patch === 0) {
+  nextMajor = major + 1;
+  nextMinor = 0;
+  nextPatch = 0;
+} else if (patch >= 9) {
+  nextMinor = minor + 1;
+  nextPatch = 0;
+} else {
+  nextPatch = patch + 1;
+}
+
+const newVersion = `${nextMajor}.${nextMinor}.${nextPatch}`;
 pkg.version = newVersion;
 writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf8');
-console.log(`[version] package.json incrémenté : ${pkg.version} -> ${newVersion}`);
+console.log(`[version] package.json incrémenté : ${oldVersion} -> ${newVersion}`);
 
 // Régénère build-info.ts avec la nouvelle version + commit + timestamp (même logique que write-build-info.mjs).
 let commit = 'dev';

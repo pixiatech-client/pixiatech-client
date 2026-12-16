@@ -7,12 +7,15 @@ import {
   Grid,
   Layout as LayoutIcon,
   RotateCcw,
-  Circle
+  Circle,
+  Users
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import dynamic from 'next/dynamic';
 import type { Product } from '@/lib/types';
 import { getScreenTypeAvailability, type ScreenType, type ScreenTypeAvailability } from '@/lib/configurator-compatibility';
+import { estimateLedAudienceAction } from '@/app/actions/quote-actions';
+import type { LedAudienceEstimate } from '@/lib/led-audience';
 
 const ScreenViewer = dynamic(() => import('./Screen3D'), {
   ssr: false,
@@ -88,6 +91,48 @@ export default function StepDimensions({
   // Detect desktop breakpoint (xl = 1280px) to apply fixed height on mobile/tablet
   const [isDesktop, setIsDesktop] = React.useState(false);
   const [isDimensionsExpanded, setIsDimensionsExpanded] = React.useState(false);
+  const [audienceEstimate, setAudienceEstimate] = React.useState<LedAudienceEstimate | null>(null);
+  const [isAudienceLoading, setIsAudienceLoading] = React.useState(false);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      setIsAudienceLoading(true);
+      estimateLedAudienceAction({
+        width: state.width,
+        height: state.height,
+        isCurved: state.isCurved,
+        is360: state.is360,
+        diameter: state.diameter,
+        pixelPitch: state.pixelPitch,
+        viewingDistance: state.viewingDistance,
+        environment: state.environment,
+      })
+        .then((res) => {
+          if (!cancelled) setAudienceEstimate(res);
+        })
+        .catch((err) => {
+          console.error('[StepDimensions] Audience estimate failed:', err);
+        })
+        .finally(() => {
+          if (!cancelled) setIsAudienceLoading(false);
+        });
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    state.width,
+    state.height,
+    state.isCurved,
+    state.is360,
+    state.diameter,
+    state.pixelPitch,
+    state.viewingDistance,
+    state.environment,
+  ]);
   React.useEffect(() => {
     const check = () => setIsDesktop(window.innerWidth >= 1280);
     check();
@@ -643,6 +688,28 @@ export default function StepDimensions({
                     </div>
                   );
                 })()}
+              </div>
+
+              {/* Public Recommandé (calculé côté serveur) */}
+              <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                <div className="flex items-center gap-2 text-teal-700 font-black text-xs uppercase tracking-wider">
+                  <Users className="w-4 h-4" />
+                  <span>PUBLIC RECOMMANDÉ</span>
+                </div>
+                <div className="ml-6 flex items-baseline gap-2">
+                  {audienceEstimate ? (
+                    <span className={`text-slate-900 font-black text-sm transition-opacity ${isAudienceLoading ? 'opacity-60' : 'opacity-100'}`}>
+                      {audienceEstimate.minPeople} à {audienceEstimate.maxPeople} personnes
+                    </span>
+                  ) : (
+                    <span className="text-slate-400 font-semibold text-xs">Calcul en cours...</span>
+                  )}
+                </div>
+                {audienceEstimate && (
+                  <p className="text-[10px] text-slate-400 font-medium ml-6">
+                    Estimation indicative (recul {audienceEstimate.minDistanceM}m – {audienceEstimate.maxDistanceM}m)
+                  </p>
+                )}
               </div>
             </div>
           </div>

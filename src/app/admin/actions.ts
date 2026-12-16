@@ -29,6 +29,22 @@ import {
 import { generateInvoicePdf, type InvoicePdfBuyer } from '@/lib/server-invoice-pdf';
 import { getProfessionalInfo } from '@/lib/professional-info';
 import { clearSettingsCache, clearThemeCache } from '@/app/actions/public-actions';
+import {
+  buildAuditEventPayload,
+  inferQuoteActionType,
+  type AuditActionType,
+  type AuditDocumentType,
+  type AuditEventRecord,
+  type AuditFieldChange,
+  type AuditModule,
+} from '@/lib/audit-trail';
+import {
+  ASSISTANCE_COOKIE_NAME,
+  getActiveAssistanceSession,
+  signAssistanceToken,
+  type AssistanceSessionInfo,
+  type AssistanceTargetType,
+} from '@/lib/assistance-session';
 
 export interface ResellerLead {
   id: string;
@@ -2396,7 +2412,13 @@ export async function getQuoteCounts(clientSupplierId?: string, transactionType?
   const user = await getCurrentAdminUser();
   if (!user || 'error' in user) return { counts: {}, sums: {} };
 
-  const effectiveSupplierId = user.role === 'fournisseur' ? user.uid : clientSupplierId;
+  const assistance = user.role === 'admin' ? await getActiveAssistanceSession() : null;
+  const effectiveSupplierId =
+    user.role === 'fournisseur'
+      ? user.uid
+      : assistance?.targetType === 'fournisseur'
+      ? assistance.targetId
+      : clientSupplierId;
   const statuses = ['pending', 'processed', 'returned', 'in_progress', 'sent', 'archived', 'trashed', 'rented'];
   const counts: Record<string, number> = {};
   const sums: Record<string, number> = {};
@@ -2544,12 +2566,16 @@ export async function getPaginatedQuotes({
   startAfterId,
   supplierId: clientSupplierId,
   transactionType,
+  startDate,
+  endDate,
 }: {
   status?: string;
   limit?: number;
   startAfterId?: string | null;
   supplierId?: string;
   transactionType?: 'sale' | 'rental';
+  startDate?: string | null;
+  endDate?: string | null;
 }) {
   const { adminDb } = getFirebaseAdmin();
   if (!adminDb) throw new Error("Firestore not initialized");
@@ -2561,8 +2587,14 @@ export async function getPaginatedQuotes({
     ? null 
     : clientSupplierId ?? null;
 
-  // Force strict filtering for suppliers
-  const effectiveSupplierId = user.role === 'fournisseur' ? user.uid : safeSupplierId;
+  const assistance = user.role === 'admin' ? await getActiveAssistanceSession() : null;
+  // Force strict filtering for suppliers or admin in supplier assistance mode
+  const effectiveSupplierId =
+    user.role === 'fournisseur'
+      ? user.uid
+      : assistance?.targetType === 'fournisseur'
+      ? assistance.targetId
+      : safeSupplierId;
 
   // Phase 1 perf: list-only field projection — heavy fields (history, pdfSettings, verificationToken)
   // are excluded from the list query. They are loaded on-demand via getQuoteRequest().
@@ -2652,9 +2684,10 @@ export async function getPaginatedQuotes({
     if (status) {
       q = q.where('status', '==', status);
     }
-    q = applyProjection(q.orderBy('createdAt', 'desc').limit(limit));
+    const effectiveLimit = (startDate || endDate) ? Math.max(limit * 20, 200) : limit;
+    q = applyProjection(q.orderBy('createdAt', 'desc').limit(effectiveLimit));
 
-    if (startAfterId) {
+    if (startAfterId && !(startDate || endDate)) {
       const lastDoc = await adminDb.collection('quotes').doc(startAfterId).get();
       if (lastDoc.exists) {
         q = q.startAfter(lastDoc);
@@ -2724,7 +2757,57 @@ export async function getPaginatedQuotes({
 
     if (allDocs.length === 0) return { requests: [], lastId: null };
 
-    const requests = allDocs.map(mapDoc);
+    let requests = allDocs.map(mapDoc);
+    if (startDate) {
+      const toLocalYmd = (iso: string | null) => {
+        if (!iso) return '';
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return '';
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      };
+      const rangeEnd = endDate || startDate;
+      requests = requests.filter((r) => {
+        const refDate =
+          r.status === 'processed' || r.status === 'delivered' || r.status === 'archived' || r.status === 'trashed'
+            ? toLocalYmd(r.treatedAt) || toLocalYmd(r.createdAt)
+            : toLocalYmd(r.createdAt);
+        return refDate >= startDate && refDate <= rangeEnd;
+      });
+      requests = requests.slice(0, limit);
+    }
+
+    // Check real DB history existence (audit_events + legacy quote.history) for each returned quote
+    const hasHistorySet = new Set<string>();
+    const ids = requests.map((r) => r.id);
+    try {
+      for (let i = 0; i < ids.length; i += 30) {
+        const chunk = ids.slice(i, i + 30);
+        if (chunk.length === 0) continue;
+        const auditSnap = await adminDb
+          .collection('audit_events')
+          .where('documentId', 'in', chunk)
+          .select('documentId')
+          .get();
+        auditSnap.docs.forEach((d) => {
+          const docId = d.data()?.documentId;
+          if (docId) hasHistorySet.add(docId);
+        });
+      }
+      const missingIds = ids.filter((id) => !hasHistorySet.has(id));
+      if (missingIds.length > 0) {
+        const refs = missingIds.map((id) => adminDb.collection('quotes').doc(id));
+        const snaps = await adminDb.getAll(...refs, { fieldMask: ['history'] });
+        snaps.forEach((s) => {
+          if (s.exists && Array.isArray(s.data()?.history) && s.data()!.history.length > 0) {
+            hasHistorySet.add(s.id);
+          }
+        });
+      }
+    } catch (histErr) {
+      console.warn('[getPaginatedQuotes] History presence check skipped:', histErr);
+    }
+
+    requests = requests.map((r) => ({ ...r, hasHistory: hasHistorySet.has(r.id) }));
     const lastId = requests.length > 0 ? requests[requests.length - 1].id : null;
     return { requests, lastId };
   } catch (error) {
@@ -2753,10 +2836,13 @@ export async function getQuoteRequests({
     if (!user || 'error' in user) throw new Error("Unauthorized");
 
     let query: Query = adminDb.collection('quotes');
-    
+    const assistance = user.role === 'admin' ? await getActiveAssistanceSession() : null;
+
     // Role-based filtering
     if (user.role === 'fournisseur') {
       query = query.where('supplierId', '==', user.uid);
+    } else if (assistance?.targetType === 'fournisseur') {
+      query = query.where('supplierId', '==', assistance.targetId);
     } else if (typeof status === 'string' && (status === '$undefined' || status === 'undefined')) {
       // Guard against common serialization bugs
       return { requests: [], lastId: null, totalCount: 0 };
@@ -2943,7 +3029,7 @@ export async function updateQuoteStatus(quoteId: string, data: Partial<QuoteRequ
   const docRef = await findQuoteRef(adminDb, quoteId);
   if (!docRef) throw new Error("Quote not found");
 
-  const adminUser = await requireRole('admin', 'fournisseur');
+  const adminUser = await requireRole('admin', 'fournisseur', 'commercial');
 
   const quoteSnap = await docRef.get();
   const quoteData = quoteSnap.data();
@@ -3136,6 +3222,18 @@ export async function updateQuoteStatus(quoteId: string, data: Partial<QuoteRequ
       });
     }
 
+    // Record treatedBy/treatedAt on processing/validation if not already attributed to another commercial
+    if (['processed', 'delivered', 'returned'].includes(data.status)) {
+      if (!quoteData?.treatedBy || adminUser.role === 'commercial') {
+        updatePayload.treatedBy = adminUser.uid;
+        updatePayload.treatedByName = adminUser.displayName || adminUser.email || 'Utilisateur';
+        updatePayload.treatedByRole = adminUser.role;
+      }
+      if (!quoteData?.treatedAt && !data.treatedAt) {
+        updatePayload.treatedAt = FieldValue.serverTimestamp();
+      }
+    }
+
     const historyEntry: Omit<QuoteHistoryEntry, 'timestamp'> & { timestamp: Timestamp } = {
       userId: adminUser.uid,
       userName: adminUser.displayName || 'Admin',
@@ -3145,6 +3243,39 @@ export async function updateQuoteStatus(quoteId: string, data: Partial<QuoteRequ
       timestamp: Timestamp.fromDate(new Date()),
     };
     updatePayload.history = FieldValue.arrayUnion(historyEntry);
+  }
+
+  // Detect price and field changes for complete audit traceability
+  const auditChanges: AuditFieldChange[] = [];
+  if (data.status && data.status !== quoteData?.status) {
+    auditChanges.push({
+      field: 'status',
+      label: 'Statut',
+      oldValue: quoteData?.status || null,
+      newValue: data.status,
+    });
+  }
+  const trackedPriceFields: Array<{ key: string; label: string }> = [
+    { key: 'totalClient', label: 'Prix client (€)' },
+    { key: 'totalPurchase', label: 'Prix achat (€)' },
+    { key: 'totalQuote', label: 'Montant total (€)' },
+    { key: 'deliveryCost', label: 'Frais de livraison (€)' },
+    { key: 'installationCost', label: 'Frais d’installation (€)' },
+  ];
+  for (const { key, label } of trackedPriceFields) {
+    const newVal = (data as any)[key];
+    const oldVal = (quoteData as any)?.[key];
+    if (typeof newVal === 'number' && newVal !== oldVal) {
+      auditChanges.push({ field: String(key), label, oldValue: oldVal ?? 0, newValue: newVal });
+    }
+  }
+  if (data.supplierId && data.supplierId !== quoteData?.supplierId) {
+    auditChanges.push({
+      field: 'supplierId',
+      label: 'Fournisseur assigné',
+      oldValue: quoteData?.supplierId || null,
+      newValue: data.supplierId,
+    });
   }
 
   // Create batch notifications
@@ -3160,13 +3291,73 @@ export async function updateQuoteStatus(quoteId: string, data: Partial<QuoteRequ
   if (Object.keys(updatePayload).length > 0) {
     updatePayload.updatedAt = FieldValue.serverTimestamp();
     updatePayload.updatedBy = adminUser.uid;
-    await docRef.update(updatePayload);
+
+    // Atomic batch: update quote + append audit_events record in the same commit
+    const writeBatch = adminDb.batch();
+    const activeAssistance = adminUser.role === 'admin' ? await getActiveAssistanceSession() : null;
+    const assistanceTag = activeAssistance
+      ? ` [Mode Assistance sur ${activeAssistance.targetName}]`
+      : '';
+    const quoteNumber = String(quoteData?.number || `EST-${quoteId.substring(0, 6).toUpperCase()}`);
+    const clientName = String(
+      quoteData?.client?.companyName || quoteData?.client?.name || quoteData?.companyName || 'Client'
+    );
+    const hasPriceChange = auditChanges.some((c) => c.field !== 'status' && c.field !== 'supplierId');
+    const inferred = data.status
+      ? inferQuoteActionType(quoteData?.status, data.status, Boolean(data.supplierId))
+      : hasPriceChange
+      ? { actionType: 'price_change' as AuditActionType, actionLabel: 'Modification des prix' }
+      : { actionType: 'update' as AuditActionType, actionLabel: 'Modification du dossier' };
+
+    if (!data.status) {
+      const nonStatusEntry: Omit<QuoteHistoryEntry, 'timestamp'> & { timestamp: Timestamp } = {
+        userId: adminUser.uid,
+        userName: adminUser.displayName || 'Admin',
+        userPhotoUrl: adminUser.photoURL || '',
+        action: inferred.actionLabel,
+        details: auditChanges.length > 0
+          ? auditChanges.map((c) => `${c.label}: ${c.oldValue ?? '—'} → ${c.newValue ?? '—'}`).join(' | ')
+          : 'Mise à jour des informations du dossier',
+        timestamp: Timestamp.fromDate(new Date()),
+      };
+      updatePayload.history = FieldValue.arrayUnion(nonStatusEntry);
+    }
+
+    writeBatch.update(docRef, updatePayload);
+
+    const auditRef = adminDb.collection('audit_events').doc();
+    writeBatch.set(
+      auditRef,
+      buildAuditEventPayload(
+        {
+          documentId: quoteId,
+          documentType: 'estimation',
+          documentLabel: `${quoteNumber} — ${clientName}`,
+          actionType: inferred.actionType,
+          actionLabel: inferred.actionLabel,
+          previousStatus: quoteData?.status || null,
+          newStatus: data.status || quoteData?.status || null,
+          userId: adminUser.uid,
+          userName: adminUser.displayName || adminUser.email || 'Utilisateur',
+          userPhotoUrl: adminUser.photoURL || '',
+          userRole: adminUser.role,
+          details: (auditChanges.length > 0
+            ? auditChanges.map((c) => `${c.label}: ${c.oldValue ?? '—'} → ${c.newValue ?? '—'}`).join(' · ')
+            : inferred.actionLabel) + assistanceTag,
+          changes: auditChanges,
+          module: 'estimations',
+        },
+        Timestamp
+      )
+    );
+    await writeBatch.commit();
 
     // Phase 3 hook: Update persistent stats transactionally
     if (data.status && quoteData?.status !== data.status) {
       const amount = quoteData?.totalClient || quoteData?.totalQuote || 0;
       await updateStatsOnStatusChange(quoteData.status, data.status, amount, 1);
     }
+    _analyticsBaseCache = null;
   }
 
   logAdminActivity({
@@ -3251,6 +3442,29 @@ export async function moveQuotesToTrash(quoteIds: string[]) {
           updatedAt: FieldValue.serverTimestamp(),
           updatedBy: adminUser.uid,
         });
+        const trashAuditRef = adminDb.collection('audit_events').doc();
+        batch.set(
+          trashAuditRef,
+          buildAuditEventPayload(
+            {
+              documentId: id,
+              documentType: 'estimation',
+              documentLabel: `${quoteData?.number || `EST-${id.substring(0, 6).toUpperCase()}`} — ${quoteData?.client?.companyName || 'Client'}`,
+              actionType: 'cancel',
+              actionLabel: 'Annulation / Mise en corbeille',
+              previousStatus: quoteData.status || null,
+              newStatus: 'trashed',
+              userId: adminUser.uid,
+              userName: adminUser.displayName || adminUser.email || 'Admin',
+              userPhotoUrl: adminUser.photoURL || '',
+              userRole: adminUser.role,
+              details: `Dossier déplacé vers la corbeille`,
+              changes: [{ field: 'status', label: 'Statut', oldValue: quoteData.status || null, newValue: 'trashed' }],
+              module: 'estimations',
+            },
+            Timestamp
+          )
+        );
         
         // Notify user
         if (quoteData?.userId) {
@@ -3310,7 +3524,7 @@ export async function moveQuotesToTrash(quoteIds: string[]) {
 
 
 export async function restoreQuotes(quoteIds: string[]) {
-  const { adminDb, FieldValue } = getFirebaseAdmin();
+  const { adminDb, FieldValue, Timestamp } = getFirebaseAdmin();
   if (!adminDb) throw new Error("Firestore not initialized");
 
   const adminUser = await requireAdminFresh();
@@ -3334,7 +3548,42 @@ export async function restoreQuotes(quoteIds: string[]) {
         });
       }
 
-      batch.update(docRef, { status: 'pending' });
+      batch.update(docRef, {
+        status: 'pending',
+        updatedAt: FieldValue.serverTimestamp(),
+        updatedBy: adminUser.uid,
+        history: FieldValue.arrayUnion({
+          userId: adminUser.uid,
+          userName: adminUser.displayName || 'Admin',
+          userPhotoUrl: adminUser.photoURL || '',
+          action: 'Réactivation du dossier',
+          details: `Dossier réactivé (${quoteData?.status || 'archived'} → pending)`,
+          timestamp: Timestamp.fromDate(new Date()),
+        }),
+      });
+      const restoreAuditRef = adminDb.collection('audit_events').doc();
+      batch.set(
+        restoreAuditRef,
+        buildAuditEventPayload(
+          {
+            documentId: docRef.id,
+            documentType: 'estimation',
+            documentLabel: `${quoteData?.number || `EST-${docRef.id.substring(0, 6).toUpperCase()}`} — ${quoteData?.client?.companyName || 'Client'}`,
+            actionType: 'reactivate',
+            actionLabel: 'Réactivation du dossier',
+            previousStatus: quoteData?.status || null,
+            newStatus: 'pending',
+            userId: adminUser.uid,
+            userName: adminUser.displayName || adminUser.email || 'Admin',
+            userPhotoUrl: adminUser.photoURL || '',
+            userRole: adminUser.role,
+            details: `Dossier restauré en attente`,
+            changes: [{ field: 'status', label: 'Statut', oldValue: quoteData?.status || null, newValue: 'pending' }],
+            module: 'estimations',
+          },
+          Timestamp
+        )
+      );
       
       if (quoteData?.userId) {
         quoteNotifications.push({
@@ -4902,15 +5151,14 @@ export async function logAdminActivity(params: {
 }): Promise<void> {
   try {
     const { adminDb, FieldValue } = getFirebaseAdmin();
-    const auth = await getAuth();
-    if (!auth) return;
-    const cookie = await getAuthCookie();
-    const adminUser = await auth.verifyIdToken(cookie);
+    if (!adminDb) return;
+    const currentUser = await getCurrentAdminUser();
+    if (!currentUser || 'error' in currentUser) return;
     const entry = {
-      userId: adminUser.uid,
-      userName: adminUser.name || adminUser.email || 'Admin',
-      userPhotoUrl: adminUser.picture || '',
-      userRole: adminUser.role || 'admin',
+      userId: currentUser.uid,
+      userName: currentUser.displayName || currentUser.email || 'Admin',
+      userPhotoUrl: currentUser.photoURL || '',
+      userRole: currentUser.role || 'admin',
       action: params.action,
       category: params.category,
       details: params.details,
@@ -5090,4 +5338,1090 @@ export async function replyToDispute(id: string, text: string): Promise<void> {
     });
     await notifBatch.commit();
   }
+}
+
+export async function recordAuditEventAction(params: {
+  documentId: string;
+  documentType: AuditDocumentType;
+  documentLabel?: string;
+  actionType: AuditActionType;
+  actionLabel: string;
+  previousStatus?: string | null;
+  newStatus?: string | null;
+  details: string;
+  changes?: AuditFieldChange[];
+  module: AuditModule;
+}): Promise<{ success: boolean; id?: string }> {
+  try {
+    const currentUser = await getCurrentAdminUser();
+    if (!currentUser || 'error' in currentUser) {
+      return { success: false };
+    }
+    const { adminDb, Timestamp } = getFirebaseAdmin();
+    if (!adminDb) return { success: false };
+
+    const payload = buildAuditEventPayload(
+      {
+        documentId: params.documentId,
+        documentType: params.documentType,
+        documentLabel: params.documentLabel || params.documentId,
+        actionType: params.actionType,
+        actionLabel: params.actionLabel,
+        previousStatus: params.previousStatus ?? null,
+        newStatus: params.newStatus ?? null,
+        userId: currentUser.uid,
+        userName: currentUser.displayName || currentUser.email || 'Utilisateur',
+        userPhotoUrl: currentUser.photoURL || '',
+        userRole: currentUser.role || 'admin',
+        details: params.details,
+        changes: params.changes || [],
+        module: params.module,
+      },
+      Timestamp
+    );
+    const ref = await adminDb.collection('audit_events').add(payload);
+    return { success: true, id: ref.id };
+  } catch (err) {
+    console.error('[recordAuditEventAction] Error:', err);
+    return { success: false };
+  }
+}
+
+export async function getDocumentHistoryAction(
+  documentId: string,
+  documentType?: AuditDocumentType
+): Promise<{
+  createdAt: string | null;
+  clientName: string | null;
+  documentLabel: string | null;
+  events: AuditEventRecord[];
+}> {
+  const currentUser = await getCurrentAdminUser();
+  if (!currentUser || 'error' in currentUser) {
+    return { createdAt: null, clientName: null, documentLabel: null, events: [] };
+  }
+
+  const { adminDb } = getFirebaseAdmin();
+  if (!adminDb || !documentId) {
+    return { createdAt: null, clientName: null, documentLabel: null, events: [] };
+  }
+
+  const toIso = (val: any): string => {
+    if (!val) return new Date(0).toISOString();
+    if (typeof val.toDate === 'function') return val.toDate().toISOString();
+    if (val instanceof Date) return val.toISOString();
+    if (typeof val === 'string') return val;
+    if (typeof val === 'object' && typeof val._seconds === 'number') {
+      return new Date(val._seconds * 1000).toISOString();
+    }
+    return new Date(0).toISOString();
+  };
+
+  let createdAt: string | null = null;
+  let clientName: string | null = null;
+  let documentLabel: string | null = null;
+  const events: AuditEventRecord[] = [];
+
+  try {
+    const snap = await adminDb
+      .collection('audit_events')
+      .where('documentId', '==', documentId)
+      .limit(200)
+      .get();
+
+    snap.docs.forEach((doc) => {
+      const d = doc.data();
+      events.push({
+        id: doc.id,
+        documentId: d.documentId || documentId,
+        documentType: d.documentType || documentType || 'other',
+        documentLabel: d.documentLabel || documentId,
+        actionType: d.actionType || 'update',
+        actionLabel: d.actionLabel || 'Opération',
+        previousStatus: d.previousStatus ?? null,
+        newStatus: d.newStatus ?? null,
+        userId: d.userId || 'system',
+        userName: d.userName || 'Système',
+        userPhotoUrl: d.userPhotoUrl || '',
+        userPhone: d.userPhone || '',
+        userRole: d.userRole || 'system',
+        timestamp: toIso(d.timestamp),
+        details: d.details || '',
+        changes: Array.isArray(d.changes) ? d.changes : [],
+        module: d.module || 'estimations',
+        source: 'audit',
+      });
+    });
+
+    // Fetch real document metadata (creation date, client name) + legacy quote.history if applicable
+    if (!documentType || documentType === 'estimation' || documentType === 'quote') {
+      const quoteSnap = await adminDb.collection('quotes').doc(documentId).get();
+      if (quoteSnap.exists) {
+        const qData = quoteSnap.data() || {};
+        createdAt = qData.createdAt ? toIso(qData.createdAt) : null;
+        clientName = qData.client?.companyName || qData.client?.name || qData.companyName || null;
+        documentLabel = `${qData.number || `EST-${documentId.substring(0, 6).toUpperCase()}`} — ${clientName || 'Client'}`;
+        const legacyHistory: any[] = Array.isArray(qData.history) ? qData.history : [];
+        legacyHistory.forEach((h, idx) => {
+          const tsIso = toIso(h.timestamp);
+          const tsMs = new Date(tsIso).getTime();
+          const alreadyTracked = events.some(
+            (ev) =>
+              ev.userId === h.userId &&
+              Math.abs(new Date(ev.timestamp).getTime() - tsMs) < 5000
+          );
+          if (!alreadyTracked) {
+            events.push({
+              id: `legacy-${documentId}-${idx}`,
+              documentId,
+              documentType: 'estimation',
+              documentLabel: documentLabel || documentId,
+              actionType: 'status_change',
+              actionLabel: h.action || 'Historique',
+              previousStatus: null,
+              newStatus: null,
+              userId: h.userId || 'system',
+              userName: h.userName || 'Utilisateur',
+              userPhotoUrl: h.userPhotoUrl || '',
+              userPhone: '',
+              userRole: 'admin',
+              timestamp: tsIso,
+              details: h.details || '',
+              changes: [],
+              module: 'estimations',
+              source: 'legacy',
+            });
+          }
+        });
+      }
+    } else if (documentType === 'order') {
+      const [saleSnap, rentalSnap] = await Promise.all([
+        adminDb.collection('sale_orders').doc(documentId).get(),
+        adminDb.collection('rental_orders').doc(documentId).get(),
+      ]);
+      const orderData = saleSnap.exists ? saleSnap.data() : rentalSnap.exists ? rentalSnap.data() : null;
+      if (orderData) {
+        createdAt = orderData.createdAt ? toIso(orderData.createdAt) : null;
+        clientName = orderData.customerName || orderData.companyName || orderData.email || null;
+      }
+    } else if (documentType === 'product') {
+      const prodSnap = await adminDb.collection('products').doc(documentId).get();
+      if (prodSnap.exists) {
+        const pData = prodSnap.data() || {};
+        createdAt = pData.createdAt ? toIso(pData.createdAt) : null;
+        clientName = pData.name || pData.title || null;
+      }
+    }
+
+    // Enrich each event with the real author profile from `users` (photoURL, phone, role, displayName)
+    const uniqueUserIds = Array.from(
+      new Set(events.map((e) => e.userId).filter((uid) => uid && uid !== 'system' && uid !== 'client'))
+    );
+    if (uniqueUserIds.length > 0) {
+      const userMap = new Map<string, { displayName?: string; photoURL?: string; phone?: string; role?: string }>();
+      for (let i = 0; i < uniqueUserIds.length; i += 30) {
+        const chunk = uniqueUserIds.slice(i, i + 30);
+        const refs = chunk.map((uid) => adminDb.collection('users').doc(uid));
+        const userSnaps = await adminDb.getAll(...refs, {
+          fieldMask: ['displayName', 'photoURL', 'phone', 'phoneNumber', 'role'],
+        });
+        userSnaps.forEach((uSnap) => {
+          if (uSnap.exists) {
+            const u = uSnap.data() || {};
+            userMap.set(uSnap.id, {
+              displayName: u.displayName || undefined,
+              photoURL: u.photoURL || undefined,
+              phone: u.phone || u.phoneNumber || undefined,
+              role: u.role || undefined,
+            });
+          }
+        });
+      }
+      events.forEach((ev) => {
+        const profile = userMap.get(ev.userId);
+        if (profile) {
+          if (profile.displayName) ev.userName = profile.displayName;
+          if (profile.photoURL) ev.userPhotoUrl = profile.photoURL;
+          if (profile.phone) ev.userPhone = profile.phone;
+          if (profile.role) ev.userRole = profile.role;
+        }
+      });
+    }
+  } catch (err) {
+    console.error('[getDocumentHistoryAction] Error:', err);
+  }
+
+  events.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  return { createdAt, clientName, documentLabel, events };
+}
+
+export async function getGlobalAuditHistoryAction(): Promise<{
+  events: AuditEventRecord[];
+}> {
+  const currentUser = await getCurrentAdminUser();
+  if (!currentUser || 'error' in currentUser || currentUser.role !== 'admin') {
+    return { events: [] };
+  }
+
+  const { adminDb } = getFirebaseAdmin();
+  if (!adminDb) return { events: [] };
+
+  const toIso = (val: any): string => {
+    if (!val) return new Date(0).toISOString();
+    if (typeof val.toDate === 'function') return val.toDate().toISOString();
+    if (val instanceof Date) return val.toISOString();
+    if (typeof val === 'string') return val;
+    if (typeof val === 'object' && typeof val._seconds === 'number') {
+      return new Date(val._seconds * 1000).toISOString();
+    }
+    return new Date(0).toISOString();
+  };
+
+  const events: AuditEventRecord[] = [];
+
+  try {
+    const [auditSnap, quotesSnap, activitySnap] = await Promise.all([
+      adminDb.collection('audit_events').orderBy('timestamp', 'desc').limit(500).get(),
+      adminDb
+        .collection('quotes')
+        .orderBy('createdAt', 'desc')
+        .select('number', 'client', 'status', 'history')
+        .limit(300)
+        .get(),
+      adminDb.collection('activityLogs').orderBy('timestamp', 'desc').limit(300).get().catch(() => null),
+    ]);
+
+    auditSnap.docs.forEach((doc) => {
+      const d = doc.data();
+      events.push({
+        id: doc.id,
+        documentId: d.documentId || '',
+        documentType: d.documentType || 'other',
+        documentLabel: d.documentLabel || d.documentId || '',
+        actionType: d.actionType || 'update',
+        actionLabel: d.actionLabel || 'Opération',
+        previousStatus: d.previousStatus ?? null,
+        newStatus: d.newStatus ?? null,
+        userId: d.userId || 'system',
+        userName: d.userName || 'Système',
+        userPhotoUrl: d.userPhotoUrl || '',
+        userRole: d.userRole || 'system',
+        timestamp: toIso(d.timestamp),
+        details: d.details || '',
+        changes: Array.isArray(d.changes) ? d.changes : [],
+        module: d.module || 'system',
+        source: 'audit',
+      });
+    });
+
+    quotesSnap.docs.forEach((qDoc) => {
+      const qData = qDoc.data() || {};
+      const docLabel = `${qData.number || `EST-${qDoc.id.substring(0, 6).toUpperCase()}`} — ${qData.client?.companyName || 'Client'}`;
+      const historyArr: any[] = Array.isArray(qData.history) ? qData.history : [];
+      historyArr.forEach((h, idx) => {
+        const tsIso = toIso(h.timestamp);
+        const tsMs = new Date(tsIso).getTime();
+        const dup = events.some(
+          (ev) =>
+            ev.documentId === qDoc.id &&
+            ev.userId === h.userId &&
+            Math.abs(new Date(ev.timestamp).getTime() - tsMs) < 5000
+        );
+        if (!dup) {
+          events.push({
+            id: `legacy-quote-${qDoc.id}-${idx}`,
+            documentId: qDoc.id,
+            documentType: 'estimation',
+            documentLabel: docLabel,
+            actionType: 'status_change',
+            actionLabel: h.action || 'Mise à jour du statut',
+            previousStatus: null,
+            newStatus: qData.status || null,
+            userId: h.userId || 'system',
+            userName: h.userName || 'Utilisateur',
+            userPhotoUrl: h.userPhotoUrl || '',
+            userRole: 'admin',
+            timestamp: tsIso,
+            details: h.details || '',
+            changes: [],
+            module: 'estimations',
+            source: 'legacy',
+          });
+        }
+      });
+    });
+
+    if (activitySnap) {
+      activitySnap.docs.forEach((doc) => {
+        const d = doc.data();
+        const tsIso = toIso(d.timestamp);
+        const tsMs = new Date(tsIso).getTime();
+        const dup = events.some(
+          (ev) =>
+            ev.userId === d.userId &&
+            Math.abs(new Date(ev.timestamp).getTime() - tsMs) < 5000 &&
+            (ev.documentId === d.targetId || ev.actionLabel === d.action)
+        );
+        if (!dup) {
+          events.push({
+            id: `activity-${doc.id}`,
+            documentId: d.targetId || doc.id,
+            documentType: d.category === 'quote' ? 'estimation' : d.category === 'product' ? 'product' : d.category === 'user' ? 'user' : 'other',
+            documentLabel: d.targetName || d.targetId || d.category || 'Système',
+            actionType: 'other',
+            actionLabel: d.action || 'Action système',
+            previousStatus: null,
+            newStatus: null,
+            userId: d.userId || 'system',
+            userName: d.userName || 'Admin',
+            userPhotoUrl: d.userPhotoUrl || '',
+            userRole: d.userRole || 'admin',
+            timestamp: tsIso,
+            details: d.details || '',
+            changes: [],
+            module: d.category === 'quote' ? 'estimations' : d.category === 'product' ? 'produits' : d.category === 'user' ? 'users' : 'system',
+            source: 'legacy',
+          });
+        }
+      });
+    }
+  } catch (err) {
+    console.error('[getGlobalAuditHistoryAction] Error:', err);
+  }
+
+  events.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  return { events };
+}
+
+export interface DashboardAnalyticsParams {
+  startDate?: string | null; // YYYY-MM-DD local
+  endDate?: string | null;   // YYYY-MM-DD local
+  perfPeriod?: 'this-month' | 'last-month' | '2-months' | '3-months' | 'year' | 'custom';
+  perfStartDate?: string | null;
+  perfEndDate?: string | null;
+}
+
+let _analyticsBaseCache: {
+  timestamp: number;
+  quotesSnap: FirebaseFirestore.QuerySnapshot;
+  usersSnap: FirebaseFirestore.QuerySnapshot;
+  settingsDoc: FirebaseFirestore.DocumentSnapshot;
+  auditSnap: FirebaseFirestore.QuerySnapshot | null;
+} | null = null;
+const ANALYTICS_CACHE_TTL_MS = 30_000;
+
+export async function getDashboardAnalyticsAction(params: DashboardAnalyticsParams = {}) {
+  const currentUser = await getCurrentAdminUser();
+  if (!currentUser || 'error' in currentUser) {
+    return null;
+  }
+
+  const { adminDb } = getFirebaseAdmin();
+  if (!adminDb) return null;
+
+  const toDateObj = (val: any): Date | null => {
+    if (!val) return null;
+    if (typeof val.toDate === 'function') return val.toDate();
+    if (val instanceof Date) return val;
+    if (typeof val === 'string') {
+      const d = new Date(val);
+      return Number.isNaN(d.getTime()) ? null : d;
+    }
+    if (typeof val === 'object' && typeof val._seconds === 'number') {
+      return new Date(val._seconds * 1000);
+    }
+    return null;
+  };
+
+  const toLocalYmd = (d: Date | null): string => {
+    if (!d) return '';
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+
+  const nowMs = Date.now();
+  let quotesSnap: FirebaseFirestore.QuerySnapshot;
+  let usersSnap: FirebaseFirestore.QuerySnapshot;
+  let settingsDoc: FirebaseFirestore.DocumentSnapshot;
+  let auditSnap: FirebaseFirestore.QuerySnapshot | null;
+
+  if (_analyticsBaseCache && nowMs - _analyticsBaseCache.timestamp < ANALYTICS_CACHE_TTL_MS) {
+    ({ quotesSnap, usersSnap, settingsDoc, auditSnap } = _analyticsBaseCache);
+  } else {
+    [quotesSnap, usersSnap, settingsDoc, auditSnap] = await Promise.all([
+      adminDb
+        .collection('quotes')
+        .orderBy('createdAt', 'desc')
+        .select(
+          'number', 'client.companyName', 'client.representative', 'status', 'createdAt', 'treatedAt', 'updatedAt',
+          'totalClient', 'totalQuote', 'transactionType', 'configuratorType',
+          'userId', 'treatedBy', 'treatedByName'
+        )
+        .limit(300)
+        .get(),
+      adminDb.collection('users').select('uid', 'displayName', 'email', 'role', 'photoURL').limit(250).get(),
+      adminDb.collection('settings').doc('global').get(),
+      adminDb.collection('audit_events').orderBy('timestamp', 'desc').limit(100).get().catch(() => null),
+    ]);
+    _analyticsBaseCache = { timestamp: nowMs, quotesSnap, usersSnap, settingsDoc, auditSnap };
+  }
+
+  const usersMap = new Map<string, { uid: string; displayName: string; role: string; photoURL?: string }>();
+  usersSnap.docs.forEach((uDoc) => {
+    const u = uDoc.data();
+    const uid = u.uid || uDoc.id;
+    usersMap.set(uid, {
+      uid,
+      displayName: u.displayName || u.email || 'Utilisateur',
+      role: u.role || 'commercial',
+      photoURL: u.photoURL || '',
+    });
+  });
+
+  const settingsData = settingsDoc.exists ? settingsDoc.data() || {} : {};
+  const perfResetAt = settingsData.performanceResetAt ? new Date(settingsData.performanceResetAt) : new Date(0);
+  const configResetAt = settingsData.configuratorStatsResetAt ? new Date(settingsData.configuratorStatsResetAt) : new Date(0);
+
+  const quotes = quotesSnap.docs.map((doc) => {
+    const d = doc.data();
+    const createdDate = toDateObj(d.createdAt);
+    const treatedDate = toDateObj(d.treatedAt) || toDateObj(d.updatedAt);
+    const amount = Number(d.totalClient || d.totalQuote || 0);
+    const clientName = d.client?.companyName || d.client?.name || 'Client';
+    return {
+      id: doc.id,
+      number: d.number || `EST-${doc.id.substring(0, 6).toUpperCase()}`,
+      clientName,
+      clientRep: d.client?.representative || clientName,
+      status: String(d.status || 'pending'),
+      createdDate,
+      createdYmd: toLocalYmd(createdDate),
+      treatedDate: treatedDate || createdDate,
+      treatedYmd: toLocalYmd(treatedDate || createdDate),
+      amount,
+      transactionType: d.transactionType === 'rental' ? 'rental' : 'sale',
+      configuratorType: (d.configuratorType || 'manual') as 'manual' | 'guided' | 'lumi',
+      userId: d.userId || null,
+      treatedBy: d.treatedBy || null,
+      treatedByName: d.treatedByName || null,
+      history: Array.isArray(d.history) ? d.history : [],
+    };
+  });
+
+  // ── 1. Calendar / Period Stats (real treatment date vs creation date) ──
+  const rangeStart = params.startDate || null;
+  const rangeEnd = params.endDate || params.startDate || null;
+  const inRange = (ymd: string) => {
+    if (!rangeStart) return true;
+    if (!ymd) return false;
+    return ymd >= rangeStart && ymd <= (rangeEnd || rangeStart);
+  };
+
+  const receivedInPeriod = quotes.filter((q) => inRange(q.createdYmd));
+  const treatedStatuses = new Set(['processed', 'delivered', 'in_progress', 'sent', 'returned', 'rented']);
+  const validatedStatuses = new Set(['processed', 'delivered']);
+
+  const treatedInPeriod = quotes.filter((q) => treatedStatuses.has(q.status) && inRange(q.treatedYmd));
+  const validatedInPeriod = quotes.filter((q) => validatedStatuses.has(q.status) && inRange(q.treatedYmd));
+  const pendingInPeriod = quotes.filter((q) => q.status === 'pending' && inRange(q.createdYmd));
+  const archivedInPeriod = quotes.filter((q) => q.status === 'archived' && inRange(q.treatedYmd));
+  const cancelledInPeriod = quotes.filter((q) => (q.status === 'trashed' || q.status === 'cancelled') && inRange(q.treatedYmd));
+
+  const revenueInPeriod = validatedInPeriod.reduce((sum, q) => sum + q.amount, 0);
+
+  // Breakdown of operations by user/commercial in selected period
+  const userOpsMap = new Map<string, { userId: string; userName: string; role: string; count: number; validatedCount: number; revenue: number }>();
+  const recordUserOp = (uid: string, name: string, role: string, isValidation: boolean, amount: number) => {
+    const existing = userOpsMap.get(uid) || { userId: uid, userName: name, role, count: 0, validatedCount: 0, revenue: 0 };
+    existing.count += 1;
+    if (isValidation) {
+      existing.validatedCount += 1;
+      existing.revenue += amount;
+    }
+    userOpsMap.set(uid, existing);
+  };
+
+  if (auditSnap && auditSnap.docs.length > 0) {
+    auditSnap.docs.forEach((doc) => {
+      const ev = doc.data();
+      const evDate = toDateObj(ev.timestamp);
+      const evYmd = toLocalYmd(evDate);
+      if (!inRange(evYmd)) return;
+      if (ev.userRole === 'client' || ev.userId === 'client' || ev.userId === 'system') return;
+      const isVal = ev.actionType === 'validate';
+      recordUserOp(ev.userId, ev.userName || 'Utilisateur', ev.userRole || 'commercial', isVal, 0);
+    });
+  }
+  // Ensure validated quotes also reflect accurate revenue per attributed commercial
+  validatedInPeriod.forEach((q) => {
+    const responsibleId = q.treatedBy || q.userId;
+    if (!responsibleId) return;
+    const u = usersMap.get(responsibleId);
+    const existing = userOpsMap.get(responsibleId) || {
+      userId: responsibleId,
+      userName: q.treatedByName || u?.displayName || 'Commercial',
+      role: u?.role || 'commercial',
+      count: 0,
+      validatedCount: 0,
+      revenue: 0,
+    };
+    if (!auditSnap || auditSnap.docs.length === 0) {
+      existing.count += 1;
+      existing.validatedCount += 1;
+    }
+    existing.revenue += q.amount;
+    userOpsMap.set(responsibleId, existing);
+  });
+
+  const periodStats = {
+    receivedCount: receivedInPeriod.length,
+    treatedCount: treatedInPeriod.length,
+    validatedCount: validatedInPeriod.length,
+    pendingCount: pendingInPeriod.length,
+    archivedCount: archivedInPeriod.length,
+    cancelledCount: cancelledInPeriod.length,
+    revenue: revenueInPeriod,
+    saleCount: receivedInPeriod.filter((q) => q.transactionType !== 'rental').length,
+    rentalCount: receivedInPeriod.filter((q) => q.transactionType === 'rental').length,
+    userBreakdown: Array.from(userOpsMap.values()).sort((a, b) => b.revenue - a.revenue || b.count - a.count),
+  };
+
+  // ── 2. Employé du mois (Commercial Performance) ──
+  const now = new Date();
+  let pStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  let pEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+  const perfPeriod = params.perfPeriod || 'this-month';
+  if (perfPeriod === 'last-month') {
+    pStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    pEnd = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+  } else if (perfPeriod === '2-months') {
+    pStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  } else if (perfPeriod === '3-months') {
+    pStart = new Date(now.getFullYear(), now.getMonth() - 2, 1);
+  } else if (perfPeriod === 'year') {
+    pStart = new Date(now.getFullYear(), 0, 1);
+  } else if (perfPeriod === 'custom' && params.perfStartDate) {
+    pStart = new Date(`${params.perfStartDate}T00:00:00`);
+    pEnd = params.perfEndDate ? new Date(`${params.perfEndDate}T23:59:59`) : new Date(`${params.perfStartDate}T23:59:59`);
+  }
+  if (perfResetAt > pStart) pStart = perfResetAt;
+
+  const commercials = Array.from(usersMap.values()).filter((u) => u.role === 'commercial');
+  const commercialScores = commercials.map((comm) => {
+    // Attribution rule: treatedBy -> assigned userId -> validation event author (never just last note editor)
+    const attributedQuotes = quotes.filter((q) => {
+      const refDate = q.treatedDate;
+      if (!refDate || refDate < pStart || refDate > pEnd) return false;
+
+      let ownerId: string | null = q.treatedBy || null;
+      if (!ownerId && q.userId && usersMap.get(q.userId)?.role === 'commercial') {
+        ownerId = q.userId;
+      }
+      if (!ownerId && Array.isArray(q.history)) {
+        const valEntry = q.history.find(
+          (h: any) =>
+            h.userId === comm.uid &&
+            ((h.details || '').toLowerCase().includes('traité') || (h.details || '').toLowerCase().includes('processed'))
+        );
+        if (valEntry) ownerId = comm.uid;
+      }
+      return ownerId === comm.uid;
+    });
+
+    const validatedQuotes = attributedQuotes.filter((q) => validatedStatuses.has(q.status));
+    const revenue = validatedQuotes.reduce((sum, q) => sum + q.amount, 0);
+    const operationsCount = auditSnap
+      ? auditSnap.docs.filter((doc) => {
+          const ev = doc.data();
+          const d = toDateObj(ev.timestamp);
+          return ev.userId === comm.uid && d && d >= pStart && d <= pEnd;
+        }).length
+      : attributedQuotes.length;
+
+    return {
+      id: comm.uid,
+      name: comm.displayName,
+      avatar: comm.photoURL || '',
+      revenue,
+      treatedCount: attributedQuotes.length,
+      validatedCount: validatedQuotes.length,
+      operationsCount: Math.max(operationsCount, attributedQuotes.length),
+    };
+  });
+
+  commercialScores.sort((a, b) => b.revenue - a.revenue || b.validatedCount - a.validatedCount || b.treatedCount - a.treatedCount);
+  const maxMetric = commercialScores[0]?.revenue || commercialScores[0]?.validatedCount || 1;
+  const topCommercials = commercialScores.map((c) => ({
+    ...c,
+    score:
+      maxMetric > 0
+        ? Math.min(100, Math.round(((c.revenue > 0 ? c.revenue : c.validatedCount) / maxMetric) * 100))
+        : 0,
+  }));
+
+  // ── 3. Suivi de Pixiatech, du Robot et du Parcours ──
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfWeek = new Date(startOfToday);
+  const dayOfWeek = startOfWeek.getDay() === 0 ? 6 : startOfWeek.getDay() - 1;
+  startOfWeek.setDate(startOfWeek.getDate() - dayOfWeek);
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+
+  type ChannelKey = 'pixiatech' | 'robot' | 'parcours';
+  const mapChannel = (ct: string | undefined): ChannelKey =>
+    ct === 'lumi' ? 'robot' : ct === 'guided' ? 'parcours' : 'pixiatech';
+
+  const channelSummary: Record<ChannelKey, { total: number; day: number; week: number; month: number }> = {
+    pixiatech: { total: 0, day: 0, week: 0, month: 0 },
+    robot: { total: 0, day: 0, week: 0, month: 0 },
+    parcours: { total: 0, day: 0, week: 0, month: 0 },
+  };
+
+  const featureUserMap = new Map<string, { userId: string; userName: string; pixiatech: number; robot: number; parcours: number; total: number; lastUsedAt: string }>();
+  const featureRecentUsages: Array<{
+    id: string;
+    feature: ChannelKey;
+    userId: string;
+    userName: string;
+    documentLabel: string;
+    timestamp: string;
+  }> = [];
+
+  quotes
+    .filter((q) => q.createdDate && q.createdDate >= configResetAt)
+    .sort((a, b) => (b.createdDate?.getTime() || 0) - (a.createdDate?.getTime() || 0))
+    .forEach((q) => {
+      const ch = mapChannel(q.configuratorType);
+      const dt = q.createdDate!;
+      channelSummary[ch].total += 1;
+      if (dt >= startOfToday) channelSummary[ch].day += 1;
+      if (dt >= startOfWeek) channelSummary[ch].week += 1;
+      if (dt >= startOfMonth) channelSummary[ch].month += 1;
+
+      const uid = q.userId || q.clientRep || 'visiteur';
+      const uInfo = q.userId ? usersMap.get(q.userId) : undefined;
+      const uName = uInfo?.displayName || q.clientRep || q.clientName || 'Visiteur';
+      const existing = featureUserMap.get(uid) || {
+        userId: uid,
+        userName: uName,
+        pixiatech: 0,
+        robot: 0,
+        parcours: 0,
+        total: 0,
+        lastUsedAt: dt.toISOString(),
+      };
+      existing[ch] += 1;
+      existing.total += 1;
+      if (dt.toISOString() > existing.lastUsedAt) existing.lastUsedAt = dt.toISOString();
+      featureUserMap.set(uid, existing);
+
+      if (featureRecentUsages.length < 40) {
+        featureRecentUsages.push({
+          id: q.id,
+          feature: ch,
+          userId: uid,
+          userName: uName,
+          documentLabel: `${q.number} — ${q.clientName}`,
+          timestamp: dt.toISOString(),
+        });
+      }
+    });
+
+  // Also include recent audit events for Dashboard "Activités récentes"
+  const recentAuditEvents = (auditSnap?.docs || []).slice(0, 8).map((doc) => {
+    const d = doc.data();
+    return {
+      id: doc.id,
+      documentId: d.documentId || '',
+      documentLabel: d.documentLabel || '',
+      action: d.actionLabel || 'Opération',
+      details: d.details || '',
+      userName: d.userName || 'Système',
+      timestamp: toDateObj(d.timestamp)?.toISOString() || new Date().toISOString(),
+    };
+  });
+
+  return {
+    periodStats,
+    topCommercials,
+    featureTracking: {
+      summary: channelSummary,
+      byUser: Array.from(featureUserMap.values()).sort((a, b) => b.total - a.total),
+      recentUsages: featureRecentUsages,
+    },
+    recentAuditEvents,
+  };
+}
+
+export interface AssistanceTargetAccount {
+  id: string;
+  name: string;
+  email: string;
+  phone?: string;
+  photoURL?: string;
+  companyName?: string;
+  targetType: AssistanceTargetType;
+  status?: string;
+  isConnected?: boolean;
+  lastActiveAt?: string | null;
+}
+
+export interface AssistanceCategoryOverview {
+  id: string;
+  targetType: AssistanceTargetType;
+  label: string;
+  subtitle: string;
+  count: number;
+  secondaryCount?: number; // e.g. total registered admins alongside connected count
+  isCustomRole?: boolean;
+}
+
+const CONNECTED_WINDOW_MS = 12 * 60 * 60 * 1000; // 12h matching session cookie
+
+export async function getAssistanceOverviewAction(): Promise<AssistanceCategoryOverview[]> {
+  const currentAdmin = await requireAdminFresh();
+  const { adminDb } = getFirebaseAdmin();
+  if (!adminDb) return [];
+
+  try {
+    const now = Date.now();
+    const [adminsSnap, fournisseursCountSnap, commerciauxCountSnap, clientsCountSnap, customRolesSnap] =
+      await Promise.all([
+        adminDb
+          .collection('users')
+          .where('role', '==', 'admin')
+          .select('sessionToken', 'sessionCreatedAt')
+          .get(),
+        adminDb.collection('users').where('role', '==', 'fournisseur').count().get(),
+        adminDb.collection('users').where('role', '==', 'commercial').count().get(),
+        adminDb.collection('customers').count().get(),
+        adminDb.collection('roles').select('name', 'roleTemplate').get().catch(() => null),
+      ]);
+
+    const adminsTotal = adminsSnap.size;
+    let adminsConnected = 0;
+    adminsSnap.docs.forEach((doc) => {
+      const d = doc.data() || {};
+      const hasActiveToken =
+        Boolean(d.sessionToken) &&
+        typeof d.sessionCreatedAt === 'number' &&
+        now - d.sessionCreatedAt < CONNECTED_WINDOW_MS;
+      if (doc.id === currentAdmin.uid || hasActiveToken) {
+        adminsConnected += 1;
+      }
+    });
+
+    const categories: AssistanceCategoryOverview[] = [
+      {
+        id: 'admin',
+        targetType: 'admin',
+        label: 'Administrateurs',
+        subtitle: `Administrateurs connectés (${adminsConnected} / ${adminsTotal} enregistrés)`,
+        count: adminsConnected,
+        secondaryCount: adminsTotal,
+      },
+      {
+        id: 'fournisseur',
+        targetType: 'fournisseur',
+        label: 'Fournisseurs',
+        subtitle: 'Comptes fournisseurs',
+        count: fournisseursCountSnap.data().count || 0,
+      },
+      {
+        id: 'commercial',
+        targetType: 'commercial',
+        label: 'Commerciaux',
+        subtitle: 'Comptes commerciaux',
+        count: commerciauxCountSnap.data().count || 0,
+      },
+      {
+        id: 'client',
+        targetType: 'client',
+        label: 'Utilisateurs / Clients',
+        subtitle: 'Comptes clients',
+        count: clientsCountSnap.data().count || 0,
+      },
+    ];
+
+    // Extensible: include any custom roles configured in `roles` collection (excluding built-in ids)
+    if (customRolesSnap && !customRolesSnap.empty) {
+      const builtIn = new Set(['admin', 'fournisseur', 'commercial', 'client', 'user']);
+      for (const rDoc of customRolesSnap.docs) {
+        if (builtIn.has(rDoc.id)) continue;
+        const rData = rDoc.data() || {};
+        const roleCountSnap = await adminDb
+          .collection('users')
+          .where('role', '==', rDoc.id)
+          .count()
+          .get();
+        const cnt = roleCountSnap.data().count || 0;
+        if (cnt > 0) {
+          const mappedType: AssistanceTargetType =
+            rData.roleTemplate === 'fournisseur' ? 'fournisseur' : 'commercial';
+          categories.push({
+            id: `role:${rDoc.id}`,
+            targetType: mappedType,
+            label: rData.name || rDoc.id,
+            subtitle: `Rôle personnalisé (${mappedType})`,
+            count: cnt,
+            isCustomRole: true,
+          });
+        }
+      }
+    }
+
+    return categories;
+  } catch (err) {
+    console.error('[getAssistanceOverviewAction] Error:', err);
+    return [];
+  }
+}
+
+export async function listAssistanceTargetsAction(
+  targetType: AssistanceTargetType,
+  customRoleId?: string
+): Promise<AssistanceTargetAccount[]> {
+  const currentAdmin = await requireAdminFresh();
+  const { adminDb } = getFirebaseAdmin();
+  if (!adminDb) return [];
+
+  try {
+    const now = Date.now();
+    if (targetType === 'client') {
+      const snap = await adminDb.collection('customers').limit(500).get();
+      return snap.docs
+        .map((doc) => {
+          const d = doc.data() || {};
+          const fullName = [d.firstName, d.lastName].filter(Boolean).join(' ').trim();
+          const name = d.displayName || fullName || d.name || d.companyName || d.email || doc.id;
+          return {
+            id: doc.id,
+            name,
+            email: d.email || '',
+            phone: d.phone || d.officePhone || '',
+            photoURL: d.avatarUrl || '',
+            companyName: d.companyName || '',
+            targetType: 'client' as const,
+            status: d.status || 'active',
+            lastActiveAt: typeof d.lastLoginAt === 'string' ? d.lastLoginAt : null,
+          };
+        })
+        .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+    }
+
+    const roleFilter = customRoleId || targetType;
+    const snap = await adminDb
+      .collection('users')
+      .where('role', '==', roleFilter)
+      .limit(500)
+      .get();
+
+    return snap.docs
+      .map((doc) => {
+        const d = doc.data() || {};
+        const hasActiveToken =
+          Boolean(d.sessionToken) &&
+          typeof d.sessionCreatedAt === 'number' &&
+          now - d.sessionCreatedAt < CONNECTED_WINDOW_MS;
+        const isConnected = targetType === 'admin' ? (doc.id === currentAdmin.uid || hasActiveToken) : undefined;
+        const lastActiveIso =
+          typeof d.sessionCreatedAt === 'number'
+            ? new Date(d.sessionCreatedAt).toISOString()
+            : typeof d.lastLoginAt === 'string'
+            ? d.lastLoginAt
+            : null;
+
+        return {
+          id: doc.id,
+          name: d.displayName || d.email || roleFilter,
+          email: d.email || '',
+          phone: d.phone || d.phoneNumber || '',
+          photoURL: d.photoURL || '',
+          companyName: d.companyName || '',
+          targetType,
+          status: d.status || 'approved',
+          isConnected,
+          lastActiveAt: lastActiveIso,
+        };
+      })
+      .sort((a, b) => {
+        if (targetType === 'admin' && a.isConnected !== b.isConnected) {
+          return a.isConnected ? -1 : 1;
+        }
+        return a.name.localeCompare(b.name, 'fr');
+      });
+  } catch (err) {
+    console.error('[listAssistanceTargetsAction] Error:', err);
+    return [];
+  }
+}
+
+export async function getActiveAssistanceSessionAction(): Promise<AssistanceSessionInfo | null> {
+  return getActiveAssistanceSession();
+}
+
+export async function startAssistanceSessionAction(params: {
+  targetId: string;
+  targetType: AssistanceTargetType;
+}): Promise<{ success: boolean; session?: AssistanceSessionInfo; error?: string }> {
+  const adminUser = await requireAdminFresh();
+  const { adminDb, FieldValue, Timestamp } = getFirebaseAdmin();
+  if (!adminDb) return { success: false, error: 'Database unavailable' };
+
+  try {
+    // Close any previous active assistance session for this admin
+    const existingSnap = await adminDb
+      .collection('assistance_sessions')
+      .where('adminUid', '==', adminUser.uid)
+      .where('active', '==', true)
+      .get();
+    if (!existingSnap.empty) {
+      const closeBatch = adminDb.batch();
+      existingSnap.docs.forEach((doc) => {
+        closeBatch.update(doc.ref, {
+          active: false,
+          endedAt: FieldValue.serverTimestamp(),
+        });
+      });
+      await closeBatch.commit();
+    }
+
+    const collectionName = params.targetType === 'client' ? 'customers' : 'users';
+    const targetSnap = await adminDb.collection(collectionName).doc(params.targetId).get();
+    if (!targetSnap.exists) {
+      return { success: false, error: 'Compte cible introuvable.' };
+    }
+    const targetData = targetSnap.data() || {};
+    if (params.targetType !== 'client' && targetData.role !== params.targetType) {
+      // Check if it's a custom role mapped to this template
+      const customRoleDoc = targetData.role
+        ? await adminDb.collection('roles').doc(String(targetData.role)).get()
+        : null;
+      const template = customRoleDoc?.exists ? customRoleDoc.data()?.roleTemplate : null;
+      if (template !== params.targetType) {
+        return { success: false, error: 'Ce compte ne correspond pas à l’espace sélectionné.' };
+      }
+    }
+
+    const fullName = [targetData.firstName, targetData.lastName].filter(Boolean).join(' ').trim();
+    const targetName =
+      targetData.displayName ||
+      fullName ||
+      targetData.name ||
+      targetData.companyName ||
+      targetData.email ||
+      params.targetId;
+    const targetEmail = targetData.email || '';
+
+    const sessionRef = adminDb.collection('assistance_sessions').doc();
+    const nowIso = new Date().toISOString();
+
+    await sessionRef.set({
+      adminUid: adminUser.uid,
+      adminName: adminUser.displayName || adminUser.email || 'Admin',
+      targetId: params.targetId,
+      targetType: params.targetType,
+      targetName,
+      targetEmail,
+      active: true,
+      startedAt: FieldValue.serverTimestamp(),
+      endedAt: null,
+    });
+
+    await adminDb.collection('audit_events').add(
+      buildAuditEventPayload(
+        {
+          documentId: params.targetId,
+          documentType: 'user',
+          documentLabel: `${targetName} (${params.targetType})`,
+          actionType: 'auth',
+          actionLabel: 'Début du mode assistance',
+          previousStatus: null,
+          newStatus: 'active',
+          userId: adminUser.uid,
+          userName: adminUser.displayName || adminUser.email || 'Admin',
+          userPhotoUrl: adminUser.photoURL || '',
+          userRole: 'admin',
+          details: `L’administrateur intervient en mode assistance sur le compte de ${targetName} (${targetEmail || params.targetId})`,
+          module: 'system',
+        },
+        Timestamp
+      )
+    );
+
+    const sessionInfo: AssistanceSessionInfo = {
+      assistanceId: sessionRef.id,
+      adminUid: adminUser.uid,
+      adminName: adminUser.displayName || adminUser.email || 'Admin',
+      targetId: params.targetId,
+      targetType: params.targetType,
+      targetName,
+      targetEmail,
+      startedAt: nowIso,
+    };
+
+    const token = await signAssistanceToken({
+      assistanceId: sessionInfo.assistanceId,
+      adminUid: sessionInfo.adminUid,
+      adminName: sessionInfo.adminName,
+      targetId: sessionInfo.targetId,
+      targetType: sessionInfo.targetType,
+      targetName: sessionInfo.targetName,
+      targetEmail: sessionInfo.targetEmail,
+    });
+
+    const cookieStore = await cookies();
+    cookieStore.set(ASSISTANCE_COOKIE_NAME, token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 60 * 60 * 4,
+    });
+
+    return { success: true, session: sessionInfo };
+  } catch (err: any) {
+    console.error('[startAssistanceSessionAction] Error:', err);
+    return { success: false, error: err?.message || 'Erreur lors de l’activation du mode assistance.' };
+  }
+}
+
+export async function stopAssistanceSessionAction(): Promise<{ success: boolean }> {
+  const adminUser = await requireAdminFresh();
+  const { adminDb, FieldValue, Timestamp } = getFirebaseAdmin();
+  const active = await getActiveAssistanceSession();
+
+  try {
+    if (adminDb && active) {
+      await adminDb.collection('assistance_sessions').doc(active.assistanceId).update({
+        active: false,
+        endedAt: FieldValue.serverTimestamp(),
+      });
+
+      await adminDb.collection('audit_events').add(
+        buildAuditEventPayload(
+          {
+            documentId: active.targetId,
+            documentType: 'user',
+            documentLabel: `${active.targetName} (${active.targetType})`,
+            actionType: 'auth',
+            actionLabel: 'Fin du mode assistance',
+            previousStatus: 'active',
+            newStatus: 'ended',
+            userId: adminUser.uid,
+            userName: adminUser.displayName || adminUser.email || 'Admin',
+            userPhotoUrl: adminUser.photoURL || '',
+            userRole: 'admin',
+            details: `Fin de l’intervention en mode assistance sur le compte de ${active.targetName}`,
+            module: 'system',
+          },
+          Timestamp
+        )
+      );
+    }
+  } catch (err) {
+    console.error('[stopAssistanceSessionAction] Error:', err);
+  }
+
+  const cookieStore = await cookies();
+  cookieStore.delete(ASSISTANCE_COOKIE_NAME);
+  return { success: true };
 }

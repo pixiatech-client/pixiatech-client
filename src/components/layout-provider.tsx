@@ -11,6 +11,8 @@ import { useEffect, useState } from 'react';
 import { FloatingChatWrapper } from '@/components/chat/FloatingChatWrapper';
 import { PixiaGlobalAnimation } from '@/components/pixia/PixiaGlobalAnimation';
 import { RoleProvider } from '@/contexts/RoleContext';
+import { RolePreviewProvider } from '@/contexts/RolePreviewContext';
+import { RolePreviewBanner } from '@/components/admin/RolePreviewSwitcher';
 import { SiteBanners } from './SiteBanners';
 import { ExpandableTabs } from '@/components/ui/expandable-tabs';
 import { CookieConsentBanner } from '@/components/cookies/CookieConsentBanner';
@@ -169,10 +171,12 @@ export function LayoutProvider({
       <BottomSheetProvider>
       <DynamicFavicon />
       <RoleProvider>
+        <RolePreviewProvider>
         <ThemeProvider initialThemeName={initialThemeName}>
           <ProfileProvider initialBoutiqueB2B={initialBoutiqueB2B}>
           <CartProvider>
           <div className={cn("flex flex-col min-h-dvh", isFrontendPage ? "bg-[#F5F5F5]" : "bg-background")}>
+            <RolePreviewBanner />
             {isFrontendPage && !isMonComptePage && !isBoutiqueIndexPage && <BoutiqueHeader boutiqueEnabled={initialBoutiqueEnabled} />}
             {isFrontendPage ? (
               <div
@@ -256,6 +260,7 @@ export function LayoutProvider({
             }
           }}
         />
+        </RolePreviewProvider>
       </RoleProvider>
       </BottomSheetProvider>
     </FirebaseClientProvider>

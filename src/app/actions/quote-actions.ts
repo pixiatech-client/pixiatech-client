@@ -19,6 +19,12 @@ type Locale = 'fr' | 'en' | 'zh-CN';
 const translations = { fr, en, 'zh-CN': zhCN };
 
 import { validatePhone } from '@/lib/phone-validation';
+import { buildAuditEventPayload } from '@/lib/audit-trail';
+import {
+  computeRecommendedLedAudience,
+  type LedAudienceInput,
+  type LedAudienceEstimate,
+} from '@/lib/led-audience';
 
 /**
  * Returns the canonical base URL for the app.
@@ -604,7 +610,53 @@ export async function createQuoteWithContract(
     }
 
     docData.number = await getNextEstimationNumber();
+    const createdTimestamp = Timestamp.fromDate(new Date());
+    const channelLabel =
+      (quoteDetails as any).configuratorType === 'lumi'
+        ? 'Robot (PixiaBot)'
+        : (quoteDetails as any).configuratorType === 'guided'
+        ? 'Parcours (Configurateur guidé)'
+        : 'Pixiatech (Configurateur)';
+    docData.history = [
+      {
+        userId: userId || 'client',
+        userName: clientDetails.representative || clientDetails.company || 'Client',
+        userPhotoUrl: '',
+        action: 'Création de la demande',
+        details: `Demande créée via ${channelLabel} — Montant : ${(quoteDetails.totalQuote || 0).toFixed(2)} €`,
+        timestamp: createdTimestamp,
+      },
+    ];
     const docRef = await adminDb.collection('quotes').add(docData);
+
+    // Enregistrement dans la piste d'audit centralisée
+    try {
+      const auditPayload = buildAuditEventPayload(
+        {
+          documentId: docRef.id,
+          documentType: 'estimation',
+          documentLabel: `${docData.number} — ${clientDetails.company}`,
+          actionType: 'create',
+          actionLabel: 'Création de l’estimation',
+          previousStatus: null,
+          newStatus: 'pending',
+          userId: userId || 'client',
+          userName: clientDetails.representative || clientDetails.company || 'Client',
+          userRole: 'client',
+          details: `Créée via ${channelLabel} (${quoteDetails.width}m x ${quoteDetails.height}m - ${quoteDetails.productName})`,
+          changes: [
+            { field: 'status', label: 'Statut', oldValue: null, newValue: 'pending' },
+            { field: 'totalQuote', label: 'Montant estimé', oldValue: null, newValue: quoteDetails.totalQuote },
+            { field: 'configuratorType', label: 'Canal', oldValue: null, newValue: (quoteDetails as any).configuratorType || 'manual' },
+          ],
+          module: 'estimations',
+        },
+        Timestamp
+      );
+      await adminDb.collection('audit_events').add(auditPayload);
+    } catch (auditErr) {
+      console.error('Error recording creation audit event:', auditErr);
+    }
 
     // Increment stats on create
     try {
@@ -947,7 +999,53 @@ export async function createEstimationFromPending(
     };
 
     docData.number = await getNextEstimationNumber();
+    const createdTimestamp = Timestamp.fromDate(new Date());
+    const channelLabel =
+      (quoteDetails as any).configuratorType === 'lumi'
+        ? 'Robot (PixiaBot)'
+        : (quoteDetails as any).configuratorType === 'guided'
+        ? 'Parcours (Configurateur guidé)'
+        : 'Pixiatech (Configurateur)';
+    docData.history = [
+      {
+        userId: userId || 'client',
+        userName: clientDetails.representative || clientDetails.company || 'Client',
+        userPhotoUrl: '',
+        action: 'Création de la demande',
+        details: `Demande créée via ${channelLabel} — Montant : ${(quoteDetails.totalQuote || 0).toFixed(2)} €`,
+        timestamp: createdTimestamp,
+      },
+    ];
     const docRef = await adminDb.collection('quotes').add(docData);
+
+    // Enregistrement dans la piste d'audit centralisée
+    try {
+      const auditPayload = buildAuditEventPayload(
+        {
+          documentId: docRef.id,
+          documentType: 'estimation',
+          documentLabel: `${docData.number} — ${clientDetails.company}`,
+          actionType: 'create',
+          actionLabel: 'Création de l’estimation',
+          previousStatus: null,
+          newStatus: 'pending',
+          userId: userId || 'client',
+          userName: clientDetails.representative || clientDetails.company || 'Client',
+          userRole: 'client',
+          details: `Créée via ${channelLabel} (${quoteDetails.width}m x ${quoteDetails.height}m - ${quoteDetails.productName})`,
+          changes: [
+            { field: 'status', label: 'Statut', oldValue: null, newValue: 'pending' },
+            { field: 'totalQuote', label: 'Montant estimé', oldValue: null, newValue: quoteDetails.totalQuote },
+            { field: 'configuratorType', label: 'Canal', oldValue: null, newValue: (quoteDetails as any).configuratorType || 'manual' },
+          ],
+          module: 'estimations',
+        },
+        Timestamp
+      );
+      await adminDb.collection('audit_events').add(auditPayload);
+    } catch (auditErr) {
+      console.error('Error recording creation audit event:', auditErr);
+    }
 
     try {
       await updateStatsOnCreate('pending', quoteDetails.totalQuote);
@@ -1091,6 +1189,12 @@ export async function resendQuoteOtp(quoteId: string): Promise<{ success: boolea
     console.error("Error in resendQuoteOtp:", error);
     return { success: false, error: error.message || 'Failed to resend OTP' };
   }
+}
+
+export async function estimateLedAudienceAction(
+  input: LedAudienceInput
+): Promise<LedAudienceEstimate> {
+  return computeRecommendedLedAudience(input);
 }
 
 

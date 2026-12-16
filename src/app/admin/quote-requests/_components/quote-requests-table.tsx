@@ -12,7 +12,8 @@ import {
 } from '@/components/ui/table';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
-import { Trash2, Undo2, Phone, CheckCircle, Clock, Loader2, ChevronLeft, ChevronRight, MailWarning, Trash, Ban, MailCheck, Search, Truck, FilePen, FileText, Users, SendHorizontal, Zap, Settings, Bot } from 'lucide-react';
+import { Trash2, Undo2, Phone, CheckCircle, Clock, Loader2, ChevronLeft, ChevronRight, MailWarning, Trash, Ban, MailCheck, Search, Truck, FilePen, FileText, Users, SendHorizontal, Zap, Settings, Bot, History } from 'lucide-react';
+import { HistoryDrawer } from '@/components/admin/HistoryDrawer';
 import { Pagination } from '@/components/ui/Pagination';
 import {
   AlertDialog,
@@ -81,6 +82,7 @@ export function QuoteRequestsTable() {
   const isAdmin = userProfile?.role === 'admin';
   const isSupplier = userProfile?.role === 'fournisseur';
   const [refusalMessage, setRefusalMessage] = useState('Group refusal by supplier');
+  const [historyDoc, setHistoryDoc] = useState<{ id: string; title: string } | null>(null);
   
   // ✅ ZERO dependencies — fetchRequests is stable and never recreated
   const fetchRequests = useCallback(async (
@@ -576,6 +578,29 @@ export function QuoteRequestsTable() {
                         </TableCell>
                         <TableCell className="text-right pr-6">
                             <div className='flex items-center justify-end gap-2' onClick={(e) => e.stopPropagation()}>
+                               <TooltipProvider>
+                                 <Tooltip>
+                                   <TooltipTrigger asChild>
+                                     <Button
+                                       variant="outline"
+                                       size="icon"
+                                       className="h-9 w-9 rounded-lg border-slate-200 text-blue-500 hover:text-blue-700 hover:border-blue-200 hover:bg-blue-50 transition-all shadow-sm"
+                                       onClick={(e) => {
+                                         e.stopPropagation();
+                                         setHistoryDoc({
+                                           id: req.id,
+                                           title: `${req.number || `EST-${req.id.substring(0, 6).toUpperCase()}`} — ${req.client?.companyName || 'Client'}`,
+                                         });
+                                       }}
+                                     >
+                                       <History className="h-4 w-4" />
+                                     </Button>
+                                   </TooltipTrigger>
+                                   <TooltipContent className="bg-slate-900 text-white rounded-lg border-0 shadow-xl">
+                                     <p className="font-medium text-xs">Historique complet</p>
+                                   </TooltipContent>
+                                 </Tooltip>
+                               </TooltipProvider>
                                {activeTab === 'processed' ? (
                                     <TransmitToSupplierDialog quotes={[req]} onSuccess={handleRefreshData}>
                                         <TooltipProvider>
@@ -691,6 +716,13 @@ export function QuoteRequestsTable() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <HistoryDrawer
+        open={Boolean(historyDoc)}
+        onClose={() => setHistoryDoc(null)}
+        documentId={historyDoc?.id || null}
+        documentType="estimation"
+        documentTitle={historyDoc?.title}
+      />
     </Card>
   );
 }

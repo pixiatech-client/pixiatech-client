@@ -458,10 +458,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       return true;
     })
-    .map((item: any) => {
-      if (!item.subItems) return item;
+    .flatMap((item: any) => {
+      if (!item.subItems) return [item];
       const visibleSubItems = item.subItems.filter((sub: any) => !sub.roles || sub.roles.includes(role));
-      return { ...item, subItems: visibleSubItems };
+      // Pour les rôles non-admin, s'il n'y a qu'un seul sous-élément (ex: Mon Profil), l'afficher directement sans menu "Plus"
+      if (role !== UserRole.ADMINISTRATEUR && visibleSubItems.length === 1) {
+        return [visibleSubItems[0]];
+      }
+      if (visibleSubItems.length === 0) return [];
+      return [{ ...item, subItems: visibleSubItems }];
     });
 
   return (

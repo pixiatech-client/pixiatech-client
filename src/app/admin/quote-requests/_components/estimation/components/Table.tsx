@@ -17,6 +17,7 @@ import { SummaryCard } from './Layout';
 import { Calculator } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import { useAdminT } from '@/hooks/useAdminT';
+import { HistoryDrawer } from '@/components/admin/HistoryDrawer';
 
 const useStatusLabel = () => {
   const { t, locale } = useI18n();
@@ -280,6 +281,7 @@ interface EstimationRowProps {
   setPreviewImageUrl: (url: string | null) => void;
   estimationMode?: 'vente' | 'location';
   unreadCounts?: Record<string, number>;
+  onOpenHistory?: (est: Estimation) => void;
 }
 
 const EstimationRow: React.FC<EstimationRowProps> = ({
@@ -309,8 +311,10 @@ const EstimationRow: React.FC<EstimationRowProps> = ({
   setPreviewImageUrl,
   estimationMode = 'vente',
   unreadCounts = {},
+  onOpenHistory,
 }) => {
    const { t } = useI18n();
+   const [historyEst, setHistoryEst] = React.useState<{ id: string; title: string } | null>(null);
    const { t: adt } = useAdminT();
    const getStatusLabel = useStatusLabel();
    const config = getStatusConfig(est.status, est.isReturned);
@@ -513,7 +517,7 @@ const EstimationRow: React.FC<EstimationRowProps> = ({
 
             {/* Price Column Hidden for Supplier (Except in specific tabs if needed) */}
             {!isFournisseur && (
-              <div className="w-44 px-3 flex flex-col items-start justify-center shrink-0 overflow-hidden">
+              <div className="w-40 px-3 flex flex-col items-start justify-center shrink-0 overflow-hidden">
                 <span className={`text-[8px] font-black uppercase tracking-[0.2em] mb-0.5 ${isSelected ? 'text-zinc-600' : 'group-hover:text-zinc-600 text-zinc-300'}`}>{t('estimation.totalAmount')}</span>
                 <span className={`font-black text-base tracking-tighter whitespace-nowrap ${isSelected ? 'text-theme-sidebar-active-text' : 'group-hover:text-white text-zinc-900 dark:text-zinc-100'}`}>
                   {(est.totalClient ?? 0).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} €
@@ -524,9 +528,29 @@ const EstimationRow: React.FC<EstimationRowProps> = ({
 
 
             {/* Action Column - State Machine Logic */}
-            <div className="w-32 px-3 flex items-center justify-end gap-1 mr-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+            <div className="w-48 px-3 flex items-center justify-end gap-1 mr-2 shrink-0" onClick={(e) => e.stopPropagation()}>
               {isFournisseur ? (
                 <>
+                  {onOpenHistory && (
+                    <button
+                      type="button"
+                      disabled={!est.hasHistory}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (est.hasHistory) onOpenHistory(est);
+                      }}
+                      className={`p-2 rounded-xl transition-all ${
+                        !est.hasHistory
+                          ? 'opacity-25 text-zinc-400 cursor-not-allowed'
+                          : isSelected
+                          ? 'hover:bg-white/10 text-blue-400 hover:text-blue-300 cursor-pointer'
+                          : 'hover:bg-blue-50 text-blue-500 group-hover:hover:bg-blue-500/20 group-hover:hover:text-blue-400 cursor-pointer'
+                      }`}
+                      title={est.hasHistory ? 'Historique & traçabilité' : 'Aucun historique enregistré'}
+                    >
+                      <History className="w-4 h-4" />
+                    </button>
+                  )}
                   {est.status === 'Fournisseur' && (
                      <>
                        <button 
@@ -594,6 +618,26 @@ const EstimationRow: React.FC<EstimationRowProps> = ({
                         </>
                       ) : (
                        <div className="flex items-center gap-0.5">
+                  {onOpenHistory && (
+                    <button
+                      type="button"
+                      disabled={!est.hasHistory}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (est.hasHistory) onOpenHistory(est);
+                      }}
+                      className={`p-2 rounded-xl transition-all ${
+                        !est.hasHistory
+                          ? 'opacity-25 text-zinc-400 cursor-not-allowed'
+                          : isSelected
+                          ? 'hover:bg-white/10 text-blue-400 hover:text-blue-300 cursor-pointer'
+                          : 'hover:bg-blue-50 text-blue-500 group-hover:hover:bg-blue-500/20 group-hover:hover:text-blue-400 cursor-pointer'
+                      }`}
+                      title={est.hasHistory ? 'Historique & traçabilité' : 'Aucun historique enregistré'}
+                    >
+                      <History className="w-4 h-4" />
+                    </button>
+                  )}
                   {est.status === 'En attente' && (
                     <>
                       <button onClick={() => onEdit(est.id)} className={`p-2 rounded-xl transition-all ${isSelected ? 'hover:bg-white/10 text-theme-sidebar-active-text/60 hover:text-theme-sidebar-active-text' : 'hover:bg-zinc-100 text-zinc-400 group-hover:hover:bg-white/10 group-hover:hover:text-white'}`} title={t('estimation.edit')}>
@@ -961,6 +1005,24 @@ const EstimationRow: React.FC<EstimationRowProps> = ({
                  </>
                ) : (
                  <div className="flex items-center gap-0.5">
+                        {onOpenHistory && (
+                          <button
+                            type="button"
+                            disabled={!est.hasHistory}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (est.hasHistory) onOpenHistory(est);
+                            }}
+                            className={`p-2 rounded-lg transition-colors ${
+                              !est.hasHistory
+                                ? 'opacity-25 text-zinc-400 cursor-not-allowed'
+                                : 'text-blue-500 hover:text-blue-600 hover:bg-blue-50 cursor-pointer'
+                            }`}
+                            title={est.hasHistory ? 'Historique & traçabilité' : 'Aucun historique enregistré'}
+                          >
+                            <History className="w-4 h-4" />
+                          </button>
+                        )}
                         {est.status === 'En attente' && (
                           <>
                             <button onClick={() => onEdit(est.id)} className="p-2 text-zinc-400 hover:text-theme-sidebar-active-text rounded-lg transition-colors" title={t('estimation.edit')}>
@@ -1219,6 +1281,7 @@ export const EstimationTable: React.FC<EstimationTableProps> = ({
   }) => {
 
    const { t } = useI18n();
+   const [historyEst, setHistoryEst] = React.useState<{ id: string; title: string } | null>(null);
    const RowSkeleton = () => (
     <div className="bg-white rounded-2xl border border-zinc-100 p-5 md:p-0 md:h-20 animate-pulse flex flex-col md:flex-row items-center gap-4">
       <div className="hidden md:flex w-12 mr-4 items-center justify-center">
@@ -1345,7 +1408,7 @@ return (
  {!isFournisseur && (
             <button
               onClick={handlePriceHeaderClick}
-              className="w-36 px-3 flex items-center justify-start gap-2 font-black tracking-widest hover:text-white transition-colors group"
+              className="w-40 px-3 flex items-center justify-start gap-2 font-black tracking-widest hover:text-white transition-colors group shrink-0"
             >
               <DollarSign className="w-4 h-4 text-emerald-400 group-hover:text-white shrink-0" />
               <span>{t('estimation.priceHeader')}</span>
@@ -1355,7 +1418,7 @@ return (
             </button>
           )}
 
-          <div className="w-32 px-3 mr-2 flex items-center justify-end gap-2 font-black tracking-widest">
+          <div className="w-48 px-3 mr-2 flex items-center justify-end gap-2 font-black tracking-widest shrink-0">
             <MoreVertical className="w-4 h-4 text-zinc-400 shrink-0" />
             <span>{t('estimation.actionHeader')}</span>
           </div>
@@ -1568,6 +1631,7 @@ className="px-4 py-2 text-[10px] font-bold text-theme-sidebar-active-text hover:
                    setIsRefusalPanelOpen={setIsRefusalPanelOpen}
                    setPreviewImageUrl={setPreviewImageUrl}
                    estimationMode={estimationMode}
+                   onOpenHistory={(est) => setHistoryEst({ id: est.id, title: `${(est as any).client?.companyName || (est as any).company || 'Client'} (${est.id.substring(0, 8)})` })}
                 />
               ))}
             </AnimatePresence>
@@ -2076,6 +2140,13 @@ className="px-4 py-2 text-[10px] font-bold text-theme-sidebar-active-text hover:
           </motion.div>
         )}
       </AnimatePresence>
+      <HistoryDrawer
+        open={Boolean(historyEst)}
+        onClose={() => setHistoryEst(null)}
+        documentId={historyEst?.id || null}
+        documentType="estimation"
+        documentTitle={historyEst?.title}
+      />
     </div>
   );
 };

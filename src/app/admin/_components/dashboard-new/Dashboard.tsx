@@ -29,14 +29,21 @@ import {
   Mail,
   MapPin,
   FileText,
-  StickyNote
+  StickyNote,
+  History,
+  BarChart3,
+  Bot,
+  Zap,
+  Monitor,
+  DollarSign
 } from 'lucide-react';
 import { CustomSelect } from '@/components/ui/custom-select';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useFirestore, useCollection, useMemoFirebase, useUser } from '@/firebase';
 import { collection, query, orderBy, where, onSnapshot, limit } from 'firebase/firestore';
 import { QuoteStatus } from './types';
-import { moveQuotesToTrash, updateQuoteStatus, resetPerformancePoints, resetConfiguratorStats, getSettings, getQuoteCounts, getPaginatedQuotes } from '@/app/admin/actions';
+import { moveQuotesToTrash, updateQuoteStatus, resetPerformancePoints, resetConfiguratorStats, getSettings, getQuoteCounts, getPaginatedQuotes, getDashboardAnalyticsAction } from '@/app/admin/actions';
+import { HistoryDrawer } from '@/components/admin/HistoryDrawer';
 import { useToast } from '@/hooks/use-toast';
 import { X, Check } from 'lucide-react';
 import { translateStatus } from '../../../../lib/utils';
@@ -118,11 +125,41 @@ export const Dashboard: React.FC<DashboardProps> = ({ theme, onOpenChat, userNam
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState<string | null>(null);
   const [isPerformanceMenuOpen, setIsPerformanceMenuOpen] = useState(false);
-  const [performancePeriod, setPerformancePeriod] = useState<'1-month' | '2-months' | '3-months' | 'year'>('1-month');
+  const [performancePeriod, setPerformancePeriod] = useState<'this-month' | 'last-month' | '2-months' | '3-months' | 'year' | 'custom'>('this-month');
+  const [perfCustomStart, setPerfCustomStart] = useState('');
+  const [perfCustomEnd, setPerfCustomEnd] = useState('');
+  const [selectedCommercialDetail, setSelectedCommercialDetail] = useState<any>(null);
+  const [isFeatureDetailOpen, setIsFeatureDetailOpen] = useState(false);
+  const [historyDoc, setHistoryDoc] = useState<{ id: string; title: string } | null>(null);
+  const [analytics, setAnalytics] = useState<Awaited<ReturnType<typeof getDashboardAnalyticsAction>>>(null);
   const [confirmDialog, setConfirmDialog] = useState<{ message: string; onConfirm: () => void } | null>(null);
   const [detailQuote, setDetailQuote] = useState<any>(null);
   const [performanceSettings, setPerformanceSettings] = useState<any>(null);
   const { toast } = useToast();
+
+  const toLocalYmd = (d: Date | null): string | null => {
+    if (!d) return null;
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+
+  const activeStartDate = toLocalYmd(dateRange.start || selectedDate);
+  const activeEndDate = toLocalYmd(dateRange.end || dateRange.start || selectedDate);
+
+  useEffect(() => {
+    let cancelled = false;
+    getDashboardAnalyticsAction({
+      startDate: activeStartDate,
+      endDate: activeEndDate,
+      perfPeriod: performancePeriod,
+      perfStartDate: perfCustomStart || null,
+      perfEndDate: perfCustomEnd || null,
+    }).then((res) => {
+      if (!cancelled && res) setAnalytics(res);
+    }).catch((err) => {
+      console.error('Failed to fetch dashboard analytics:', err);
+    });
+    return () => { cancelled = true; };
+  }, [activeStartDate, activeEndDate, performancePeriod, perfCustomStart, perfCustomEnd]);
 
   const [statsCounts, setStatsCounts] = useState<Record<string, number>>({});
   const [statsSums, setStatsSums] = useState<Record<string, number>>({});
@@ -155,6 +192,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ theme, onOpenChat, userNam
           limit: itemsPerPage,
           startAfterId,
           transactionType: txType,
+          startDate: activeStartDate,
+          endDate: activeEndDate,
         });
 
         if ('unauthorized' in result && result.unauthorized) {
@@ -174,7 +213,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ theme, onOpenChat, userNam
     };
     fetchTablePage();
     return () => { cancelled = true; };
-  }, [currentPage, statusFilter, typeFilter]);
+  }, [currentPage, statusFilter, typeFilter, activeStartDate, activeEndDate]);
 
   React.useEffect(() => {
     getSettings().then(setPerformanceSettings);
@@ -277,80 +316,19 @@ export const Dashboard: React.FC<DashboardProps> = ({ theme, onOpenChat, userNam
   };
 
   const configuratorStats = useMemo(() => {
-    if (!allQuotesRaw) return { guided: 0, lumi: 0 };
-    
-    const resetDateStr = performanceSettings?.configuratorStatsResetAt;
-    const resetDate = resetDateStr ? new Date(resetDateStr) : new Date(0);
-
-    const filteredQuotes = allQuotesRaw.filter(q => {
-      const qDate = q.createdAt?.toDate ? q.createdAt.toDate() : new Date(q.createdAt);
-      return qDate >= resetDate;
-    });
-
-    return {
-      guided: filteredQuotes.filter(q => q.configuratorType === 'guided').length,
-      lumi: filteredQuotes.filter(q => q.configuratorType === 'lumi').length,
-    };
-  }, [allQuotesRaw, performanceSettings]);
+    if (analytics?.featureTracking?.summary) {
+      return {
+        pixiatech: analytics.featureTracking.summary.pixiatech.total,
+        guided: analytics.featureTracking.summary.parcours.total,
+        lumi: analytics.featureTracking.summary.robot.total,
+      };
+    }
+    return { pixiatech: 0, guided: 0, lumi: 0 };
+  }, [analytics]);
 
   const topCommercials = useMemo(() => {
-    if (!allUsers || !allQuotesRaw) return [];
-    
-    const commercials = allUsers.filter(u => u.role === 'commercial');
-    const resetDateStr = performanceSettings?.performanceResetAt;
-    const resetDate = resetDateStr ? new Date(resetDateStr) : new Date(0);
-    
-    const now = new Date();
-    
-    const scores = commercials.map(u => {
-      const processedCount = allQuotesRaw.filter(q => {
-        if (q.status !== 'processed' && q.status !== 'delivered') return false;
-        
-        // Use history for precise tracking of who processed it
-        const processAction = q.history?.find((h: any) => 
-          h.userId === u.uid && 
-          (h.action?.toLowerCase().includes('statut') || h.action?.toLowerCase().includes('traité')) &&
-          (h.details?.toLowerCase().includes('traité') || h.details?.toLowerCase().includes('processed'))
-        );
-
-        if (!processAction) return false;
-
-        const actionDate = processAction.timestamp?.toDate ? processAction.timestamp.toDate() : new Date(processAction.timestamp);
-        if (actionDate < resetDate) return false;
-
-        if (performancePeriod === '1-month') {
-          return actionDate.getMonth() === now.getMonth() && actionDate.getFullYear() === now.getFullYear();
-        }
-        if (performancePeriod === '2-months') {
-          const twoMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-          return actionDate >= twoMonthsAgo;
-        }
-        if (performancePeriod === '3-months') {
-          const threeMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 2, 1);
-          return actionDate >= threeMonthsAgo;
-        }
-        if (performancePeriod === 'year') {
-          return actionDate.getFullYear() === now.getFullYear();
-        }
-        return false;
-      }).length;
-
-      return {
-        id: u.uid,
-        name: u.displayName,
-        avatar: u.photoURL,
-        count: processedCount
-      };
-    });
-
-    const sorted = scores.sort((a, b) => b.count - a.count);
-    const maxCount = sorted.find(s => s.count > 0)?.count || 1;
-    
-    return sorted.slice(0, 5).map(u => ({
-      ...u,
-      score: u.count > 0 ? Math.min(100, Math.round((u.count / maxCount) * 100)) : 0
-    }));
-  }, [allUsers, allQuotesRaw, performancePeriod, performanceSettings]);
+    return analytics?.topCommercials || [];
+  }, [analytics]);
 
   // Client-side search on server-paginated data
   const searchedQuotes = useMemo(() => {
@@ -377,41 +355,20 @@ export const Dashboard: React.FC<DashboardProps> = ({ theme, onOpenChat, userNam
   const totalPages = Math.ceil(filteredTotal / itemsPerPage);
 
   const counts = useMemo(() => {
-    if (!allQuotesRaw) return { all: 0, sale: 0, rental: 0 };
-    let baseQuotes = [...allQuotesRaw];
-    if (statusFilter !== 'ALL') {
-      baseQuotes = baseQuotes.filter(q => q.status === statusFilter);
+    if (analytics?.periodStats && (activeStartDate || statusFilter === 'ALL')) {
+      return {
+        all: analytics.periodStats.receivedCount,
+        sale: analytics.periodStats.saleCount,
+        rental: analytics.periodStats.rentalCount,
+      };
     }
-    if (dateRange.start) {
-      const startStr = dateRange.start.toISOString().split('T')[0];
-      if (dateRange.end) {
-        const endStr = dateRange.end.toISOString().split('T')[0];
-        baseQuotes = baseQuotes.filter(q => {
-          const qDate = q.createdAt?.toDate ? q.createdAt.toDate().toISOString().split('T')[0] : '';
-          return qDate >= startStr && qDate <= endStr;
-        });
-      } else {
-        baseQuotes = baseQuotes.filter(q => {
-          const qDate = q.createdAt?.toDate ? q.createdAt.toDate().toISOString().split('T')[0] : '';
-          return qDate === startStr;
-        });
-      }
-    } else if (selectedDate) {
-      const selectedStr = selectedDate.toISOString().split('T')[0];
-      baseQuotes = baseQuotes.filter(q => {
-        const qDate = q.createdAt?.toDate ? q.createdAt.toDate().toISOString().split('T')[0] : '';
-        return qDate === selectedStr;
-      });
-    }
-
-    const sale = baseQuotes.filter(q => q.transactionType !== 'rental').length;
-    const rental = baseQuotes.filter(q => q.transactionType === 'rental').length;
+    const totalAll = Object.values(statsCounts).reduce((a, b) => a + b, 0);
     return {
-      all: baseQuotes.length,
-      sale,
-      rental
+      all: totalAll,
+      sale: analytics?.periodStats?.saleCount ?? totalAll,
+      rental: analytics?.periodStats?.rentalCount ?? 0,
     };
-  }, [allQuotesRaw, statusFilter, selectedDate, dateRange]);
+  }, [analytics, activeStartDate, statusFilter, statsCounts]);
 
   const mobileStats = useMemo(() => {
     if (!allQuotesRaw) return { total: 0, saleCount: 0, saleAmount: 0, rentalCount: 0, rentalAmount: 0 };
@@ -505,6 +462,15 @@ export const Dashboard: React.FC<DashboardProps> = ({ theme, onOpenChat, userNam
   }
 
   const activityHistory = useMemo(() => {
+    if (analytics?.recentAuditEvents && analytics.recentAuditEvents.length > 0) {
+      return analytics.recentAuditEvents.slice(0, 5).map((ev) => ({
+        quoteId: ev.documentId,
+        userName: ev.userName,
+        action: ev.action,
+        details: ev.documentLabel ? `${ev.documentLabel} — ${ev.details}` : ev.details,
+        timestamp: new Date(ev.timestamp),
+      }));
+    }
     if (!allQuotesRaw) return [];
     const history: any[] = [];
     allQuotesRaw.forEach(q => {
@@ -526,7 +492,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ theme, onOpenChat, userNam
         action: translateActivityText(activity.action || '', locale),
         details: translateActivityText(activity.details || '', locale),
       }));
-  }, [allQuotesRaw, locale]);
+  }, [analytics, allQuotesRaw, locale]);
 
   // Fetch unread messages
   React.useEffect(() => {
@@ -659,10 +625,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ theme, onOpenChat, userNam
         ))}
       </div>
       {(selectedDate || dateRange.start) && (
-        <div className="mt-4 pt-4 border-t border-white/10">
+        <div className="mt-4 pt-4 border-t border-white/10 space-y-3">
           <div className="flex items-center justify-between">
             <div className="text-[10px] text-gray-400">
-                <span className="text-white">
+                <span className="text-white font-semibold">
                   {dateRange.start && dateRange.end ? (
                     `${t('admin.dateRangeFromTo', { start: IntlHelpers.formatDate(dateRange.start, locale, { day: 'numeric', month: 'short' }), end: IntlHelpers.formatDate(dateRange.end, locale, { day: 'numeric', month: 'short' }) })}`
                   ) : (
@@ -672,11 +638,56 @@ export const Dashboard: React.FC<DashboardProps> = ({ theme, onOpenChat, userNam
             </div>
             <button 
               onClick={clearDateFilter}
-              className="text-[10px] text-red-400 hover:text-red-300 transition-colors font-bold uppercase tracking-widest"
+              className="text-[10px] text-red-400 hover:text-red-300 transition-colors font-bold uppercase tracking-widest cursor-pointer"
             >
               {t('admin.dateFilterReset')}
             </button>
           </div>
+          {analytics?.periodStats && (
+            <div className="grid grid-cols-2 gap-2 text-[11px]">
+              <div className="bg-white/5 rounded-xl p-2 border border-white/10">
+                <p className="text-[9px] text-gray-400 uppercase">Reçues</p>
+                <p className="font-black text-white">{analytics.periodStats.receivedCount}</p>
+              </div>
+              <div className="bg-white/5 rounded-xl p-2 border border-white/10">
+                <p className="text-[9px] text-gray-400 uppercase">Traitées</p>
+                <p className="font-black text-emerald-400">{analytics.periodStats.treatedCount}</p>
+              </div>
+              <div className="bg-white/5 rounded-xl p-2 border border-white/10">
+                <p className="text-[9px] text-gray-400 uppercase">Validées</p>
+                <p className="font-black text-sky-400">{analytics.periodStats.validatedCount}</p>
+              </div>
+              <div className="bg-white/5 rounded-xl p-2 border border-white/10">
+                <p className="text-[9px] text-gray-400 uppercase">En attente</p>
+                <p className="font-black text-yellow-400">{analytics.periodStats.pendingCount}</p>
+              </div>
+              <div className="bg-white/5 rounded-xl p-2 border border-white/10">
+                <p className="text-[9px] text-gray-400 uppercase">Archivées</p>
+                <p className="font-black text-indigo-400">{analytics.periodStats.archivedCount}</p>
+              </div>
+              <div className="bg-white/5 rounded-xl p-2 border border-white/10">
+                <p className="text-[9px] text-gray-400 uppercase">Annulées</p>
+                <p className="font-black text-rose-400">{analytics.periodStats.cancelledCount}</p>
+              </div>
+              <div className="col-span-2 bg-emerald-500/10 rounded-xl p-2.5 border border-emerald-500/20 flex items-center justify-between">
+                <span className="text-[10px] font-bold text-emerald-300 uppercase">Chiffre d&apos;affaires</span>
+                <span className="text-sm font-black text-emerald-400">
+                  {analytics.periodStats.revenue.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })}
+                </span>
+              </div>
+              {analytics.periodStats.userBreakdown.length > 0 && (
+                <div className="col-span-2 bg-white/5 rounded-xl p-2.5 border border-white/10 space-y-1">
+                  <p className="text-[9px] text-gray-400 uppercase font-bold">Opérations par utilisateur</p>
+                  {analytics.periodStats.userBreakdown.slice(0, 4).map((u) => (
+                    <div key={u.userId} className="flex items-center justify-between text-[10px] text-gray-300">
+                      <span className="truncate max-w-[150px]">{u.userName}</span>
+                      <span className="font-mono text-white font-bold">{u.count} op.</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -972,6 +983,14 @@ export const Dashboard: React.FC<DashboardProps> = ({ theme, onOpenChat, userNam
                       </td>
                       <td className="py-4 text-right">
                         <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setHistoryDoc({ id: quote.id, title: `${quote.number || `EST-${quote.id.substring(0, 6).toUpperCase()}`} — ${clientName}` })}
+                            title="Voir l'historique complet"
+                            className="p-2 rounded-lg text-blue-500 hover:bg-blue-500/10 transition-colors cursor-pointer"
+                          >
+                            <History className="w-4 h-4" />
+                          </button>
                           {quote.status === 'in_progress' ? (
                             <button
                               onClick={() => setDetailQuote(quote)}
@@ -1109,6 +1128,14 @@ export const Dashboard: React.FC<DashboardProps> = ({ theme, onOpenChat, userNam
                           </div>
                           
                           <div className="flex items-center gap-2 pt-2">
+                            <button
+                              type="button"
+                              onClick={() => setHistoryDoc({ id: quote.id, title: `${quote.number || `EST-${quote.id.substring(0, 6).toUpperCase()}`} — ${clientName}` })}
+                              title="Historique"
+                              className="p-3 rounded-xl border border-blue-200 bg-blue-50 text-blue-600 flex items-center justify-center active:scale-95 transition-all dark:bg-blue-950/30 dark:border-blue-800/40 dark:text-blue-400"
+                            >
+                              <History className="w-4 h-4" />
+                            </button>
                             {quote.status === 'in_progress' ? (
                               <button
                                 onClick={() => setDetailQuote(quote)}
@@ -1248,9 +1275,11 @@ export const Dashboard: React.FC<DashboardProps> = ({ theme, onOpenChat, userNam
                     }`}
                   >
                     <span className="text-sm font-medium">
-                      {performancePeriod === '1-month' ? t('admin.1month') : 
-                       performancePeriod === '2-months' ? t('admin.2months') : 
-                       performancePeriod === '3-months' ? t('admin.3months') : t('admin.1year')}
+                      {performancePeriod === 'this-month' ? 'Ce mois-ci' :
+                       performancePeriod === 'last-month' ? 'Le mois précédent' :
+                       performancePeriod === '2-months' ? t('admin.2months') :
+                       performancePeriod === '3-months' ? t('admin.3months') :
+                       performancePeriod === 'year' ? t('admin.1year') : 'Période personnalisée'}
                     </span>
                     <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform duration-200 ${isPerformanceMenuOpen ? 'rotate-180' : ''}`} />
                   </button>
@@ -1268,10 +1297,12 @@ export const Dashboard: React.FC<DashboardProps> = ({ theme, onOpenChat, userNam
                         }`}
                       >
                          {[
-                           { id: '1-month', label: t('admin.1month') },
+                           { id: 'this-month', label: 'Ce mois-ci' },
+                           { id: 'last-month', label: 'Le mois précédent' },
                            { id: '2-months', label: t('admin.2months') },
                            { id: '3-months', label: t('admin.3months') },
                            { id: 'year', label: t('admin.1year') },
+                           { id: 'custom', label: 'Période personnalisée' },
                          ].map((item) => (
                            <button
                              key={item.id}
@@ -1308,10 +1339,31 @@ export const Dashboard: React.FC<DashboardProps> = ({ theme, onOpenChat, userNam
                 </div>
               </div>
             </div>
+            {performancePeriod === 'custom' && (
+              <div className="grid grid-cols-2 gap-2 mb-4">
+                <input
+                  type="date"
+                  value={perfCustomStart}
+                  onChange={(e) => setPerfCustomStart(e.target.value)}
+                  className={`px-3 py-2 rounded-xl border text-xs ${isDark ? 'bg-[#1a1a1a] border-white/10 text-white' : 'bg-gray-50 border-gray-200 text-gray-900'}`}
+                />
+                <input
+                  type="date"
+                  value={perfCustomEnd}
+                  onChange={(e) => setPerfCustomEnd(e.target.value)}
+                  className={`px-3 py-2 rounded-xl border text-xs ${isDark ? 'bg-[#1a1a1a] border-white/10 text-white' : 'bg-gray-50 border-gray-200 text-gray-900'}`}
+                />
+              </div>
+            )}
             <div className="space-y-3">
               {topCommercials.length > 0 ? (
                 topCommercials.map((user, idx) => (
-                  <div key={user.id} className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    key={user.id}
+                    onClick={() => setSelectedCommercialDetail(user)}
+                    className={`w-full text-left flex items-center gap-3 p-2 -mx-2 rounded-2xl transition-colors cursor-pointer ${isDark ? 'hover:bg-white/5' : 'hover:bg-slate-50'}`}
+                  >
                     {/* Rank */}
                     <span className={`text-xs font-black w-5 text-center shrink-0 ${
                       idx === 0 ? 'text-yellow-500' : idx === 1 ? 'text-gray-400' : idx === 2 ? 'text-amber-700' : isDark ? 'text-gray-600' : 'text-gray-300'
@@ -1328,18 +1380,19 @@ export const Dashboard: React.FC<DashboardProps> = ({ theme, onOpenChat, userNam
                     </div>
                     {/* Info + bar */}
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between mb-1">
+                      <div className="flex items-center justify-between mb-1 gap-2">
                         <h4 className="text-xs font-bold truncate">{user.name}</h4>
-                    <span className={`text-[10px] font-black shrink-0 ml-2 ${
-                      user.count === 0 ? (isDark ? 'text-gray-600' : 'text-gray-300') : 'text-rose-500'
-                    }`}>
-                          {user.count} {t('admin.estimates')}
-                    </span>
+                        <span className="text-[11px] font-black text-emerald-500 shrink-0">
+                          {user.revenue.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] text-gray-400 mb-1.5">
+                        <span>{user.treatedCount} dossiers • {user.validatedCount} validés • {user.operationsCount} op.</span>
                       </div>
                       <div className={`h-1.5 rounded-full overflow-hidden ${isDark ? 'bg-white/5' : 'bg-gray-100'}`}>
                         <div
                           className={`h-full rounded-full transition-all duration-700 ${
-                            user.count === 0 ? 'bg-gray-200' :
+                            user.validatedCount === 0 && user.revenue === 0 ? 'bg-gray-200' :
                             idx === 0 ? 'bg-gradient-to-r from-yellow-400 to-orange-500' :
                             'bg-gradient-to-r from-blue-400 to-indigo-500'
                           }`}
@@ -1347,7 +1400,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ theme, onOpenChat, userNam
                         />
                       </div>
                     </div>
-                  </div>
+                  </button>
                 ))
               ) : (
                 <div className="text-center py-8 text-gray-400 text-xs italic">
@@ -1416,30 +1469,63 @@ export const Dashboard: React.FC<DashboardProps> = ({ theme, onOpenChat, userNam
             )}
           </div>
           
-          <div className="space-y-4">
-            <div className="flex items-center justify-between p-3 rounded-xl bg-gradient-to-r from-yellow-500/10 to-transparent border border-yellow-500/20 hover:scale-[1.02] transition-transform">
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-yellow-500/20 flex items-center justify-center">
-                  <span className="text-yellow-500 text-lg">⚡</span>
+          <div className="space-y-3">
+            {[
+              {
+                key: 'pixiatech' as const,
+                label: 'Pixiatech',
+                icon: <Monitor className="w-4 h-4 text-blue-500" />,
+                bg: 'from-blue-500/10 border-blue-500/20',
+                iconBg: 'bg-blue-500/20',
+                valColor: 'text-blue-600 dark:text-blue-400',
+              },
+              {
+                key: 'robot' as const,
+                label: 'Robot (PixiaBot)',
+                icon: <Bot className="w-4 h-4 text-purple-500" />,
+                bg: 'from-purple-500/10 border-purple-500/20',
+                iconBg: 'bg-purple-500/20',
+                valColor: 'text-purple-600 dark:text-purple-400',
+              },
+              {
+                key: 'parcours' as const,
+                label: 'Parcours (Guidé)',
+                icon: <Zap className="w-4 h-4 text-amber-500" />,
+                bg: 'from-yellow-500/10 border-yellow-500/20',
+                iconBg: 'bg-yellow-500/20',
+                valColor: 'text-yellow-600 dark:text-yellow-400',
+              },
+            ].map((ch) => {
+              const s = analytics?.featureTracking?.summary?.[ch.key] || { total: 0, day: 0, week: 0, month: 0 };
+              return (
+                <div
+                  key={ch.key}
+                  onClick={() => setIsFeatureDetailOpen(true)}
+                  className={`p-3 rounded-xl bg-gradient-to-r ${ch.bg} to-transparent border hover:scale-[1.01] transition-transform cursor-pointer`}
+                >
+                  <div className="flex items-center justify-between mb-1.5">
+                    <div className="flex items-center gap-2.5">
+                      <div className={`w-7 h-7 rounded-lg ${ch.iconBg} flex items-center justify-center`}>{ch.icon}</div>
+                      <span className="text-xs font-bold">{ch.label}</span>
+                    </div>
+                    <span className={`text-base font-black ${ch.valColor}`}>{s.total}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-[10px] text-gray-500 dark:text-gray-400 pl-9">
+                    <span>Jour : <strong>{s.day}</strong></span>
+                    <span>Sem. : <strong>{s.week}</strong></span>
+                    <span>Mois : <strong>{s.month}</strong></span>
+                  </div>
                 </div>
-                <span className="text-sm font-bold">{t('admin.configuratorGuided')}</span>
-              </div>
-              <span className="text-lg font-black text-yellow-600 dark:text-yellow-500">{configuratorStats.guided}</span>
-            </div>
-
-            <div className="flex items-center justify-between p-3 rounded-xl bg-gradient-to-r from-purple-500/10 to-transparent border border-purple-500/20 hover:scale-[1.02] transition-transform">
-              <div className="flex items-center gap-3">
-                <Image
-                  src="/bot-avatars/AssistantBotPixia.png"
-                  alt="Bot"
-                  width={28}
-                  height={28}
-                  className="w-7 h-7 object-contain shrink-0"
-                />
-                <span className="text-sm font-bold">{t('bot.title')}</span>
-              </div>
-              <span className="text-lg font-black text-purple-600 dark:text-purple-500">{configuratorStats.lumi}</span>
-            </div>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setIsFeatureDetailOpen(true)}
+              className="w-full py-2 text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              Voir détail par utilisateur &amp; horodatage
+            </button>
           </div>
         </div>
 
@@ -1553,10 +1639,12 @@ export const Dashboard: React.FC<DashboardProps> = ({ theme, onOpenChat, userNam
 
               <div className="space-y-3">
                  {[
-                  { id: '1-month', label: t('admin.1month') },
+                  { id: 'this-month', label: 'Ce mois-ci' },
+                  { id: 'last-month', label: 'Le mois précédent' },
                   { id: '2-months', label: t('admin.2months') },
                   { id: '3-months', label: t('admin.3months') },
                   { id: 'year', label: t('admin.1year') },
+                  { id: 'custom', label: 'Période personnalisée' },
                 ].map((item) => (
                   <button
                     key={item.id}
@@ -1814,6 +1902,148 @@ export const Dashboard: React.FC<DashboardProps> = ({ theme, onOpenChat, userNam
                   <Undo2 className="w-4 h-4" />
                   Repasser en « En attente »
                 </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      {/* Centralized History Slide-Over Drawer */}
+      <HistoryDrawer
+        open={Boolean(historyDoc)}
+        onClose={() => setHistoryDoc(null)}
+        documentId={historyDoc?.id || null}
+        documentType="estimation"
+        documentTitle={historyDoc?.title}
+      />
+
+      {/* Individual Commercial Performance Modal */}
+      <AnimatePresence>
+        {selectedCommercialDetail && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[210] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+            onClick={() => setSelectedCommercialDetail(null)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-[#161616] text-slate-900 dark:text-white rounded-3xl shadow-2xl max-w-md w-full p-6 space-y-5 border border-slate-200 dark:border-white/10"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-blue-500/10 flex items-center justify-center font-black text-blue-600">
+                    {selectedCommercialDetail.name?.charAt(0) || '?'}
+                  </div>
+                  <div>
+                    <h3 className="text-base font-extrabold">{selectedCommercialDetail.name}</h3>
+                    <p className="text-xs text-slate-500">Performance individuelle</p>
+                  </div>
+                </div>
+                <button type="button" onClick={() => setSelectedCommercialDetail(null)} className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20">
+                  <p className="text-[10px] font-bold uppercase text-emerald-600">Chiffre d&apos;affaires</p>
+                  <p className="text-lg font-black text-emerald-600 mt-1">
+                    {selectedCommercialDetail.revenue.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })}
+                  </p>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-blue-500/10 border border-blue-500/20">
+                  <p className="text-[10px] font-bold uppercase text-blue-600">Dossiers traités</p>
+                  <p className="text-lg font-black text-blue-600 mt-1">{selectedCommercialDetail.treatedCount}</p>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-violet-500/10 border border-violet-500/20">
+                  <p className="text-[10px] font-bold uppercase text-violet-600">Validations</p>
+                  <p className="text-lg font-black text-violet-600 mt-1">{selectedCommercialDetail.validatedCount}</p>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20">
+                  <p className="text-[10px] font-bold uppercase text-amber-600">Opérations</p>
+                  <p className="text-lg font-black text-amber-600 mt-1">{selectedCommercialDetail.operationsCount}</p>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Pixiatech / Robot / Parcours Detailed Usage Modal */}
+      <AnimatePresence>
+        {isFeatureDetailOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[210] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+            onClick={() => setIsFeatureDetailOpen(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-[#161616] text-slate-900 dark:text-white rounded-3xl shadow-2xl max-w-3xl w-full max-h-[85vh] flex flex-col border border-slate-200 dark:border-white/10 overflow-hidden"
+            >
+              <div className="px-6 py-4 border-b border-slate-200 dark:border-white/10 flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-extrabold">Suivi détaillé : Pixiatech, Robot &amp; Parcours</h3>
+                  <p className="text-xs text-slate-500">Utilisations par utilisateur, canal et horodatage exact</p>
+                </div>
+                <button type="button" onClick={() => setIsFeatureDetailOpen(false)} className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-6 overflow-y-auto space-y-6">
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Opérations par utilisateur</h4>
+                  <div className="border rounded-2xl overflow-hidden border-slate-200 dark:border-white/10">
+                    <table className="w-full text-xs">
+                      <thead className="bg-slate-50 dark:bg-white/5 text-slate-500">
+                        <tr>
+                          <th className="text-left p-3">Utilisateur</th>
+                          <th className="text-center p-3">Pixiatech</th>
+                          <th className="text-center p-3">Robot</th>
+                          <th className="text-center p-3">Parcours</th>
+                          <th className="text-right p-3">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-white/5">
+                        {(analytics?.featureTracking?.byUser || []).map((u) => (
+                          <tr key={u.userId}>
+                            <td className="p-3 font-semibold">{u.userName}</td>
+                            <td className="p-3 text-center font-mono">{u.pixiatech}</td>
+                            <td className="p-3 text-center font-mono">{u.robot}</td>
+                            <td className="p-3 text-center font-mono">{u.parcours}</td>
+                            <td className="p-3 text-right font-black">{u.total}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Dernières utilisations horodatées</h4>
+                  <div className="space-y-2">
+                    {(analytics?.featureTracking?.recentUsages || []).map((u) => (
+                      <div key={u.id} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-white/10 text-xs">
+                        <div className="min-w-0">
+                          <span className="font-bold">{u.userName}</span>
+                          <span className="text-slate-400 mx-1.5">•</span>
+                          <span className="uppercase font-bold text-[10px] px-2 py-0.5 rounded bg-blue-500/10 text-blue-600">{u.feature}</span>
+                          <span className="text-slate-500 ml-2 truncate">{u.documentLabel}</span>
+                        </div>
+                        <span className="text-[11px] font-mono text-slate-500 shrink-0">
+                          {new Date(u.timestamp).toLocaleString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </div>
             </motion.div>
           </motion.div>

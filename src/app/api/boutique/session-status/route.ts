@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { decrypt } from '@/lib/auth';
 import { getFirebaseAdmin } from '@/lib/firebase-admin';
 import { getProfessionalInfo } from '@/lib/professional-info';
+import { getActiveAssistanceFromRequest } from '@/lib/assistance-session';
 
 const EMPTY_PROFILE = {
   loggedIn: false,
@@ -18,14 +19,21 @@ const EMPTY_PROFILE = {
 };
 
 export async function GET(req: NextRequest) {
+  const assistance = await getActiveAssistanceFromRequest(req);
   const sessionCookie = req.cookies.get('client_session')?.value;
-  if (!sessionCookie) {
+  if (!sessionCookie && !(assistance && assistance.targetType === 'client')) {
     return NextResponse.json(EMPTY_PROFILE);
   }
 
   try {
-    const payload = await decrypt(sessionCookie);
-    const customerId = payload.customerId || '';
+    let customerId = '';
+    let payload: Record<string, any> = {};
+    if (assistance && assistance.targetType === 'client') {
+      customerId = assistance.targetId;
+    } else if (sessionCookie) {
+      payload = await decrypt(sessionCookie);
+      customerId = payload.customerId || '';
+    }
 
     let profile = {
       displayName: '',
