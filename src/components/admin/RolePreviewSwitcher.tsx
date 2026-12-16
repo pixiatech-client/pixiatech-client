@@ -50,10 +50,10 @@ function getInitials(name: string): string {
 }
 
 const DEFAULT_CATEGORIES: AssistanceCategoryOverview[] = [
-  { id: 'admin', targetType: 'admin', label: 'Administrateurs', subtitle: 'Administrateurs connectés', count: 0 },
-  { id: 'fournisseur', targetType: 'fournisseur', label: 'Fournisseurs', subtitle: 'Comptes fournisseurs', count: 0 },
-  { id: 'commercial', targetType: 'commercial', label: 'Commerciaux', subtitle: 'Comptes commerciaux', count: 0 },
-  { id: 'client', targetType: 'client', label: 'Utilisateurs / Clients', subtitle: 'Comptes clients', count: 0 },
+  { id: 'admin', targetType: 'admin', label: 'Administrateurs', subtitle: '0 connecté • 0 inscrit', count: 0, connectedCount: 0 },
+  { id: 'fournisseur', targetType: 'fournisseur', label: 'Fournisseurs', subtitle: '0 connecté • 0 inscrit', count: 0, connectedCount: 0 },
+  { id: 'commercial', targetType: 'commercial', label: 'Commerciaux', subtitle: '0 connecté • 0 inscrit', count: 0, connectedCount: 0 },
+  { id: 'client', targetType: 'client', label: 'Utilisateurs / Clients', subtitle: '0 connecté • 0 inscrit', count: 0, connectedCount: 0 },
 ];
 
 export function RolePreviewSwitcher() {
@@ -298,13 +298,24 @@ export function RolePreviewSwitcher() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <span
-                        title={
-                          cat.secondaryCount !== undefined
-                            ? `${cat.count} connecté(s) sur ${cat.secondaryCount} enregistré(s)`
-                            : `${cat.count} compte(s)`
-                        }
+                        title={`${cat.connectedCount} connecté(s) actuellement`}
+                        className={`h-6 px-2 rounded-full text-[10px] font-black inline-flex items-center gap-1 ${
+                          cat.connectedCount > 0
+                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                            : 'bg-slate-500/10 text-slate-400'
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            cat.connectedCount > 0 ? 'bg-emerald-500' : 'bg-slate-400'
+                          }`}
+                        />
+                        {cat.connectedCount}
+                      </span>
+                      <span
+                        title={`${cat.count} compte(s) inscrit(s) au total`}
                         className="min-w-[26px] h-6 px-2 rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400 text-[11px] font-black inline-flex items-center justify-center"
                       >
                         {cat.count}
@@ -384,13 +395,11 @@ export function RolePreviewSwitcher() {
                                     ) : (
                                       <span>{getInitials(acc.name)}</span>
                                     )}
-                                    {cat.targetType === 'admin' && (
-                                      <span
-                                        className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-white ${
-                                          acc.isConnected ? 'bg-emerald-500' : 'bg-slate-400'
-                                        }`}
-                                      />
-                                    )}
+                                    <span
+                                      className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-white ${
+                                        acc.isConnected ? 'bg-emerald-500' : 'bg-slate-400'
+                                      }`}
+                                    />
                                   </div>
                                   <div className="min-w-0">
                                     <p className="text-[11px] font-bold text-slate-900 dark:text-white truncate">
@@ -400,19 +409,13 @@ export function RolePreviewSwitcher() {
                                       {acc.email || acc.id}
                                     </p>
                                     <div className="flex items-center gap-1.5 mt-0.5">
-                                      {cat.targetType === 'admin' ? (
-                                        <span
-                                          className={`text-[9px] font-bold ${
-                                            acc.isConnected ? 'text-emerald-600' : 'text-slate-400'
-                                          }`}
-                                        >
-                                          {acc.isConnected ? '● Connecté' : '○ Déconnecté'}
-                                        </span>
-                                      ) : (
-                                        <span className="text-[9px] font-semibold text-slate-400 uppercase">
-                                          {acc.status || 'actif'}
-                                        </span>
-                                      )}
+                                      <span
+                                        className={`text-[9px] font-bold ${
+                                          acc.isConnected ? 'text-emerald-600' : 'text-slate-400'
+                                        }`}
+                                      >
+                                        {acc.isConnected ? '● Connecté' : '○ Déconnecté'}
+                                      </span>
                                       {acc.lastActiveAt && (
                                         <span className="text-[9px] text-slate-400">
                                           • {new Date(acc.lastActiveAt).toLocaleDateString('fr-FR')}

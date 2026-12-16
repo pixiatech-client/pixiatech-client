@@ -6069,12 +6069,29 @@ export interface AssistanceCategoryOverview {
   targetType: AssistanceTargetType;
   label: string;
   subtitle: string;
-  count: number;
-  secondaryCount?: number; // e.g. total registered admins alongside connected count
+  count: number; // total inscrits
+  connectedCount: number; // actuellement connectés
   isCustomRole?: boolean;
 }
 
 const CONNECTED_WINDOW_MS = 12 * 60 * 60 * 1000; // 12h matching session cookie
+
+function isUserDocConnected(d: Record<string, any>, nowMs: number): boolean {
+  return (
+    Boolean(d.sessionToken) &&
+    typeof d.sessionCreatedAt === 'number' &&
+    nowMs - d.sessionCreatedAt < CONNECTED_WINDOW_MS
+  );
+}
+
+function isCustomerDocConnected(d: Record<string, any>, nowMs: number): boolean {
+  if (!d.lastLoginAt) return false;
+  const ts =
+    typeof d.lastLoginAt?.toDate === 'function'
+      ? d.lastLoginAt.toDate().getTime()
+      : new Date(d.lastLoginAt).getTime();
+  return Number.isFinite(ts) && nowMs - ts < CONNECTED_WINDOW_MS;
+}
 
 export async function getAssistanceOverviewAction(): Promise<AssistanceCategoryOverview[]> {
   const currentAdmin = await requireAdminFresh();
@@ -6083,61 +6100,82 @@ export async function getAssistanceOverviewAction(): Promise<AssistanceCategoryO
 
   try {
     const now = Date.now();
-    const [adminsSnap, fournisseursCountSnap, commerciauxCountSnap, clientsCountSnap, customRolesSnap] =
+    const [adminsSnap, fournisseursSnap, commerciauxSnap, customersSnap, customRolesSnap] =
       await Promise.all([
         adminDb
           .collection('users')
           .where('role', '==', 'admin')
           .select('sessionToken', 'sessionCreatedAt')
           .get(),
-        adminDb.collection('users').where('role', '==', 'fournisseur').count().get(),
-        adminDb.collection('users').where('role', '==', 'commercial').count().get(),
-        adminDb.collection('customers').count().get(),
+        adminDb
+          .collection('users')
+          .where('role', '==', 'fournisseur')
+          .select('sessionToken', 'sessionCreatedAt')
+          .get(),
+        adminDb
+          .collection('users')
+          .where('role', '==', 'commercial')
+          .select('sessionToken', 'sessionCreatedAt')
+          .get(),
+        adminDb.collection('customers').select('lastLoginAt').get(),
         adminDb.collection('roles').select('name', 'roleTemplate').get().catch(() => null),
       ]);
 
     const adminsTotal = adminsSnap.size;
-    let adminsConnected = 0;
-    adminsSnap.docs.forEach((doc) => {
-      const d = doc.data() || {};
-      const hasActiveToken =
-        Boolean(d.sessionToken) &&
-        typeof d.sessionCreatedAt === 'number' &&
-        now - d.sessionCreatedAt < CONNECTED_WINDOW_MS;
-      if (doc.id === currentAdmin.uid || hasActiveToken) {
-        adminsConnected += 1;
-      }
-    });
+    const adminsConnected = adminsSnap.docs.filter(
+      (doc) => doc.id === currentAdmin.uid || isUserDocConnected(doc.data() || {}, now)
+    ).length;
+
+    const fournisseursTotal = fournisseursSnap.size;
+    const fournisseursConnected = fournisseursSnap.docs.filter((doc) =>
+      isUserDocConnected(doc.data() || {}, now)
+    ).length;
+
+    const commerciauxTotal = commerciauxSnap.size;
+    const commerciauxConnected = commerciauxSnap.docs.filter((doc) =>
+      isUserDocConnected(doc.data() || {}, now)
+    ).length;
+
+    const clientsTotal = customersSnap.size;
+    const clientsConnected = customersSnap.docs.filter((doc) =>
+      isCustomerDocConnected(doc.data() || {}, now)
+    ).length;
+
+    const fmtSub = (connected: number, total: number) =>
+      `${connected} connecté${connected > 1 ? 's' : ''} • ${total} inscrit${total > 1 ? 's' : ''}`;
 
     const categories: AssistanceCategoryOverview[] = [
       {
         id: 'admin',
         targetType: 'admin',
         label: 'Administrateurs',
-        subtitle: `Administrateurs connectés (${adminsConnected} / ${adminsTotal} enregistrés)`,
-        count: adminsConnected,
-        secondaryCount: adminsTotal,
+        subtitle: fmtSub(adminsConnected, adminsTotal),
+        count: adminsTotal,
+        connectedCount: adminsConnected,
       },
       {
         id: 'fournisseur',
         targetType: 'fournisseur',
         label: 'Fournisseurs',
-        subtitle: 'Comptes fournisseurs',
-        count: fournisseursCountSnap.data().count || 0,
+        subtitle: fmtSub(fournisseursConnected, fournisseursTotal),
+        count: fournisseursTotal,
+        connectedCount: fournisseursConnected,
       },
       {
         id: 'commercial',
         targetType: 'commercial',
         label: 'Commerciaux',
-        subtitle: 'Comptes commerciaux',
-        count: commerciauxCountSnap.data().count || 0,
+        subtitle: fmtSub(commerciauxConnected, commerciauxTotal),
+        count: commerciauxTotal,
+        connectedCount: commerciauxConnected,
       },
       {
         id: 'client',
         targetType: 'client',
         label: 'Utilisateurs / Clients',
-        subtitle: 'Comptes clients',
-        count: clientsCountSnap.data().count || 0,
+        subtitle: fmtSub(clientsConnected, clientsTotal),
+        count: clientsTotal,
+        connectedCount: clientsConnected,
       },
     ];
 
@@ -6147,21 +6185,25 @@ export async function getAssistanceOverviewAction(): Promise<AssistanceCategoryO
       for (const rDoc of customRolesSnap.docs) {
         if (builtIn.has(rDoc.id)) continue;
         const rData = rDoc.data() || {};
-        const roleCountSnap = await adminDb
+        const roleSnap = await adminDb
           .collection('users')
           .where('role', '==', rDoc.id)
-          .count()
+          .select('sessionToken', 'sessionCreatedAt')
           .get();
-        const cnt = roleCountSnap.data().count || 0;
+        const cnt = roleSnap.size;
         if (cnt > 0) {
+          const roleConnected = roleSnap.docs.filter((doc) =>
+            isUserDocConnected(doc.data() || {}, now)
+          ).length;
           const mappedType: AssistanceTargetType =
             rData.roleTemplate === 'fournisseur' ? 'fournisseur' : 'commercial';
           categories.push({
             id: `role:${rDoc.id}`,
             targetType: mappedType,
             label: rData.name || rDoc.id,
-            subtitle: `Rôle personnalisé (${mappedType})`,
+            subtitle: fmtSub(roleConnected, cnt),
             count: cnt,
+            connectedCount: roleConnected,
             isCustomRole: true,
           });
         }
@@ -6201,10 +6243,14 @@ export async function listAssistanceTargetsAction(
             companyName: d.companyName || '',
             targetType: 'client' as const,
             status: d.status || 'active',
+            isConnected: isCustomerDocConnected(d, now),
             lastActiveAt: typeof d.lastLoginAt === 'string' ? d.lastLoginAt : null,
           };
         })
-        .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+        .sort((a, b) => {
+          if (a.isConnected !== b.isConnected) return a.isConnected ? -1 : 1;
+          return a.name.localeCompare(b.name, 'fr');
+        });
     }
 
     const roleFilter = customRoleId || targetType;
@@ -6217,11 +6263,9 @@ export async function listAssistanceTargetsAction(
     return snap.docs
       .map((doc) => {
         const d = doc.data() || {};
-        const hasActiveToken =
-          Boolean(d.sessionToken) &&
-          typeof d.sessionCreatedAt === 'number' &&
-          now - d.sessionCreatedAt < CONNECTED_WINDOW_MS;
-        const isConnected = targetType === 'admin' ? (doc.id === currentAdmin.uid || hasActiveToken) : undefined;
+        const isConnected =
+          (targetType === 'admin' && doc.id === currentAdmin.uid) ||
+          isUserDocConnected(d, now);
         const lastActiveIso =
           typeof d.sessionCreatedAt === 'number'
             ? new Date(d.sessionCreatedAt).toISOString()
@@ -6243,9 +6287,7 @@ export async function listAssistanceTargetsAction(
         };
       })
       .sort((a, b) => {
-        if (targetType === 'admin' && a.isConnected !== b.isConnected) {
-          return a.isConnected ? -1 : 1;
-        }
+        if (a.isConnected !== b.isConnected) return a.isConnected ? -1 : 1;
         return a.name.localeCompare(b.name, 'fr');
       });
   } catch (err) {
