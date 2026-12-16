@@ -57,6 +57,7 @@ interface Props {
   setGroups: React.Dispatch<React.SetStateAction<ProductSpecGroup[]>>;
   onAddVariant?: () => void;
   onDeleteVariant?: (variantName: string) => void;
+  onRenameVariant?: (oldName: string, newName: string) => void;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -526,7 +527,21 @@ export function SpecsMatrixEditor({
   setGroups,
   onAddVariant,
   onDeleteVariant,
+  onRenameVariant,
 }: Props) {
+  const [editingVariant, setEditingVariant] = useState<string | null>(null);
+  const [variantDraft, setVariantDraft] = useState('');
+
+  const commitVariantRename = (oldName: string) => {
+    const trimmed = variantDraft.trim();
+    setEditingVariant(null);
+    if (!trimmed || trimmed === oldName) return;
+    if (onRenameVariant) {
+      onRenameVariant(oldName, trimmed);
+    } else {
+      setModels((prev) => prev.map((m) => (m.name === oldName ? { ...m, name: trimmed } : m)));
+    }
+  };
   const scrollRef = useRef<HTMLDivElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
@@ -865,19 +880,56 @@ export function SpecsMatrixEditor({
                   >
                     <div className="flex items-center justify-between gap-1 group/th">
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className="text-xs font-bold text-neutral-900 dark:text-white truncate"
-                            title={model.name}
-                          >
-                            {model.name}
-                          </span>
-                          {model.tag && (
-                            <span className="shrink-0 text-[9px] font-bold uppercase tracking-wider text-[color:var(--ui-accent)] px-1 py-0.2 rounded bg-[rgba(var(--ui-accent-rgb),0.1)]">
-                              {model.tag}
+                        {editingVariant === model.name ? (
+                          <div className="flex items-center gap-1">
+                            <input
+                              autoFocus
+                              type="text"
+                              value={variantDraft}
+                              onChange={(e) => setVariantDraft(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  commitVariantRename(model.name);
+                                }
+                                if (e.key === 'Escape') {
+                                  setEditingVariant(null);
+                                }
+                              }}
+                              onBlur={() => commitVariantRename(model.name)}
+                              className="w-full min-w-0 bg-white dark:bg-white/10 border border-[rgba(var(--ui-accent-rgb),0.7)] rounded-md px-1.5 py-0.5 text-xs font-bold text-neutral-900 dark:text-white focus:outline-none"
+                            />
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              onDoubleClick={() => {
+                                setEditingVariant(model.name);
+                                setVariantDraft(model.name);
+                              }}
+                              className="text-xs font-bold text-neutral-900 dark:text-white truncate cursor-text"
+                              title={`${model.name} (double-clic ou crayon pour renommer)`}
+                            >
+                              {model.name}
                             </span>
-                          )}
-                        </div>
+                            {model.tag && (
+                              <span className="shrink-0 text-[9px] font-bold uppercase tracking-wider text-[color:var(--ui-accent)] px-1 py-0.2 rounded bg-[rgba(var(--ui-accent-rgb),0.1)]">
+                                {model.tag}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingVariant(model.name);
+                                setVariantDraft(model.name);
+                              }}
+                              className="shrink-0 p-0.5 rounded opacity-60 group-hover/th:opacity-100 text-neutral-400 hover:text-[color:var(--ui-accent)] transition-opacity cursor-pointer"
+                              title={`Renommer la variante « ${model.name} »`}
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                          </div>
+                        )}
                       </div>
 
                       {onDeleteVariant && (

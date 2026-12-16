@@ -2074,6 +2074,41 @@ function ProductForm({
     }
   }, [existing]);
 
+  // Rafraîchit automatiquement la galerie média si les photos ont été modifiées
+  // depuis la page produit (/web/product/[slug]) dans un autre onglet.
+  useEffect(() => {
+    const slug = existing?.slug;
+    if (!slug) return;
+    let active = true;
+    const refreshPhotos = async () => {
+      try {
+        const res = await fetch(`/api/site-web/products/${encodeURIComponent(slug)}`, {
+          cache: 'no-store',
+          credentials: 'include',
+        });
+        if (!res.ok) return;
+        const json = (await res.json()) as { product?: Product };
+        const freshPhotos = json.product?.media?.photos;
+        if (active && Array.isArray(freshPhotos)) {
+          setMediaPhotos(freshPhotos);
+        }
+      } catch {
+        // ignore network errors on background focus refresh
+      }
+    };
+    const onFocus = () => void refreshPhotos();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') void refreshPhotos();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [existing?.slug]);
+
   /**
    * Sélection exclusive : un seul Switch ON par produit. La sélection est
    * écrite immédiatement dans le document du produit existant ; la création
@@ -2452,6 +2487,34 @@ function ProductForm({
       if (oldIndex === -1 || newIndex === -1) return prev;
       return arrayMove(prev, oldIndex, newIndex);
     });
+  };
+
+  const renameVariant = (oldName: string, newName: string) => {
+    const trimmed = newName.trim();
+    if (!trimmed || trimmed === oldName) return;
+    if (models.some((m) => m.name === trimmed)) {
+      toast.error(`Une variante « ${trimmed} » existe déjà.`);
+      return;
+    }
+    setModels((prev) => prev.map((m) => (m.name === oldName ? { ...m, name: trimmed } : m)));
+    setShopLinks((prev) => {
+      if (!(oldName in prev)) return prev;
+      const copy = { ...prev };
+      copy[trimmed] = copy[oldName];
+      delete copy[oldName];
+      return copy;
+    });
+    setShopLinkTypes((prev) => {
+      if (!(oldName in prev)) return prev;
+      const copy = { ...prev };
+      copy[trimmed] = copy[oldName];
+      delete copy[oldName];
+      return copy;
+    });
+    setVariants((prev) =>
+      prev.map((v) => (v.name === oldName ? { ...v, name: trimmed } : v))
+    );
+    toast.success(`Variante renommée en « ${trimmed} ».`);
   };
 
   const deleteVariant = (variantName: string) => {
@@ -4217,6 +4280,7 @@ function ProductForm({
                                 setShowAddVariantModal(true);
                               }}
                               onDeleteVariant={deleteVariant}
+                              onRenameVariant={renameVariant}
                             />
                           </div>
                         )}
@@ -4498,6 +4562,7 @@ function ProductForm({
                 setShowAddVariantModal(true);
               }}
               onDeleteVariant={deleteVariant}
+              onRenameVariant={renameVariant}
             />
           </section>
 

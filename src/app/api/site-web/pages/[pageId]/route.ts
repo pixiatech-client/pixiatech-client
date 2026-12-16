@@ -181,6 +181,79 @@ export async function PUT(request: NextRequest, context: RouteContext) {
       }
     }
 
+    // ── Synchronisation inverse : photos modifiées sur une fiche produit (/web/product/[slug]) → products/[slug].media.photos ──
+    if (pageId.startsWith('product__')) {
+      try {
+        const slug = pageId.slice('product__'.length);
+        if (slug) {
+          const { getFirebaseAdmin } = await import('@/lib/firebase-admin');
+          const { adminDb } = getFirebaseAdmin();
+          const prodRef = adminDb.collection('products').doc(slug);
+          const prodSnap = await prodRef.get();
+          if (prodSnap.exists) {
+            const prodData = prodSnap.data() || {};
+            const currentMedia = (prodData.media as Record<string, unknown> | undefined) || {};
+            const photos = Array.isArray(currentMedia.photos)
+              ? [...(currentMedia.photos as Array<Record<string, unknown>>)]
+              : [];
+
+            const extractFirstElementSrc = (sec: Record<string, unknown> | undefined, preferredKeys: string[]): string | null => {
+              if (!sec) return null;
+              const els = (sec._elements as Record<string, Record<string, unknown>> | undefined) || {};
+              for (const k of preferredKeys) {
+                const src = els[k]?.src;
+                if (typeof src === 'string' && src.trim()) return src.trim();
+              }
+              for (const entry of Object.values(els)) {
+                if (entry && typeof entry.src === 'string' && entry.src.trim()) {
+                  return entry.src.trim();
+                }
+              }
+              return null;
+            };
+
+            const overviewSec = pageToSave.sections?.overview as Record<string, unknown> | undefined;
+            const designSec = pageToSave.sections?.design as Record<string, unknown> | undefined;
+            const overviewSrc = extractFirstElementSrc(overviewSec, ['photo', 'overview_img', 'image']);
+            const designSrc = extractFirstElementSrc(designSec, ['visual_0', 'photo', 'image']);
+
+            let changed = false;
+            if (overviewSrc && photos[0]?.url !== overviewSrc) {
+              photos[0] = {
+                ...(photos[0] || { name: 'Aperçu', path: '' }),
+                url: overviewSrc,
+                name: (photos[0]?.name as string) || 'Aperçu',
+              };
+              changed = true;
+            }
+            if (designSrc && photos[1]?.url !== designSrc) {
+              while (photos.length < 1) {
+                photos.push({ name: 'Aperçu', url: overviewSrc || '', path: '' });
+              }
+              photos[1] = {
+                ...(photos[1] || { name: 'Conception', path: '' }),
+                url: designSrc,
+                name: (photos[1]?.name as string) || 'Conception',
+              };
+              changed = true;
+            }
+
+            if (changed) {
+              await prodRef.set(
+                {
+                  media: { ...currentMedia, photos },
+                  updatedAt: new Date().toISOString(),
+                },
+                { merge: true }
+              );
+            }
+          }
+        }
+      } catch (prodSyncErr) {
+        console.warn('[pageId route] sync product page photos error:', prodSyncErr);
+      }
+    }
+
     return NextResponse.json({
       success: true,
       message: `Page '${pageId}' synchronisée avec succès dans le CMS Site Web.`,
