@@ -45,6 +45,8 @@ export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const sessionCookie = request.cookies.get('session')?.value;
   const clientSession = request.cookies.get('client_session')?.value;
+  const assistanceCookie = request.cookies.get('pixia_assistance_session')?.value;
+  const adminUserPreviewCookie = request.cookies.get('pixia_admin_user_preview')?.value;
 
   // Resolve public base URL — Cloud Run exposes 0.0.0.0:8080 internally;
   // x-forwarded-host / x-forwarded-proto carry the real public domain.
@@ -134,7 +136,8 @@ export async function proxy(request: NextRequest) {
   const isClientRoute = pathname === '/mon-compte' || pathname.startsWith('/mon-compte/');
 
   if (isClientRoute && !isClientAuthPage) {
-    if (!clientSession) {
+    const hasAdminClientAccess = Boolean(sessionCookie && (assistanceCookie || adminUserPreviewCookie));
+    if (!clientSession && !hasAdminClientAccess) {
       return NextResponse.redirect(clientLoginUrl);
     }
   }

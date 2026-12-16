@@ -166,10 +166,18 @@ export function RolePreviewProvider({ children }: { children: React.ReactNode })
       } catch {}
 
       if (nextRole === 'user') {
+        try {
+          document.cookie = 'pixia_admin_user_preview=1; path=/; max-age=14400; SameSite=Lax';
+        } catch {}
         if (!pathname?.startsWith('/mon-compte')) {
           router.push('/mon-compte');
+        } else {
+          router.refresh();
         }
       } else {
+        try {
+          document.cookie = 'pixia_admin_user_preview=; path=/; max-age=0; SameSite=Lax';
+        } catch {}
         if (!pathname?.startsWith('/admin')) {
           router.push('/admin');
         }
@@ -223,6 +231,7 @@ export function RolePreviewProvider({ children }: { children: React.ReactNode })
     try {
       sessionStorage.removeItem(STORAGE_KEY);
       sessionStorage.removeItem(ASSISTANCE_FLAG_KEY);
+      document.cookie = 'pixia_admin_user_preview=; path=/; max-age=0; SameSite=Lax';
     } catch {}
     if (assistanceSession) {
       setAssistanceSession(null);
