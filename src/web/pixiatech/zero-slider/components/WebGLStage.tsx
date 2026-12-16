@@ -9,6 +9,7 @@ interface WebGLStageProps {
   projects: FeaturedProject[];
   dimmed: boolean;
   interactive: boolean;
+  paused?: boolean;
   initialIndex?: number;
   onReady: () => void;
   onFirstInteract: () => void;
@@ -481,6 +482,7 @@ export function WebGLStage({
   projects,
   dimmed,
   interactive,
+  paused = false,
   initialIndex = 3,
   onReady,
   onFirstInteract,
@@ -494,6 +496,7 @@ export function WebGLStage({
   const stateRef = useRef({
     dimmed,
     interactive,
+    paused,
     scrollTarget: 0,
     scrollCurrent: 0,
     velocity: 0,
@@ -516,6 +519,11 @@ export function WebGLStage({
 
   stateRef.current.dimmed = dimmed;
   stateRef.current.interactive = interactive;
+  if (paused && !stateRef.current.paused) {
+    stateRef.current.scrollTarget = stateRef.current.scrollCurrent;
+    stateRef.current.inertiaVel = 0;
+  }
+  stateRef.current.paused = paused;
 
   const callbacksRef = useRef({ onReady, onFirstInteract, onSelectProject });
   callbacksRef.current = { onReady, onFirstInteract, onSelectProject };
@@ -938,6 +946,7 @@ export function WebGLStage({
 
       if (
         s.interactive &&
+        !s.paused &&
         !s.dragging &&
         !prefersReduced &&
         now >= s.autoResumeAt &&

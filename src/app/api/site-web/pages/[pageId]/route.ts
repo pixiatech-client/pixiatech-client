@@ -247,6 +247,37 @@ export async function PUT(request: NextRequest, context: RouteContext) {
                 { merge: true }
               );
             }
+
+            // Synchronise aussi les photos de la section `features` (Applications / Points clés)
+            const featuresSec = pageToSave.sections?.features as Record<string, unknown> | undefined;
+            if (featuresSec) {
+              const fEls = (featuresSec._elements as Record<string, Record<string, unknown>> | undefined) || {};
+              const prodFeatures = (prodData.features as Record<string, unknown> | undefined) || {};
+              const prodItems = Array.isArray(prodFeatures.items)
+                ? [...(prodFeatures.items as Array<Record<string, unknown>>)]
+                : [];
+              let featuresChanged = false;
+              prodItems.forEach((item, idx) => {
+                const key = `feature_${idx}_image`;
+                const newSrc =
+                  (typeof fEls[key]?.src === 'string' && (fEls[key].src as string).trim()) ||
+                  (typeof featuresSec[key] === 'string' && (featuresSec[key] as string).trim()) ||
+                  '';
+                if (newSrc && item && item.image !== newSrc) {
+                  prodItems[idx] = { ...item, image: newSrc };
+                  featuresChanged = true;
+                }
+              });
+              if (featuresChanged) {
+                await prodRef.set(
+                  {
+                    features: { ...prodFeatures, items: prodItems },
+                    updatedAt: new Date().toISOString(),
+                  },
+                  { merge: true }
+                );
+              }
+            }
           }
         }
       } catch (prodSyncErr) {

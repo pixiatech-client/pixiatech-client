@@ -23,6 +23,7 @@ export const FeaturesSection: React.FC<FeaturesSectionProps> = ({ lang = 'FR', d
 
   const { pages, currentPageId } = useCms();
   const cmsFeatures = (pages[cmsPageId ?? currentPageId]?.sections?.features as Record<string, unknown>) || {};
+  const cmsFeaturesElements = (cmsFeatures._elements as Record<string, Record<string, unknown>> | undefined) || {};
   const activeLang = normalizeLang(lang);
 
   const eyebrow = getCmsText(
@@ -40,7 +41,12 @@ export const FeaturesSection: React.FC<FeaturesSectionProps> = ({ lang = 'FR', d
     indexStr: `${String(idx + 1).padStart(2, '0')} / ${String(totalFeatures).padStart(2, '0')}`,
     title: getCmsText(cmsFeatures, `feature_${idx}_title`, activeLang, item.title),
     desc: getCmsText(cmsFeatures, `feature_${idx}_desc`, activeLang, item.description || ''),
-    img: (cmsFeatures[`feature_${idx}_image`] as string) || text(item.image) || '',
+    img:
+      (typeof cmsFeaturesElements[`feature_${idx}_image`]?.src === 'string' &&
+        (cmsFeaturesElements[`feature_${idx}_image`].src as string).trim()) ||
+      (cmsFeatures[`feature_${idx}_image`] as string) ||
+      text(item.image) ||
+      '',
     contain: !!item.contain,
   }));
 
@@ -212,6 +218,7 @@ export const FeaturesSection: React.FC<FeaturesSectionProps> = ({ lang = 'FR', d
                     aria-hidden={!isActive}
                   >
                     <img
+                      data-image-key={`feature_${idx}_image`}
                       src={imgSrc}
                       alt={item.title}
                       className={`slot-img ${item.contain ? 'slot-contain' : ''}`}

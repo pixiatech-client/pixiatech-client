@@ -109,6 +109,90 @@ export async function PUT(request: NextRequest, context: RouteContext) {
       { ...body, slug: targetSlug, createdAt: existing.createdAt },
       targetSlug
     );
+
+    // ── Synchronisation Backend → Frontend CMS (`siteWebCms/product__${targetSlug}`) ──
+    // Si la galerie photo (`media.photos`) ou les visuels `features.items` ont été
+    // modifiés depuis le back-office, mettre à jour / nettoyer les overrides `_elements`
+    // correspondants afin que le frontend affiche immédiatement les nouvelles photos.
+    if (body.media?.photos || body.features?.items) {
+      try {
+        const { getFirebaseAdmin } = await import('@/lib/firebase-admin');
+        const { adminDb } = getFirebaseAdmin();
+        const cmsRef = adminDb.collection('siteWebCms').doc(`product__${targetSlug}`);
+        const cmsSnap = await cmsRef.get();
+        if (cmsSnap.exists) {
+          const cmsData = cmsSnap.data() || {};
+          const sections = { ...((cmsData.sections as Record<string, Record<string, unknown>> | undefined) || {}) };
+          let cmsChanged = false;
+
+          if (Array.isArray(body.media?.photos)) {
+            const photos = body.media.photos;
+            const photo0 = photos[0]?.url;
+            const photo1 = photos[1]?.url;
+
+            if (sections.overview) {
+              const ov = { ...sections.overview };
+              const ovEls = { ...((ov._elements as Record<string, Record<string, unknown>> | undefined) || {}) };
+              if (photo0 && ovEls.photo && ovEls.photo.src !== photo0) {
+                ovEls.photo = { ...ovEls.photo, src: photo0 };
+                ov._elements = ovEls;
+                sections.overview = ov;
+                cmsChanged = true;
+              } else if (!photo0 && ovEls.photo?.src) {
+                const rest = { ...ovEls.photo };
+                delete rest.src;
+                ovEls.photo = rest;
+                ov._elements = ovEls;
+                sections.overview = ov;
+                cmsChanged = true;
+              }
+            }
+
+            if (sections.design) {
+              const dg = { ...sections.design };
+              const dgEls = { ...((dg._elements as Record<string, Record<string, unknown>> | undefined) || {}) };
+              for (const k of ['visual_0', 'photo', 'image']) {
+                if (photo1 && dgEls[k] && dgEls[k].src !== photo1) {
+                  dgEls[k] = { ...dgEls[k], src: photo1 };
+                  dg._elements = dgEls;
+                  sections.design = dg;
+                  cmsChanged = true;
+                }
+              }
+            }
+          }
+
+          if (Array.isArray(body.features?.items) && sections.features) {
+            const ft = { ...sections.features };
+            const ftEls = { ...((ft._elements as Record<string, Record<string, unknown>> | undefined) || {}) };
+            body.features.items.forEach((item, idx) => {
+              const key = `feature_${idx}_image`;
+              const itemImg = typeof item?.image === 'string' ? item.image : '';
+              if (itemImg && ftEls[key] && ftEls[key].src !== itemImg) {
+                ftEls[key] = { ...ftEls[key], src: itemImg };
+                ft[key] = itemImg;
+                ft._elements = ftEls;
+                sections.features = ft;
+                cmsChanged = true;
+              }
+            });
+          }
+
+          if (cmsChanged) {
+            await cmsRef.set(
+              {
+                sections,
+                updatedAt: new Date().toISOString(),
+              },
+              { merge: true }
+            );
+          }
+        }
+      } catch (cmsSyncErr) {
+        console.warn('[PUT /api/site-web/products/[slug]] sync to siteWebCms error:', cmsSyncErr);
+      }
+    }
+
     return NextResponse.json({
       success: true,
       message: `Produit '${targetSlug}' mis à jour dans la base produits (site web).`,

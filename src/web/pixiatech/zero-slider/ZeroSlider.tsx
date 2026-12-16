@@ -12,9 +12,10 @@ import { ProjectSheet } from './components/ProjectSheet';
 export interface ZeroSliderProps {
   onOpenConsultation?: () => void;
   className?: string;
+  paused?: boolean;
 }
 
-export function ZeroSlider({ onOpenConsultation, className = '' }: ZeroSliderProps) {
+export function ZeroSlider({ onOpenConsultation, className = '', paused = false }: ZeroSliderProps) {
   const [view, setView] = useState<ActiveView>('featured');
   const [projectSlug, setProjectSlug] = useState<string | null>(null);
   const [stageReady, setStageReady] = useState(false);
@@ -63,6 +64,7 @@ export function ZeroSlider({ onOpenConsultation, className = '' }: ZeroSliderPro
         projects={FEATURED_PROJECTS}
         dimmed={isDimmed}
         interactive={isCarouselInteractive}
+        paused={paused}
         initialIndex={2}
         onReady={() => setStageReady(true)}
         onFirstInteract={() => setHasInteracted(true)}
