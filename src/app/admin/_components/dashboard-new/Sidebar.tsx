@@ -304,10 +304,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
         color: 'text-gray-400',
         roles: [UserRole.ADMINISTRATEUR, UserRole.FOURNISSEUR, UserRole.COMMERCIAL],
         subItems: [
-          { id: 'history', label: t('admin.history'), icon: Clock, color: 'text-cyan-400' },
-          { id: 'codes-promo', label: t('admin.navCodesPromo'), icon: Tag, color: 'text-emerald-500' },
-          { id: 'litigesSub', label: t('admin.navLitiges'), icon: ShieldAlert, color: 'text-rose-500' },
-          { id: 'alertes-systeme', label: t('admin.systemAlerts.title'), icon: AlertTriangle, color: 'text-red-500' },
+          { id: 'history', label: t('admin.history'), icon: Clock, color: 'text-cyan-400', roles: [UserRole.ADMINISTRATEUR] },
+          { id: 'codes-promo', label: t('admin.navCodesPromo'), icon: Tag, color: 'text-emerald-500', roles: [UserRole.ADMINISTRATEUR] },
+          { id: 'litigesSub', label: t('admin.navLitiges'), icon: ShieldAlert, color: 'text-rose-500', roles: [UserRole.ADMINISTRATEUR] },
+          { id: 'alertes-systeme', label: t('admin.systemAlerts.title'), icon: AlertTriangle, color: 'text-red-500', roles: [UserRole.ADMINISTRATEUR] },
           { id: 'profile', label: t('admin.myProfile'), icon: UserIcon, color: 'text-purple-500' },
         ],
       },
@@ -441,22 +441,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
   `;
 
-  const filteredItems = items.filter((item: any) => {
-    if (item.roles && !item.roles.includes(role)) return false;
+  const filteredItems = items
+    .filter((item: any) => {
+      if (item.roles && !item.roles.includes(role)) return false;
 
-    if (item.id === 'messages') {
-      if (!settings?.messaging?.enabled) return false;
-      if (role === UserRole.ADMINISTRATEUR) return true;
-      if (role === UserRole.COMMERCIAL && !settings?.messaging?.allowCommercialMessaging) {
-        return false;
+      if (item.id === 'messages') {
+        if (!settings?.messaging?.enabled) return false;
+        if (role === UserRole.ADMINISTRATEUR) return true;
+        if (role === UserRole.COMMERCIAL && !settings?.messaging?.allowCommercialMessaging) {
+          return false;
+        }
+        if (role === UserRole.FOURNISSEUR && !settings?.messaging?.allowSupplierMessaging) {
+          return false;
+        }
       }
-      if (role === UserRole.FOURNISSEUR && !settings?.messaging?.allowSupplierMessaging) {
-        return false;
-      }
-    }
 
-    return true;
-  });
+      return true;
+    })
+    .map((item: any) => {
+      if (!item.subItems) return item;
+      const visibleSubItems = item.subItems.filter((sub: any) => !sub.roles || sub.roles.includes(role));
+      return { ...item, subItems: visibleSubItems };
+    });
 
   return (
     <motion.aside

@@ -4,6 +4,7 @@ import { useMemo, useState, useRef } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { useI18n } from '@/lib/i18n';
+import { usePermissions } from '@/hooks/usePermissions';
 import {
   FileText,
   Clock,
@@ -132,6 +133,7 @@ function StatusBadgeIcon({ status }: { status: string }) {
 
 export function AdminInvoicesView({ requests, loading, error, onRefresh }: AdminInvoicesViewProps) {
   const { t, locale } = useI18n();
+  const { isAdmin } = usePermissions();
   const [filterStatus, setFilterStatus] = useState<StatusKey>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedInvoiceId, setExpandedInvoiceId] = useState<string | null>(null);
@@ -422,17 +424,19 @@ export function AdminInvoicesView({ requests, loading, error, onRefresh }: Admin
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
-          <Link
-            href="/admin/litiges"
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-rose-950 to-neutral-900 hover:from-rose-900 hover:to-neutral-800 text-white text-xs font-bold border border-rose-500/30 transition-all cursor-pointer shadow-sm group shrink-0"
-            title={t('admin.factures.litigesTooltip')}
-          >
-            <ShieldAlert className="w-3.5 h-3.5 text-rose-400 group-hover:scale-110 transition-transform" />
-            <span className="tracking-wide">{t('admin.factures.litigesBtn')}</span>
-            <span className="text-[9px] bg-rose-500/20 text-rose-300 border border-rose-500/30 px-1.5 py-0.5 rounded font-mono font-bold">
-              {t('admin.factures.litigesNew')}
-            </span>
-          </Link>
+          {isAdmin && (
+            <Link
+              href="/admin/litiges"
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-rose-950 to-neutral-900 hover:from-rose-900 hover:to-neutral-800 text-white text-xs font-bold border border-rose-500/30 transition-all cursor-pointer shadow-sm group shrink-0"
+              title={t('admin.factures.litigesTooltip')}
+            >
+              <ShieldAlert className="w-3.5 h-3.5 text-rose-400 group-hover:scale-110 transition-transform" />
+              <span className="tracking-wide">{t('admin.factures.litigesBtn')}</span>
+              <span className="text-[9px] bg-rose-500/20 text-rose-300 border border-rose-500/30 px-1.5 py-0.5 rounded font-mono font-bold">
+                {t('admin.factures.litigesNew')}
+              </span>
+            </Link>
+          )}
 
           <button
             id="btn-pixiatech-connect"

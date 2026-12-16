@@ -157,8 +157,17 @@ export function canAccess(role: UserRole | undefined, permission: Permission): b
 export function canAccessRoute(role: UserRole | undefined, route: string): boolean {
   if (!role) return false;
 
-  // Restrict products and history pages to admin only
-  if (route.startsWith('/admin/products') || route.startsWith('/admin/history') || route.startsWith('/admin/amine') || route.startsWith('/admin/locations') || route.startsWith('/admin/site-web')) {
+  // Restrict products, history, promo codes, disputes, and system alerts pages to admin only
+  if (
+    route.startsWith('/admin/products') ||
+    route.startsWith('/admin/history') ||
+    route.startsWith('/admin/amine') ||
+    route.startsWith('/admin/locations') ||
+    route.startsWith('/admin/site-web') ||
+    route.startsWith('/admin/codes-promo') ||
+    route.startsWith('/admin/litiges') ||
+    route.startsWith('/admin/alertes-systeme')
+  ) {
     return hasPermission(role, '*');
   }
 

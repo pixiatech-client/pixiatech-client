@@ -1422,9 +1422,9 @@ export function StepRentalDatesAndPhoto({ state, updateState, products = [], t, 
                     <SelectTrigger className="border-slate-200 rounded-xl font-bold text-slate-800 text-sm w-full" style={{ height: '40px' }}>
                       <SelectValue />
                     </SelectTrigger>
-                    <SelectContent>
+                    <SelectContent className="bg-white text-slate-800 border-slate-200">
                       {Array.from({ length: 24 }, (_, i) => `${i.toString().padStart(2, '0')}:00`).map(hour => (
-                        <SelectItem key={hour} value={hour}>{hour}</SelectItem>
+                        <SelectItem key={hour} value={hour} className="cursor-pointer text-slate-800 focus:bg-slate-100 focus:text-slate-900">{hour}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
@@ -1439,9 +1439,9 @@ export function StepRentalDatesAndPhoto({ state, updateState, products = [], t, 
                     <SelectTrigger className="border-slate-200 rounded-xl font-bold text-slate-800 text-sm w-full" style={{ height: '40px' }}>
                       <SelectValue />
                     </SelectTrigger>
-                    <SelectContent>
+                    <SelectContent className="bg-white text-slate-800 border-slate-200">
                       {Array.from({ length: 24 }, (_, i) => `${i.toString().padStart(2, '0')}:00`).map(hour => (
-                        <SelectItem key={hour} value={hour}>{hour}</SelectItem>
+                        <SelectItem key={hour} value={hour} className="cursor-pointer text-slate-800 focus:bg-slate-100 focus:text-slate-900">{hour}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>

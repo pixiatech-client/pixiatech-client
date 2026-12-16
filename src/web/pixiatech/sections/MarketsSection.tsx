@@ -31,6 +31,8 @@ export const MarketsSection: React.FC<MarketsSectionProps> = ({ lang = 'FR', onO
       setSelectionPaused(false);
       return;
     }
+    // Dès l'activation du mode édition, on fige le défilement pour permettre de cliquer facilement sur les textes.
+    setManualPaused(true);
     const syncSelection = () => {
       const sel = getSelectedElement();
       setSelectionPaused(Boolean(sel && sel.sectionKey === 'markets'));

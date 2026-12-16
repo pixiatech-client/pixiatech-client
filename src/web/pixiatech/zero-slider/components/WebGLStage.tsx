@@ -975,8 +975,8 @@ export function WebGLStage({
       const isSmall = w < 650;
 
       const baseCamY = 2.4;
-      const targetCamX = s.interactive && !prefersReduced ? s.pointerX * 0.65 : 0;
-      const targetCamY = baseCamY + (s.interactive && !prefersReduced ? s.pointerY * 0.35 : 0);
+      const targetCamX = s.interactive && !s.paused && !prefersReduced ? s.pointerX * 0.65 : 0;
+      const targetCamY = baseCamY + (s.interactive && !s.paused && !prefersReduced ? s.pointerY * 0.35 : 0);
       const targetCamZ = baseCamZ + dimCurrent * 9.0;
       camera.position.x = THREE.MathUtils.damp(camera.position.x, targetCamX, 5, dt);
       camera.position.y = THREE.MathUtils.damp(camera.position.y, targetCamY, 5, dt);
