@@ -7,7 +7,8 @@ import { CATALOG_PRODUCTS, type CatalogProduct } from './pixiatech-catalog';
 import { Language } from '../pixiatech-translations';
 import { useI18n } from '@/lib/i18n';
 import { SearchModal } from './SearchModal';
-import { Shield, Globe } from 'lucide-react';
+import { ClientSpaceModal, type ClientSessionStatus } from './ClientSpaceModal';
+import { Shield, Globe, User, LayoutDashboard, ShoppingBag, LogOut } from 'lucide-react';
 import { useCms } from '@/lib/site-web/cms-context';
 import { getCmsElementText } from '@/lib/site-web/cms-i18n';
 import { megaMenuLockedStore, useStoreValue } from '@/web/cms/editor-ui-store';
@@ -277,6 +278,55 @@ const PixiaHeaderContent: React.FC<PixiaHeaderProps> = ({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileSubMenu, setMobileSubMenu] = useState<'main' | 'products'>('main');
   const [searchOpen, setSearchOpen] = useState(false);
+  const [clientSession, setClientSession] = useState<ClientSessionStatus | null>(null);
+  const [clientModalOpen, setClientModalOpen] = useState(false);
+  const [clientMenuOpen, setClientMenuOpen] = useState(false);
+  const clientMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/boutique/session-status', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data && typeof data.loggedIn === 'boolean') {
+          setClientSession(data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!clientMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (clientMenuRef.current && !clientMenuRef.current.contains(e.target as Node)) {
+        setClientMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [clientMenuOpen]);
+
+  const handleClientLogout = async () => {
+    setClientMenuOpen(false);
+    try {
+      await fetch('/api/boutique/logout', { method: 'POST' });
+    } catch {
+      // ignore
+    }
+    setClientSession({ loggedIn: false });
+  };
+
+  const clientInitials = (() => {
+    const label = clientSession?.displayName || clientSession?.email || '';
+    if (!label) return 'C';
+    const parts = label.trim().split(/\s+/);
+    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+    return label.slice(0, 2).toUpperCase();
+  })();
+
   // Couleur d'accent courante — se met à jour quand ThemePanel dispatch l'événement
   const [accentColor, setAccentColor] = useState<string>('var(--accent, #C3F910)');
 
@@ -1005,6 +1055,214 @@ const PixiaHeaderContent: React.FC<PixiaHeaderProps> = ({
               <Globe size={13} strokeWidth={2} style={{ color: 'currentColor' }} />
               <span>{activeLang}</span>
             </button>
+
+            {/* Espace client (session directe ou connexion directe sans quitter le site) */}
+            <div ref={clientMenuRef} style={{ position: 'relative' }} className="nav-desktop-action">
+              {clientSession?.loggedIn ? (
+                <>
+                  <button
+                    type="button"
+                    aria-label={activeLang === 'EN' ? 'Client Space' : 'Espace client'}
+                    title={clientSession.displayName || clientSession.email || (activeLang === 'EN' ? 'Client Space' : 'Espace client')}
+                    className="no-acc"
+                    onClick={() => {
+                      setMegaOpen(false);
+                      setMobileMenuOpen(false);
+                      setClientMenuOpen((v) => !v);
+                    }}
+                    style={{
+                      position: 'relative',
+                      width: 32,
+                      height: 32,
+                      borderRadius: '50%',
+                      border: `1.5px solid ${isLight ? 'rgba(17,17,16,0.2)' : 'rgba(255,255,255,0.28)'}`,
+                      background: isLight ? '#111110' : '#FFFFFF',
+                      color: isLight ? '#FFFFFF' : '#111110',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                      padding: 0,
+                      fontSize: 11,
+                      fontWeight: 700,
+                      letterSpacing: '0.02em',
+                      overflow: 'visible',
+                    }}
+                  >
+                    {clientSession.avatarUrl ? (
+                      <img
+                        src={clientSession.avatarUrl}
+                        alt={clientSession.displayName || 'Client'}
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          borderRadius: '50%',
+                          objectFit: 'cover',
+                        }}
+                      />
+                    ) : (
+                      <span>{clientInitials}</span>
+                    )}
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        position: 'absolute',
+                        bottom: -1,
+                        right: -1,
+                        width: 9,
+                        height: 9,
+                        borderRadius: '50%',
+                        backgroundColor: '#22C55E',
+                        border: `1.5px solid ${isLight ? '#FFFFFF' : '#111110'}`,
+                      }}
+                    />
+                  </button>
+
+                  {clientMenuOpen && (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: 'calc(100% + 10px)',
+                        right: 0,
+                        width: 240,
+                        borderRadius: 14,
+                        backgroundColor: '#FFFFFF',
+                        color: '#111110',
+                        boxShadow: '0 18px 45px rgba(0, 0, 0, 0.22)',
+                        border: '1px solid rgba(17, 17, 16, 0.08)',
+                        padding: 8,
+                        zIndex: 1000,
+                      }}
+                    >
+                      <div
+                        style={{
+                          padding: '8px 10px 10px',
+                          borderBottom: '1px solid rgba(17, 17, 16, 0.08)',
+                          marginBottom: 6,
+                        }}
+                      >
+                        <div style={{ fontSize: 13, fontWeight: 700, color: '#111110', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {clientSession.displayName || clientSession.companyName || (activeLang === 'EN' ? 'Client Account' : 'Compte client')}
+                        </div>
+                        {clientSession.email && (
+                          <div style={{ fontSize: 11.5, color: '#6B7280', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {clientSession.email}
+                          </div>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setClientMenuOpen(false);
+                          window.location.href = '/mon-compte/tableau-de-bord';
+                        }}
+                        style={{
+                          width: '100%',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 9,
+                          padding: '9px 10px',
+                          borderRadius: 9,
+                          border: 'none',
+                          background: 'transparent',
+                          color: '#111110',
+                          fontSize: 13,
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                        }}
+                      >
+                        <LayoutDashboard size={15} />
+                        <span>{activeLang === 'EN' ? 'Dashboard' : 'Tableau de bord'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setClientMenuOpen(false);
+                          window.location.href = '/mon-compte/commandes';
+                        }}
+                        style={{
+                          width: '100%',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 9,
+                          padding: '9px 10px',
+                          borderRadius: 9,
+                          border: 'none',
+                          background: 'transparent',
+                          color: '#111110',
+                          fontSize: 13,
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                        }}
+                      >
+                        <ShoppingBag size={15} />
+                        <span>{activeLang === 'EN' ? 'My orders' : 'Mes commandes'}</span>
+                      </button>
+
+                      <div style={{ height: 1, backgroundColor: 'rgba(17, 17, 16, 0.08)', margin: '6px 0' }} />
+
+                      <button
+                        type="button"
+                        onClick={handleClientLogout}
+                        style={{
+                          width: '100%',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 9,
+                          padding: '9px 10px',
+                          borderRadius: 9,
+                          border: 'none',
+                          background: 'transparent',
+                          color: '#DC2626',
+                          fontSize: 13,
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                        }}
+                      >
+                        <LogOut size={15} />
+                        <span>{activeLang === 'EN' ? 'Sign out' : 'Déconnexion'}</span>
+                      </button>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <button
+                  type="button"
+                  aria-label={activeLang === 'EN' ? 'Client Space' : 'Espace client'}
+                  title={activeLang === 'EN' ? 'Client Space' : 'Espace client'}
+                  className="no-acc"
+                  onClick={() => {
+                    setMegaOpen(false);
+                    setMobileMenuOpen(false);
+                    setClientModalOpen(true);
+                  }}
+                  style={{
+                    background: isLight ? 'rgba(17, 17, 16, 0.06)' : 'rgba(255, 255, 255, 0.1)',
+                    border: `1px solid ${isLight ? 'rgba(17, 17, 16, 0.16)' : 'rgba(255, 255, 255, 0.22)'}`,
+                    borderRadius: 9999,
+                    cursor: 'pointer',
+                    padding: '6px 13px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                    color: isLight ? '#111110' : '#FFFFFF',
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    whiteSpace: 'nowrap',
+                    transition: 'background-color 0.2s ease, border-color 0.2s ease, color 0.25s ease',
+                  }}
+                >
+                  <User size={15} strokeWidth={2} />
+                  <span>{activeLang === 'EN' ? 'Client Space' : 'Espace client'}</span>
+                </button>
+              )}
+            </div>
 
             <div
               className="nav-desktop-action"
@@ -1859,10 +2117,58 @@ const PixiaHeaderContent: React.FC<PixiaHeaderProps> = ({
                   type="button"
                   onClick={() => {
                     setMobileMenuOpen(false);
+                    if (clientSession?.loggedIn) {
+                      window.location.href = '/mon-compte/tableau-de-bord';
+                    } else {
+                      setClientModalOpen(true);
+                    }
+                  }}
+                  style={{
+                    marginTop: 20,
+                    width: '100%',
+                    padding: '13px 18px',
+                    borderRadius: 12,
+                    border: '1px solid rgba(255, 255, 255, 0.16)',
+                    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+                    color: '#FFFFFF',
+                    fontSize: 15,
+                    fontWeight: 600,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 10,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <User size={17} />
+                  <span>
+                    {clientSession?.loggedIn
+                      ? clientSession.displayName || (activeLang === 'EN' ? 'My Client Space' : 'Mon espace client')
+                      : activeLang === 'EN'
+                        ? 'Client Space'
+                        : 'Espace client'}
+                  </span>
+                  {clientSession?.loggedIn && (
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: '50%',
+                        backgroundColor: '#22C55E',
+                      }}
+                    />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
                     window.location.href = START_PROJECT_URL;
                   }}
                   style={{
-                    marginTop: 24,
+                    marginTop: 12,
                     width: '100%',
                     padding: '15px 20px',
                     background: accentColor,
@@ -2129,6 +2435,13 @@ const PixiaHeaderContent: React.FC<PixiaHeaderProps> = ({
         onSelectProduct={(slug) => {
           navigateBySlug(slug);
         }}
+      />
+
+      {/* Client Space Direct Login Modal */}
+      <ClientSpaceModal
+        open={clientModalOpen}
+        onClose={() => setClientModalOpen(false)}
+        lang={activeLang}
       />
     </>
   );
