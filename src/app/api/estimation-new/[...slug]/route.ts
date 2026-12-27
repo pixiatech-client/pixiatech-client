@@ -268,7 +268,48 @@ async function handleRequest(
       );
     }
 
-    // 3. Order history
+    // 3. Global audit log (admin only) & Order history
+    if (path === 'audit' && method === 'GET') {
+      if (role !== 'admin') {
+        return jsonError('Accès refusé : journal d’audit réservé à l’administrateur.', 403);
+      }
+      const limitParam = Number(req.nextUrl.searchParams.get('limit') || 200);
+      const safeLimit = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(500, Math.floor(limitParam)) : 200;
+      const auditSnap = await adminDb.collection(AUDIT_COLLECTION).limit(safeLimit).get();
+      return NextResponse.json({
+        logs: auditSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+      });
+    }
+
+    if (path === 'orders/counts' && method === 'GET') {
+      const newCol = adminDb.collection(ESTIMATION_NEW_ORDERS_COLLECTION);
+      if (role === 'transitaire') {
+        const snap = await newCol.where('forwarderId', '==', user.uid).limit(100).get();
+        const docs = snap.docs.map((d) => d.data() || {});
+        return NextResponse.json({
+          role: 'transitaire',
+          a_recuperer: docs.filter((d) => d.supplierReadyForDelivery === true && !d.forwarderStatus).length,
+          en_cours: docs.filter((d) => d.forwarderStatus === 'en_cours').length,
+          livre_entrepot: docs.filter((d) => d.forwarderStatus === 'livre_entrepot').length,
+          archive: docs.filter((d) => d.status === 'archive').length,
+          total: docs.length,
+        });
+      }
+      if (role === 'fournisseur') {
+        const snap = await newCol.where('supplierId', '==', user.uid).limit(100).get();
+        const docs = snap.docs.map((d) => d.data() || {});
+        return NextResponse.json({
+          role: 'fournisseur',
+          a_preparer: docs.filter((d) => !d.supplierReadyForDelivery && d.status !== 'archive').length,
+          prete: docs.filter((d) => d.supplierReadyForDelivery === true && d.status !== 'archive').length,
+          archive: docs.filter((d) => d.status === 'archive').length,
+          total: docs.length,
+        });
+      }
+      const snap = await newCol.limit(200).get();
+      return NextResponse.json({ role, total: snap.size });
+    }
+
     const historyMatch = path.match(/^orders\/([^/]+)\/history$/);
     if (historyMatch && method === 'GET') {
       const orderId = decodeURIComponent(historyMatch[1]);

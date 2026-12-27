@@ -396,8 +396,21 @@ export async function updateSupplierStatusOperation(
   if (role !== 'fournisseur' && role !== 'admin') {
     throw new OrderForbiddenError('Seul le fournisseur attribué ou l’administrateur peut mettre à jour ce statut.');
   }
-  const expectedVersion = requireExpectedVersion(body);
   const { adminDb, serverTs } = getDbAndTs();
+  const action = typeof body?.action === 'string' ? body.action : undefined;
+  const payload = body?.payload && typeof body.payload === 'object' ? body.payload : body;
+
+  // Support both explicit expectedVersion and UI action calls (read current version when omitted for idempotent supplier actions)
+  let expectedVersion: number;
+  if (typeof body?.expectedVersion === 'number' && Number.isInteger(body.expectedVersion) && body.expectedVersion >= 0) {
+    expectedVersion = body.expectedVersion;
+  } else {
+    const snap = await adminDb.collection(ESTIMATION_NEW_ORDERS_COLLECTION).doc(orderId).get();
+    if (!snap.exists) {
+      return { order: null, delayMeta: undefined };
+    }
+    expectedVersion = typeof snap.data()?.version === 'number' ? snap.data()!.version : 0;
+  }
 
   const res = await mutateOrderTransactionally(
     adminDb,
@@ -411,20 +424,34 @@ export async function updateSupplierStatusOperation(
           throw new OrderForbiddenError('Ce dossier ne vous est pas attribué.');
         }
         const updates: Record<string, any> = {};
-        if (typeof body?.supplierReadyForDelivery === 'boolean') {
-          updates.supplierReadyForDelivery = body.supplierReadyForDelivery;
-          if (body.supplierReadyForDelivery) {
+        if (action === 'ready' || typeof payload?.supplierReadyForDelivery === 'boolean') {
+          const isReady = action === 'ready' ? true : Boolean(payload.supplierReadyForDelivery);
+          updates.supplierReadyForDelivery = isReady;
+          if (isReady) {
             updates.supplierReadyAt = serverTs;
+            updates.supplierStatus = 'prete';
           }
         }
-        if (typeof body?.supplierStatus === 'string') {
-          updates.supplierStatus = body.supplierStatus.trim();
+        if (action === 'mark_read' || action === 'read') {
+          updates.supplierReadAt = serverTs;
         }
-        if (typeof body?.supplierPrepDays === 'number' && Number.isFinite(body.supplierPrepDays) && body.supplierPrepDays >= 0) {
-          updates.supplierPrepDays = Math.floor(body.supplierPrepDays);
+        if (action === 'return') {
+          updates.status = 'retourne';
+          if (typeof payload?.reason === 'string' && payload.reason.trim()) {
+            updates.supplierReturnReason = payload.reason.trim();
+          }
         }
-        if (typeof body?.supplierNote === 'string') {
-          updates.supplierNote = body.supplierNote.trim();
+        if (typeof payload?.supplierStatus === 'string') {
+          updates.supplierStatus = payload.supplierStatus.trim();
+        }
+        if (typeof payload?.supplierPrepDays === 'number' && Number.isFinite(payload.supplierPrepDays) && payload.supplierPrepDays >= 0) {
+          updates.supplierPrepDays = Math.floor(payload.supplierPrepDays);
+        }
+        if (typeof payload?.prepDays === 'number' && Number.isFinite(payload.prepDays) && payload.prepDays >= 0) {
+          updates.supplierPrepDays = Math.floor(payload.prepDays);
+        }
+        if (typeof payload?.supplierNote === 'string') {
+          updates.supplierNote = payload.supplierNote.trim();
         }
         if (Object.keys(updates).length === 0) {
           throw new OrderValidationError('Aucun champ fournisseur valide fourni.');
@@ -448,13 +475,32 @@ export async function updateForwarderTrackingOperation(
   if (role !== 'transitaire' && role !== 'admin') {
     throw new OrderForbiddenError('Seul le transitaire attribué ou l’administrateur peut saisir le suivi.');
   }
-  const expectedVersion = requireExpectedVersion(body);
-  const trackingNumber = typeof body?.trackingNumber === 'string' ? body.trackingNumber.trim() : '';
-  if (!trackingNumber || trackingNumber.length > 120) {
+  const { adminDb, serverTs } = getDbAndTs();
+  const action = typeof body?.action === 'string' ? body.action : undefined;
+  const payload = body?.payload && typeof body.payload === 'object' ? body.payload : body;
+
+  const trackingNumber =
+    typeof payload?.trackingNumber === 'string'
+      ? payload.trackingNumber.trim()
+      : typeof body?.trackingNumber === 'string'
+        ? body.trackingNumber.trim()
+        : '';
+
+  if (!action && (!trackingNumber || trackingNumber.length > 120)) {
     throw new OrderValidationError('Numéro de suivi invalide (1 à 120 caractères).');
   }
 
-  const { adminDb, serverTs } = getDbAndTs();
+  let expectedVersion: number;
+  if (typeof body?.expectedVersion === 'number' && Number.isInteger(body.expectedVersion) && body.expectedVersion >= 0) {
+    expectedVersion = body.expectedVersion;
+  } else {
+    const snap = await adminDb.collection(ESTIMATION_NEW_ORDERS_COLLECTION).doc(orderId).get();
+    if (!snap.exists) {
+      throw new OrderValidationError('Dossier introuvable.');
+    }
+    expectedVersion = typeof snap.data()?.version === 'number' ? snap.data()!.version : 0;
+  }
+
   const res = await mutateOrderTransactionally(
     adminDb,
     {
@@ -474,13 +520,15 @@ export async function updateForwarderTrackingOperation(
           }
         }
         const updates: Record<string, any> = {
-          trackingNumber,
           trackingUpdatedAt: serverTs,
           trackingUpdatedByUid: user.uid,
-          ...(typeof body?.carrier === 'string' && body.carrier.trim() ? { carrier: body.carrier.trim() } : {}),
-          ...(typeof body?.forwarderStatus === 'string' && body.forwarderStatus.trim()
-            ? { forwarderStatus: body.forwarderStatus.trim() }
+          ...(trackingNumber ? { trackingNumber } : {}),
+          ...(typeof payload?.carrier === 'string' && payload.carrier.trim() ? { carrier: payload.carrier.trim() } : {}),
+          ...(typeof payload?.forwarderStatus === 'string' && payload.forwarderStatus.trim()
+            ? { forwarderStatus: payload.forwarderStatus.trim() }
             : {}),
+          ...(action === 'pickup' ? { forwarderStatus: 'en_cours', status: 'transitaire' } : {}),
+          ...(action === 'deliver' ? { forwarderStatus: 'livre_entrepot', status: 'en_livraison' } : {}),
         };
         return { updates, changedFields: Object.keys(updates) };
       },
@@ -489,7 +537,13 @@ export async function updateForwarderTrackingOperation(
   );
 
   const order = await fetchOrderDoc(adminDb, res.orderId);
-  return { ...res, order };
+  return {
+    ...res,
+    order,
+    action: action || 'save_logistics',
+    destination: order?.destination || 'client',
+    orderNumber: order?.reference || order?.number || orderId,
+  };
 }
 
 export async function validateOrderPaymentOperation(

@@ -226,7 +226,7 @@ export async function transmitServerOrder(
   orderId: string,
   payload: TransmitOrderPayload,
 ): Promise<Estimation> {
-  const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/transmit`, {
+  const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}/transmit`, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify(payload),
@@ -252,7 +252,7 @@ export async function updateServerOrderPermissions(
   orderId: string,
   payload: UpdatePermissionsPayload,
 ): Promise<Estimation> {
-  const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/permissions`, {
+  const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}/permissions`, {
     method: 'PATCH',
     headers: authHeaders(),
     body: JSON.stringify(payload),
@@ -354,7 +354,7 @@ export type ServerOrderCounts =
 export async function fetchOrderCounts(
   mode: 'vente' | 'location' = 'vente',
 ): Promise<ServerOrderCounts> {
-  const res = await fetch(`/api/orders/counts?mode=${encodeURIComponent(mode)}`, {
+  const res = await fetch(`/api/estimation-new/orders/counts?mode=${encodeURIComponent(mode)}`, {
     method: 'GET',
     headers: activeSessionToken ? {Authorization: `Bearer ${activeSessionToken}`} : {},
   });
@@ -365,7 +365,7 @@ export async function fetchOrderCounts(
 }
 
 export async function verifyLaunchDeliveryAllowed(orderId: string): Promise<void> {
-  const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/launch-delivery`, {
+  const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}/launch-delivery`, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify({}),
@@ -391,7 +391,7 @@ export async function runForwarderAction(
   orderNumber: string;
   estimationNumber?: string;
 }> {
-  const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/forwarder-action`, {
+  const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}/tracking`, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify(payload ? {action, payload} : {action}),
@@ -423,7 +423,7 @@ export async function runSupplierActionWithMeta(
   action: 'message' | 'mark_read' | 'read' | 'set_prep_days' | 'ready' | 'logistics' | 'return',
   payload: Record<string, unknown> = {},
 ): Promise<{order: Estimation; delayMeta?: SupplierDelayMeta}> {
-  const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/supplier-action`, {
+  const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}/supplier-status`, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify({action, payload}),
@@ -446,7 +446,7 @@ export async function runSupplierAction(
 }
 
 export async function fetchServerAuditLogs(limit = 300): Promise<ServerAuditRecord[]> {
-  const res = await fetch(`/api/audit?limit=${encodeURIComponent(String(limit))}`, {
+  const res = await fetch(`/api/estimation-new/audit?limit=${encodeURIComponent(String(limit))}`, {
     method: 'GET',
     headers: activeSessionToken ? {Authorization: `Bearer ${activeSessionToken}`} : {},
   });
@@ -493,7 +493,7 @@ export async function regenerateServerTestRentals(orders: unknown[]): Promise<vo
 }
 
 export async function markServerOrderCommercialRead(orderId: string): Promise<Estimation> {
-  const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/commercial-read`, {
+  const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}/commercial-read`, {
     method: 'POST',
     headers: authHeaders(),
   });
@@ -551,7 +551,7 @@ export async function declareOrderPaymentOnServer(
   orderId: string,
   payload: {requestId?: string; note?: string; proof?: PaymentProofAttachment} = {},
 ): Promise<{order: Estimation; requestId: string}> {
-  const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/declare-payment`, {
+  const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}/declare-payment`, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify(payload),
@@ -618,7 +618,7 @@ export async function updateOrderPaymentStatusOnServer(
   orderId: string,
   payload: {nextStatus: string; reason?: string},
 ): Promise<{order: Estimation; previousStatus: string; nextStatus: string}> {
-  const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/payment-status`, {
+  const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}/payment-status`, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify(payload),
@@ -635,7 +635,7 @@ export async function markPaymentNotReceivedOnServer(
   orderId: string,
   payload: {reason: string; sendEmail: boolean},
 ): Promise<{order: Estimation; emailQueued: boolean}> {
-  const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/payment-not-received`, {
+  const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}/payment-not-received`, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify(payload),
@@ -669,7 +669,7 @@ export async function requestOrderTransferOnServer(
   orderId: string,
   payload: {toSalesName: string; reason: string},
 ): Promise<{order: Estimation; transferRequest: Record<string, unknown>}> {
-  const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/transfer-request`, {
+  const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}/transfer-request`, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify(payload),
@@ -686,7 +686,7 @@ export async function decideOrderTransferOnServer(
   orderId: string,
   payload: {decision: 'approved' | 'rejected'; comment?: string},
 ): Promise<{order: Estimation; transferRequest: Record<string, unknown>}> {
-  const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/transfer-decision`, {
+  const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}/transfer-decision`, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify(payload),

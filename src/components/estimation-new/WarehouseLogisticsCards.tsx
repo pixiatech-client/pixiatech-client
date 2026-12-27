@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import {
   AlertTriangle,
@@ -271,6 +271,7 @@ export function WarehouseLogisticsCards({
     setBusyAction('validate_bank');
     try {
       const res = await validateOrderPaymentOnServer(estimation.id, {
+        expectedVersion: typeof (estimation as any).version === 'number' ? (estimation as any).version : 0,
         amountTTC: parsedManualAmount,
         method: 'virement',
         reference: manualRef.trim(),

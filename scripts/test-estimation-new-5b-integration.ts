@@ -13,6 +13,12 @@ import {
   sanitizeRecordForPartner,
   mapProductToCatalog,
 } from '../src/lib/estimation-new/real-data-adapter';
+import {
+  assertCommercialCanAccessOrder,
+  OrderForbiddenError,
+  OrderValidationError,
+} from '../src/lib/estimation-new/server/order-transaction-engine';
+import { computeServerOrderPricing } from '../src/lib/estimation-new/server/server-pricing';
 
 function runIntegrationChecks() {
   // 1. Invoice compatibility for estimation_new, sale, and rental
@@ -128,6 +134,47 @@ function runIntegrationChecks() {
   const supCatalog = sanitizeCatalogProductForRole(catalogProd, 'fournisseur');
   assert.equal(supCatalog.purchasePriceHT, 120);
   assert.equal(supCatalog.salePriceHT, undefined);
+
+  // 4. Role isolation & server-side deposit/schedule invariants
+  assert.throws(
+    () =>
+      assertCommercialCanAccessOrder(
+        { assignedSalesUid: 'comm_A', assignedSalesName: 'Alice' },
+        { uid: 'comm_B', role: 'commercial', name: 'Bob' }
+      ),
+    OrderForbiddenError
+  );
+  assert.doesNotThrow(() =>
+    assertCommercialCanAccessOrder(
+      { assignedSalesUid: 'comm_A', assignedSalesName: 'Alice' },
+      { uid: 'comm_A', role: 'commercial', name: 'Alice' }
+    )
+  );
+
+  // Deposit for rental is 50% of finalTotalTTC; sale is 0
+  const rentalCatalog = new Map([['p1', catalogProd]]);
+  const rentalPricing = computeServerOrderPricing(rentalCatalog, {
+    mode: 'rental',
+    lines: [{ productId: 'p1', widthM: 1, heightM: 1, quantity: 1, rentalDays: 4 }],
+    serverTaxRatePercent: 20,
+  });
+  assert.equal(rentalPricing.depositTTC, Number((rentalPricing.finalTotalTTC * 0.5).toFixed(2)));
+  assert.equal(
+    Number((rentalPricing.firstPaymentTTC + rentalPricing.remainingPaymentTTC).toFixed(2)),
+    rentalPricing.finalTotalTTC
+  );
+
+  // Unconfigured product price rejected with 400
+  const unconfigured = mapProductToCatalog('p_empty', { name: 'Sans Prix' });
+  assert.throws(
+    () =>
+      computeServerOrderPricing(new Map([['p_empty', unconfigured]]), {
+        mode: 'sale',
+        lines: [{ productId: 'p_empty', widthM: 1, heightM: 1, quantity: 1 }],
+        serverTaxRatePercent: 20,
+      }),
+    OrderValidationError
+  );
 
   console.log('ALL_5B_INTEGRATION_TESTS_PASSED');
 }
