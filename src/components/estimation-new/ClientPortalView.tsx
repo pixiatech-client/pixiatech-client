@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import {
   AlertTriangle,
@@ -124,6 +124,7 @@ interface ClientPortalViewProps {
     note?: string,
   ) => void;
   onNotifyToast?: (message: string, tone?: 'success' | 'info' | 'warning' | 'error') => void;
+  onMarkNotificationsRead?: () => void;
   requestedTab?: {tab: ClientPortalSection; nonce: number} | null;
   appLang?: ClientLocale;
 }
@@ -211,6 +212,7 @@ export function ClientPortalView({
   onRentalExtensionAction,
   onClientRefundAction,
   onNotifyToast,
+  onMarkNotificationsRead,
   requestedTab,
   appLang,
 }: ClientPortalViewProps) {
@@ -1613,7 +1615,13 @@ export function ClientPortalView({
             <div ref={bellRef} className="relative">
               <button
                 type="button"
-                onClick={() => setBellOpen((o) => !o)}
+                onClick={() => {
+                  setBellOpen((o) => {
+                    const next = !o;
+                    if (next) onMarkNotificationsRead?.();
+                    return next;
+                  });
+                }}
                 aria-label={locale === 'zh' ? '通知' : 'Notifications'}
                 className="relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-[var(--line)] bg-slate-900/[0.03] text-[var(--ink-soft)] transition hover:border-[var(--line-strong)] hover:text-[var(--ink)] dark:bg-white/[0.04]"
               >

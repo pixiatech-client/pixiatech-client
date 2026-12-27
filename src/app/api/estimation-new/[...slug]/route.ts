@@ -86,12 +86,18 @@ async function handleRequest(
       return jsonError('Opération désactivée sur la base connectée.', 403);
     }
 
-    // 0. Session switch (uses existing Next.js session cookie)
+    // 0. Session switch (uses existing Next.js session cookie; only admin can simulate another view)
     if (path === 'session/switch' && method === 'POST') {
+      const body = await req.json().catch(() => ({}));
+      const requestedRole = typeof body?.role === 'string' ? body.role : role;
+      if (role !== 'admin' && requestedRole !== role) {
+        return jsonError('Accès refusé : vous ne pouvez pas changer de rôle.', 403);
+      }
       return NextResponse.json({
         ok: true,
         token: 'cookie-session',
-        role,
+        actualRole: role,
+        simulatedRole: role === 'admin' ? requestedRole : role,
         uid: user.uid,
       });
     }
