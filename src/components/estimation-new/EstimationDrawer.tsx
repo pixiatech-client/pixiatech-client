@@ -3039,7 +3039,7 @@ export function EstimationDrawer({
                                   type="number"
                                   min={1}
                                   step={1}
-                                  value={line.quantity}
+                                  value={line.quantity ?? 1}
                                   onChange={(e) =>
                                     updateLine(line.id, {
                                       quantity: Math.max(1, Number.parseInt(e.target.value || '1', 10)),
@@ -3073,7 +3073,7 @@ export function EstimationDrawer({
                                     type="number"
                                     min={0}
                                     step={10}
-                                    value={line.purchasePriceHT}
+                                    value={line.purchasePriceHT ?? ''}
                                     onChange={(e) =>
                                       updateLine(line.id, {
                                         purchasePriceHT: Math.max(0, Number(e.target.value || 0)),
@@ -3094,7 +3094,7 @@ export function EstimationDrawer({
                                   min={0}
                                   step={10}
                                   disabled={readOnly}
-                                  value={line.salePriceHT}
+                                  value={line.salePriceHT ?? ''}
                                   onChange={(e) =>
                                     updateLine(line.id, {
                                       salePriceHT: Math.max(0, Number(e.target.value || 0)),
@@ -3115,7 +3115,7 @@ export function EstimationDrawer({
                                   max={100}
                                   step={1}
                                   disabled={readOnly}
-                                  value={line.discountPercent}
+                                  value={line.discountPercent ?? 0}
                                   onChange={(e) =>
                                     updateLine(line.id, {
                                       discountPercent: Math.min(
