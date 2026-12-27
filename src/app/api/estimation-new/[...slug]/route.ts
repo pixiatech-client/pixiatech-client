@@ -10,6 +10,7 @@ import {
   deduplicateRecords,
   mapLegacyRecordToEstimation,
   mapProductToCatalog,
+  sanitizeCatalogProductForRole,
   sanitizeRecordForPartner,
 } from '@/lib/estimation-new/real-data-adapter';
 
@@ -163,10 +164,12 @@ async function handleRequest(
 
       const products = productsSnap.docs
         .filter((d) => !d.data()?.isHidden)
-        .map((d) => mapProductToCatalog(d.id, d.data() || {}));
+        .map((d) => sanitizeCatalogProductForRole(mapProductToCatalog(d.id, d.data() || {}), role));
+
+      const isInternalCommercialOrAdmin = role === 'admin' || role === 'commercial';
 
       const clients =
-        customersSnap && (role === 'admin' || role === 'commercial')
+        customersSnap && isInternalCommercialOrAdmin
           ? customersSnap.docs.map((d) => {
               const c = d.data() || {};
               return {
@@ -180,7 +183,12 @@ async function handleRequest(
             })
           : [];
 
-      return NextResponse.json({ suppliers, forwarders, products, clients });
+      return NextResponse.json({
+        suppliers: isInternalCommercialOrAdmin ? suppliers : [],
+        forwarders: isInternalCommercialOrAdmin ? forwarders : [],
+        products,
+        clients,
+      });
     }
 
     // 2. Orders list (read-only across estimation_new_orders + quotes + sale_orders + rental_orders)

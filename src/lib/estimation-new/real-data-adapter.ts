@@ -412,3 +412,46 @@ export function sanitizeRecordForClient(record: Record<string, any>): Record<str
     readOnlyLegacy: Boolean(record.readOnlyLegacy),
   };
 }
+
+/**
+ * Liste blanche explicite des champs catalogue par rôle pour `/api/estimation-new/reference`.
+ */
+export function sanitizeCatalogProductForRole(
+  product: RealCatalogProduct,
+  role: 'admin' | 'commercial' | 'fournisseur' | 'transitaire'
+): Record<string, any> {
+  if (role === 'admin' || role === 'commercial') {
+    return product;
+  }
+  if (role === 'fournisseur') {
+    return {
+      reference: product.reference,
+      name: product.name,
+      specs: product.specs,
+      category: product.category,
+      environments: product.environments,
+      compatibleShapes: product.compatibleShapes,
+      availableFor: product.availableFor,
+      dimensionsEnabled: product.dimensionsEnabled,
+      ...(product.widthMm !== undefined ? { widthMm: product.widthMm } : {}),
+      ...(product.heightMm !== undefined ? { heightMm: product.heightMm } : {}),
+      ...(product.pixelPitch !== undefined ? { pixelPitch: product.pixelPitch } : {}),
+      purchasePriceHT: product.purchasePriceHT,
+      ...(product.imageUrl !== undefined ? { imageUrl: product.imageUrl } : {}),
+    };
+  }
+  // Transitaire : aucun prix d'achat, aucun prix de vente, aucune marge
+  return {
+    reference: product.reference,
+    name: product.name,
+    specs: product.specs,
+    category: product.category,
+    environments: product.environments,
+    compatibleShapes: product.compatibleShapes,
+    dimensionsEnabled: product.dimensionsEnabled,
+    ...(product.widthMm !== undefined ? { widthMm: product.widthMm } : {}),
+    ...(product.heightMm !== undefined ? { heightMm: product.heightMm } : {}),
+    ...(product.pixelPitch !== undefined ? { pixelPitch: product.pixelPitch } : {}),
+    ...(product.imageUrl !== undefined ? { imageUrl: product.imageUrl } : {}),
+  };
+}
