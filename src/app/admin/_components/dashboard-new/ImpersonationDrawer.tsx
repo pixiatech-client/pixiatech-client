@@ -20,6 +20,7 @@ interface ImpersonationDrawerProps {
 const roleConfig: Record<string, { label: string; color: string; bgColor: string; icon: LucideIcon }> = {
   admin: { label: 'Administrator', color: '#a855f7', bgColor: '#2e1065', icon: Shield },
   fournisseur: { label: 'Supplier', color: '#3b82f6', bgColor: '#1e293b', icon: Truck },
+  transitaire: { label: 'Transitaire', color: '#0ea5e9', bgColor: '#0c4a6e', icon: Truck },
   commercial: { label: 'Sales Rep', color: '#f59e0b', bgColor: '#2a1f00', icon: UserCircle },
 };
 

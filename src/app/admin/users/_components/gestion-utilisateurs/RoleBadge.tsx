@@ -11,6 +11,7 @@ const roleNameMap: Record<string, string> = {
   'admin': 'Administrator',
   'fournisseur': 'Supplier',
   'commercial': 'Sales Rep',
+  'transitaire': 'Forwarder',
 };
 
 export const RoleBadge: React.FC<RoleBadgeProps> = ({ role }) => {

@@ -1249,7 +1249,7 @@ export async function updateUser(data: unknown) {
 
 const customRoleSchema = z.object({
   name: z.string().min(1, 'Name is required'),
-  roleTemplate: z.enum(['admin', 'fournisseur', 'commercial']),
+  roleTemplate: z.enum(['admin', 'fournisseur', 'commercial', 'transitaire']),
   color: z.string().min(4),
 });
 
@@ -6181,7 +6181,7 @@ export async function getAssistanceOverviewAction(): Promise<AssistanceCategoryO
 
     // Extensible: include any custom roles configured in `roles` collection (excluding built-in ids)
     if (customRolesSnap && !customRolesSnap.empty) {
-      const builtIn = new Set(['admin', 'fournisseur', 'commercial', 'client', 'user']);
+      const builtIn = new Set(['admin', 'fournisseur', 'commercial', 'transitaire', 'client', 'user']);
       for (const rDoc of customRolesSnap.docs) {
         if (builtIn.has(rDoc.id)) continue;
         const rData = rDoc.data() || {};

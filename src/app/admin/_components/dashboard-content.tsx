@@ -2,6 +2,7 @@
 
 import { Dashboard } from './dashboard-new/Dashboard';
 import { FournisseurDashboard } from './dashboard-new/FournisseurDashboard';
+import { TransitaireDashboard } from './dashboard-new/TransitaireDashboard';
 import { CommercialDashboard } from './dashboard-new/CommercialDashboard';
 import { useTheme } from '@/contexts/ThemeProvider';
 import { useUser } from '@/firebase';
@@ -18,8 +19,19 @@ export function DashboardContent() {
 
   const roleName = activeRole === 'admin' ? 'Administrateur'
     : activeRole === 'fournisseur' ? 'Fournisseur'
+    : activeRole === 'transitaire' ? 'Transitaire'
     : activeRole === 'commercial' ? 'Commercial'
     : 'Utilisateur';
+
+  if (activeRole === 'transitaire') {
+    return (
+      <TransitaireDashboard
+        userName={userProfile?.displayName}
+        userAvatar={getAvatarUrl(userProfile?.photoURL, 'fournisseur', userProfile?.displayName || '')}
+        isDark={isDark}
+      />
+    );
+  }
 
   if (activeRole === 'fournisseur') {
     return (

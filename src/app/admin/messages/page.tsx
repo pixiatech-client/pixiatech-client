@@ -16,6 +16,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import MiniChat from '@/components/chat/MiniChat';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { getAllUsers } from '@/app/admin/actions';
+import { getTransitaireChatContactsAction } from '@/app/admin/transitaire/actions';
 import LiquidLoader from '@/components/LiquidLoader';
 
 export default function MessagesPage() {
@@ -57,6 +58,16 @@ export default function MessagesPage() {
       }, (error) => {
         console.error('Users listener error:', error);
       });
+    } else if (user.role === 'transitaire') {
+      getTransitaireChatContactsAction().then(u => {
+        setAllUsers(u as UserProfileChat[]);
+      });
+      const interval = setInterval(() => {
+        getTransitaireChatContactsAction().then(u => {
+          setAllUsers(u as UserProfileChat[]);
+        });
+      }, 30000);
+      return () => clearInterval(interval);
     } else {
       getAllUsers().then(u => {
         if (u.length > 0) setAllUsers(u as UserProfileChat[]);

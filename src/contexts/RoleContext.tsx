@@ -19,6 +19,7 @@ const DEFAULT_ROLES: UserRole[] = [
   { id: 'admin', name: 'Administrateur', color: '#ef4444', isDefault: true, roleTemplate: 'admin' },
   { id: 'fournisseur', name: 'Fournisseur', color: '#22c55e', isDefault: true, roleTemplate: 'fournisseur' },
   { id: 'commercial', name: 'Commercial', color: '#f97316', isDefault: true, roleTemplate: 'commercial' },
+  { id: 'transitaire', name: 'Transitaire', color: '#0ea5e9', isDefault: true, roleTemplate: 'transitaire' },
 ];
 
 export function RoleProvider({ children }: { children: React.ReactNode }) {

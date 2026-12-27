@@ -34,6 +34,7 @@ import {
   BarChart3,
   Film,
   Sparkles,
+  Truck,
 } from 'lucide-react';
 import {
   ESTIMATION_NEW_LABEL,
@@ -56,6 +57,7 @@ const VIEW_TO_ROUTE: Record<string, string> = {
   users: '/admin/users',
   estimations: '/admin/quote-requests',
   'estimation-new': ESTIMATION_NEW_ROUTE,
+  transitaire: '/admin/transitaire',
   factures: '/admin/factures',
   history: '/admin/history',
   profile: '/admin/users',
@@ -96,6 +98,7 @@ const ROUTE_TO_VIEW: Record<string, string> = {
   '/admin/users': 'users',
   '/admin/quote-requests': 'estimations',
   [ESTIMATION_NEW_ROUTE]: 'estimation-new',
+  '/admin/transitaire': 'transitaire',
   '/admin/factures': 'factures',
   '/admin/produits': 'produit',
   '/admin/boutique': 'boutique',
@@ -294,23 +297,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
       return SITE_WEB_ITEMS;
     }
     return [
-      { id: 'dashboard', label: t('admin.dashboard'), icon: LayoutDashboard, color: 'text-blue-500', roles: [UserRole.ADMINISTRATEUR, UserRole.FOURNISSEUR, UserRole.COMMERCIAL] },
+      { id: 'dashboard', label: t('admin.dashboard'), icon: LayoutDashboard, color: 'text-blue-500', roles: [UserRole.ADMINISTRATEUR, UserRole.FOURNISSEUR, UserRole.COMMERCIAL, UserRole.TRANSITAIRE] },
       { id: 'users', label: t('admin.users'), icon: Users, color: 'text-emerald-500', roles: [UserRole.ADMINISTRATEUR] },
       { id: 'estimations', label: t('admin.estimations'), icon: FileText, color: 'text-orange-500', roles: [UserRole.ADMINISTRATEUR, UserRole.FOURNISSEUR, UserRole.COMMERCIAL] },
+      { id: 'transitaire', label: 'Commandes & Suivi', icon: Truck, color: 'text-sky-500', roles: [UserRole.TRANSITAIRE] },
       { id: 'estimation-new', label: ESTIMATION_NEW_LABEL, icon: Sparkles, color: 'text-amber-500', roles: [UserRole.ADMINISTRATEUR] },
       { id: 'factures', label: t('admin.factures.title'), icon: Receipt, color: 'text-teal-500', roles: [UserRole.ADMINISTRATEUR, UserRole.COMMERCIAL] },
       { id: 'produit', label: t('admin.products'), icon: Box, color: 'text-red-500', roles: [UserRole.ADMINISTRATEUR] },
       { id: 'boutique', label: t('admin.navOrders'), icon: ClipboardList, color: 'text-sky-500', roles: [UserRole.ADMINISTRATEUR] },
       { id: 'membres', label: t('admin.memberSpace'), icon: Users, color: 'text-violet-500', roles: [UserRole.ADMINISTRATEUR] },
-      { id: 'messages', label: t('admin.messages'), icon: MessageSquare, color: 'text-blue-500', roles: [UserRole.ADMINISTRATEUR, UserRole.FOURNISSEUR, UserRole.COMMERCIAL] },
-      { id: 'notifications', label: t('admin.notifications'), icon: Bell, color: 'text-amber-500', roles: [UserRole.ADMINISTRATEUR, UserRole.FOURNISSEUR, UserRole.COMMERCIAL] },
+      { id: 'messages', label: t('admin.messages'), icon: MessageSquare, color: 'text-blue-500', roles: [UserRole.ADMINISTRATEUR, UserRole.FOURNISSEUR, UserRole.COMMERCIAL, UserRole.TRANSITAIRE] },
+      { id: 'notifications', label: t('admin.notifications'), icon: Bell, color: 'text-amber-500', roles: [UserRole.ADMINISTRATEUR, UserRole.FOURNISSEUR, UserRole.COMMERCIAL, UserRole.TRANSITAIRE] },
       { id: 'settings', label: t('admin.settings'), icon: Settings, color: 'text-fuchsia-500', roles: [UserRole.ADMINISTRATEUR] },
       {
         id: 'plus',
         label: t('admin.more'),
         icon: GripVertical,
         color: 'text-gray-400',
-        roles: [UserRole.ADMINISTRATEUR, UserRole.FOURNISSEUR, UserRole.COMMERCIAL],
+        roles: [UserRole.ADMINISTRATEUR, UserRole.FOURNISSEUR, UserRole.COMMERCIAL, UserRole.TRANSITAIRE],
         subItems: [
           { id: 'history', label: t('admin.history'), icon: Clock, color: 'text-cyan-400', roles: [UserRole.ADMINISTRATEUR] },
           { id: 'codes-promo', label: t('admin.navCodesPromo'), icon: Tag, color: 'text-emerald-500', roles: [UserRole.ADMINISTRATEUR] },

@@ -76,9 +76,12 @@ export function ChatPanel({ isOpen, onClose, isDark = false, initialChatId = nul
     return onSnapshot(q, (snap) => {
       let u = snap.docs.map(d => ({ uid: d.id, ...d.data() }) as UserProfileChat);
       
-      // B2B Isolation: Suppliers cannot see other suppliers
+      // B2B Isolation: Suppliers and Forwarders cannot see peers of the same role
       if (currentUser.role === 'fournisseur') {
         u = u.filter(user => user.role !== 'fournisseur' || user.uid === currentUser.uid);
+      }
+      if (currentUser.role === 'transitaire') {
+        u = u.filter(user => user.role !== 'transitaire' || user.uid === currentUser.uid);
       }
       
       setUsers(u);
@@ -135,9 +138,13 @@ export function ChatPanel({ isOpen, onClose, isDark = false, initialChatId = nul
 
     const targetUser = users.find(u => u.uid === userId);
     
-    // B2B Isolation: Prevent suppliers from chatting with each other
+    // B2B Isolation: Prevent suppliers or forwarders from chatting with peers
     if (currentUser.role === 'fournisseur' && targetUser?.role === 'fournisseur' && currentUser.uid !== userId) {
       console.error('B2B Isolation: Suppliers cannot communicate with each other');
+      return;
+    }
+    if (currentUser.role === 'transitaire' && targetUser?.role === 'transitaire' && currentUser.uid !== userId) {
+      console.error('B2B Isolation: Forwarders cannot communicate with each other');
       return;
     }
 

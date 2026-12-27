@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'fournisseur' | 'commercial';
+export type UserRole = 'admin' | 'fournisseur' | 'commercial' | 'transitaire';
 
 export type Permission = 
   | '*'
@@ -48,7 +48,9 @@ export type Permission =
   | 'labor:update'
   | 'labor:delete'
   | 'profile:read'
-  | 'profile:update';
+  | 'profile:update'
+  | 'transitaire:orders:read'
+  | 'transitaire:tracking:write';
 
 export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
   admin: [
@@ -100,6 +102,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     'labor:delete',
     'profile:read',
     'profile:update',
+    'transitaire:orders:read',
+    'transitaire:tracking:write',
   ],
   fournisseur: [
     'dashboard:view',
@@ -109,6 +113,14 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     'notifications:read',
     'profile:read',
     'profile:update',
+  ],
+  transitaire: [
+    'dashboard:view',
+    'notifications:read',
+    'profile:read',
+    'profile:update',
+    'transitaire:orders:read',
+    'transitaire:tracking:write',
   ],
   commercial: [
     'dashboard:view',
@@ -132,18 +144,21 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   admin: 'Administrateur',
   fournisseur: 'Fournisseur',
   commercial: 'Commercial',
+  transitaire: 'Transitaire',
 };
 
 export const ROLE_COLORS: Record<UserRole, string> = {
   admin: 'bg-red-500',
   fournisseur: 'bg-green-500',
   commercial: 'bg-orange-500',
+  transitaire: 'bg-sky-500',
 };
 
 export function hasPermission(role: UserRole | undefined, permission: Permission): boolean {
   if (!role) return false;
   
   const permissions = ROLE_PERMISSIONS[role];
+  if (!permissions) return false;
   
   if (permissions.includes('*')) return true;
   
@@ -160,13 +175,17 @@ export function canAccessRoute(role: UserRole | undefined, route: string): boole
   // Restrict products, history, promo codes, disputes, and system alerts pages to admin only
   if (
     route.startsWith('/admin/products') ||
+    route.startsWith('/admin/produits') ||
     route.startsWith('/admin/history') ||
     route.startsWith('/admin/amine') ||
     route.startsWith('/admin/locations') ||
     route.startsWith('/admin/site-web') ||
     route.startsWith('/admin/codes-promo') ||
     route.startsWith('/admin/litiges') ||
-    route.startsWith('/admin/alertes-systeme')
+    route.startsWith('/admin/alertes-systeme') ||
+    route.startsWith('/admin/estimation-new') ||
+    route.startsWith('/admin/membres') ||
+    route.startsWith('/admin/boutique')
   ) {
     return hasPermission(role, '*');
   }
@@ -175,6 +194,7 @@ export function canAccessRoute(role: UserRole | undefined, route: string): boole
     '/admin': ['dashboard:view'],
     '/admin/users': ['users:list'],
     '/admin/quote-requests': ['quotes:list'],
+    '/admin/transitaire': ['transitaire:orders:read'],
     '/admin/factures': ['invoices:list'],
     '/admin/settings': ['settings:read'],
     '/admin/settings/wizard': ['settings:read'],
@@ -223,4 +243,5 @@ export const QUOTE_STATUS_VISIBILITY: Record<UserRole, string[]> = {
   admin: ['en_attente', 'traite', 'fournisseur', 'livraison', 'archive', 'corbeille'],
   fournisseur: ['fournisseur', 'livraison'],
   commercial: ['en_attente', 'traite', 'livraison', 'archive', 'corbeille'],
+  transitaire: ['livraison'],
 };

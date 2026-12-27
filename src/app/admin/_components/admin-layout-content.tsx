@@ -80,6 +80,8 @@ const mapRoleToUserRoleEnum = (role: string | undefined): UserRoleEnum => {
       return UserRoleEnum.ADMINISTRATEUR;
     case 'fournisseur':
       return UserRoleEnum.FOURNISSEUR;
+    case 'transitaire':
+      return UserRoleEnum.TRANSITAIRE;
     case 'commercial':
       return UserRoleEnum.COMMERCIAL;
     default:
@@ -101,10 +103,10 @@ const DEFAULT_LOGO_CONFIG = {
 const SidebarContentWrapper = ({ children, pageTitle, pageSubtitle, headerColor, userProfile, roles, logout, mainNavItems, secondaryNavItems, activeSettingsSection, onSettingsSectionChange, isSettingsPage, role, onOpenAccountDrawer, initialSettings }: { children: React.ReactNode, pageTitle: string, pageSubtitle: string, headerColor: string, userProfile: any, roles: any[], logout: any, mainNavItems: any[], secondaryNavItems: any[], activeSettingsSection?: SettingsSection, onSettingsSectionChange?: (section: SettingsSection) => void, isSettingsPage?: boolean, role?: UserRoleEnum, onOpenAccountDrawer?: () => void, initialSettings?: AppSettings | null }) => {
   const roleId = userProfile?.role as string;
   const roleData = roles?.find(r => r.id === roleId);
-  const isBaseRole = ['admin', 'commercial', 'fournisseur'].includes(roleId);
-  const defaultColors: Record<string, string> = { admin: '#ef4444', commercial: '#f97316', fournisseur: '#22c55e' };
+  const isBaseRole = ['admin', 'commercial', 'fournisseur', 'transitaire'].includes(roleId);
+  const defaultColors: Record<string, string> = { admin: '#ef4444', commercial: '#f97316', fournisseur: '#22c55e', transitaire: '#0ea5e9' };
   const { t, locale, setLocale } = useI18n();
-  const defaultNames: Record<string, string> = { admin: t('Administrateur'), commercial: t('Commercial'), fournisseur: t('Fournisseur') };
+  const defaultNames: Record<string, string> = { admin: t('Administrateur'), commercial: t('Commercial'), fournisseur: t('Fournisseur'), transitaire: 'Transitaire' };
   const roleName = isBaseRole ? defaultNames[roleId] : (roleData?.name || t('Administrateur'));
   const roleColor = isBaseRole ? defaultColors[roleId] : (roleData?.color || (roleData?.roleTemplate === 'commercial' ? '#3b82b6' : '#8b5cf6'));
   const [isProfileOpen, setIsProfileOpen] = useState(false);
@@ -187,6 +189,7 @@ const SidebarContentWrapper = ({ children, pageTitle, pageSubtitle, headerColor,
     if (userProfile?.role === 'admin') return true;
     if (userProfile?.role === 'commercial') return settings?.messaging?.allowCommercialMessaging;
     if (userProfile?.role === 'fournisseur') return settings?.messaging?.allowSupplierMessaging;
+    if (userProfile?.role === 'transitaire') return settings?.messaging?.allowSupplierMessaging ?? true;
     return true;
   }, [settings, userProfile]);
 
@@ -1132,7 +1135,7 @@ export function AdminLayoutContent({ children }: { children: React.ReactNode }) 
   }, [fetchData]);
 
   const { effectiveAdminRole } = useRolePreview();
-  const effectiveRole = (effectiveAdminRole || userProfile?.role) as 'admin' | 'fournisseur' | 'commercial' | undefined;
+  const effectiveRole = (effectiveAdminRole || userProfile?.role) as 'admin' | 'fournisseur' | 'commercial' | 'transitaire' | undefined;
 
   useEffect(() => {
     if (userProfile && effectiveRole) {
@@ -1140,6 +1143,8 @@ export function AdminLayoutContent({ children }: { children: React.ReactNode }) 
       if (!canAccessRoute(effectiveRole, pathname)) {
         if (effectiveRole === 'admin') {
           router.push('/admin');
+        } else if (effectiveRole === 'transitaire') {
+          router.push('/admin/transitaire');
         } else {
           router.push('/admin/quote-requests');
         }
@@ -1167,6 +1172,12 @@ export function AdminLayoutContent({ children }: { children: React.ReactNode }) 
       return [
         { href: '/admin', label: t('admin.dashboard'), icon: LayoutGrid, exact: true, color: 'text-blue-500', subtitle: t('admin.dashboardSubtitle') },
         { href: '/admin/quote-requests', label: t('admin.estimations'), icon: ListTodo, exact: false, color: 'text-orange-500', subtitle: t('admin.estimationsSubtitle') },
+      ];
+    }
+    if (effectiveRole === 'transitaire') {
+      return [
+        { href: '/admin', label: t('admin.dashboard'), icon: LayoutGrid, exact: true, color: 'text-blue-500', subtitle: t('admin.dashboardSubtitle') },
+        { href: '/admin/transitaire', label: 'Commandes & Suivi', icon: Truck, exact: false, color: 'text-sky-500', subtitle: 'Commandes attribuées et numéros de suivi' },
       ];
     }
     if (effectiveRole === 'commercial') {

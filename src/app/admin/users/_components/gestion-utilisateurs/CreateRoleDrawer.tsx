@@ -17,6 +17,7 @@ const ROLE_COLORS = [
 const TEMPLATE_OPTIONS = [
   { value: 'commercial', label: 'Sales', color: '#f59e0b', description: 'Limited access to quotes' },
   { value: 'fournisseur', label: 'Supplier', color: '#3b82f6', description: 'Production & delivery tracking' },
+  { value: 'transitaire', label: 'Transitaire', color: '#0ea5e9', description: 'Assigned shipments & tracking numbers' },
   { value: 'admin', label: 'Administrator', color: '#a855f7', description: 'Full platform access' },
 ];
 
