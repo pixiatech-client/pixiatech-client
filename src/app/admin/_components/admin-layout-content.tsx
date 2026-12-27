@@ -37,7 +37,12 @@ import {
   Receipt,
   Maximize2,
   Minimize2,
+  Sparkles,
 } from 'lucide-react';
+import {
+  ESTIMATION_NEW_LABEL,
+  ESTIMATION_NEW_ROUTE,
+} from '@/lib/estimation-new/config';
 import Link from 'next/link';
 import { logout, getSettings, saveSidebarConfig } from '@/app/admin/actions';
 import { Button } from '@/components/ui/button';
@@ -1174,6 +1179,7 @@ export function AdminLayoutContent({ children }: { children: React.ReactNode }) 
     return [
       { href: '/admin', label: t('admin.dashboard'), icon: LayoutGrid, exact: true, color: 'text-blue-500', subtitle: t('admin.dashboardSubtitle') },
       { href: '/admin/quote-requests', label: t('admin.estimations'), icon: ListTodo, exact: false, color: 'text-orange-500', subtitle: t('admin.estimationsSubtitle') },
+      { href: ESTIMATION_NEW_ROUTE, label: ESTIMATION_NEW_LABEL, icon: Sparkles, exact: false, color: 'text-amber-500', subtitle: 'Nouveau module Estimation (admin)' },
       { href: '/admin/factures', label: t('admin.factures.title'), icon: Receipt, exact: false, color: 'text-teal-500', subtitle: t('admin.factures.subtitle') },
       { href: '/admin/produits', label: t('admin.products'), icon: Package, exact: false, color: 'text-yellow-500', subtitle: t('admin.productsSubtitle') },
       { href: '/admin/membres', label: t('admin.memberSpace'), icon: Users, exact: true, color: 'text-violet-500', subtitle: t('admin.memberManagement') },
