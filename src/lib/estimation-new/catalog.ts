@@ -31,6 +31,10 @@ export const SAMPLE_PHOTOS: SiteAttachment[] = [];
 export const CATALOG_PRODUCTS: CatalogProduct[] = [];
 export const PRODUCT_CATALOG: CatalogProduct[] = CATALOG_PRODUCTS;
 export const SUPPLIERS: Supplier[] = [];
+
+export function setRealCatalogProducts(products: CatalogProduct[]): void {
+  CATALOG_PRODUCTS.splice(0, CATALOG_PRODUCTS.length, ...products);
+}
 export const ACTORS: Record<string, ActorProfile> = {
   admin: {
     id: 'admin',

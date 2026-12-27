@@ -4,9 +4,14 @@ import { getFirebaseAdmin } from '@/lib/firebase-admin';
 import {
   ESTIMATION_NEW_ORDERS_COLLECTION,
   isTransitaireRole,
-  sanitizeOrderForTransitaire,
 } from '@/lib/estimation-new/transitaire-service';
 import { createDefaultChecklistTemplates } from '@/lib/estimation-new/shared/checklist';
+import {
+  deduplicateRecords,
+  mapLegacyRecordToEstimation,
+  mapProductToCatalog,
+  sanitizeRecordForPartner,
+} from '@/lib/estimation-new/real-data-adapter';
 
 const SETTINGS_COLLECTION = 'estimation_new_settings';
 const CALLS_COLLECTION = 'estimation_new_calls';
@@ -124,14 +129,19 @@ async function handleRequest(
       }
     }
 
-    // 1. Reference data (read-only from users collection)
+    // 1. Reference data (strictly read-only from users, products, and customers collections)
     if (path === 'reference' && method === 'GET') {
-      const usersSnap = await adminDb
-        .collection('users')
-        .where('status', '==', 'approved')
-        .get();
-      const suppliers: Array<{ id: string; name: string; city: string }> = [];
-      const forwarders: Array<{ id: string; name: string; city: string }> = [];
+      const [usersSnap, productsSnap, customersSnap] = await Promise.all([
+        adminDb.collection('users').where('status', '==', 'approved').get(),
+        adminDb.collection('products').limit(200).get(),
+        role === 'admin' || role === 'commercial'
+          ? adminDb.collection('customers').limit(300).get()
+          : Promise.resolve(null),
+      ]);
+
+      const suppliers: Array<{ id: string; name: string; city: string; email?: string }> = [];
+      const forwarders: Array<{ id: string; name: string; city: string; email?: string }> = [];
+
       usersSnap.docs.forEach((d) => {
         const u = d.data() || {};
         if (u.role === 'fournisseur') {
@@ -139,38 +149,90 @@ async function handleRequest(
             id: d.id,
             name: String(u.displayName || u.email || d.id),
             city: String(u.city || ''),
+            ...(role === 'admin' || role === 'commercial' ? { email: String(u.email || '') } : {}),
           });
         } else if (u.role === 'transitaire') {
           forwarders.push({
             id: d.id,
             name: String(u.displayName || u.email || d.id),
             city: String(u.city || ''),
+            ...(role === 'admin' || role === 'commercial' ? { email: String(u.email || '') } : {}),
           });
         }
       });
-      return NextResponse.json({ suppliers, forwarders, clients: [] });
+
+      const products = productsSnap.docs
+        .filter((d) => !d.data()?.isHidden)
+        .map((d) => mapProductToCatalog(d.id, d.data() || {}));
+
+      const clients =
+        customersSnap && (role === 'admin' || role === 'commercial')
+          ? customersSnap.docs.map((d) => {
+              const c = d.data() || {};
+              return {
+                id: d.id,
+                name: String(c.displayName || c.name || c.companyName || c.email || d.id),
+                email: String(c.email || ''),
+                company: String(c.companyName || ''),
+                phone: String(c.phone || ''),
+                city: String(c.city || ''),
+              };
+            })
+          : [];
+
+      return NextResponse.json({ suppliers, forwarders, products, clients });
     }
 
-    // 2. Orders list & sync
+    // 2. Orders list (read-only across estimation_new_orders + quotes + sale_orders + rental_orders)
     if (path === 'orders' && method === 'GET') {
-      const col = adminDb.collection(ESTIMATION_NEW_ORDERS_COLLECTION);
-      let snap;
+      const newCol = adminDb.collection(ESTIMATION_NEW_ORDERS_COLLECTION);
+
       if (role === 'transitaire') {
-        snap = await col.where('forwarderId', '==', user.uid).limit(100).get();
-        return NextResponse.json({
-          orders: snap.docs.map((d) => sanitizeOrderForTransitaire(d.id, d.data() || {})),
-        });
+        const snap = await newCol.where('forwarderId', '==', user.uid).limit(100).get();
+        const records = snap.docs.map((d) =>
+          sanitizeRecordForPartner({ id: d.id, sourceCollection: ESTIMATION_NEW_ORDERS_COLLECTION, ...(d.data() || {}) }, 'transitaire')
+        );
+        return NextResponse.json({ orders: records });
       }
+
       if (role === 'fournisseur') {
-        snap = await col.where('supplierId', '==', user.uid).limit(100).get();
+        const [newSnap, quotesSnap] = await Promise.all([
+          newCol.where('supplierId', '==', user.uid).limit(100).get(),
+          adminDb.collection('quotes').where('supplierId', '==', user.uid).limit(100).get(),
+        ]);
+        const combined = deduplicateRecords([
+          ...newSnap.docs.map((d) => ({
+            id: d.id,
+            sourceCollection: ESTIMATION_NEW_ORDERS_COLLECTION,
+            ...(d.data() || {}),
+          })),
+          ...quotesSnap.docs.map((d) => mapLegacyRecordToEstimation('quotes', d.id, d.data() || {})),
+        ]);
         return NextResponse.json({
-          orders: snap.docs.map((d) => sanitizeOrderForSupplier(d.id, d.data() || {})),
+          orders: combined.map((r) => sanitizeRecordForPartner(r, 'fournisseur')),
         });
       }
-      snap = await col.limit(200).get();
-      return NextResponse.json({
-        orders: snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })),
-      });
+
+      // Admin & Commercial: read all real collections in read-only mode
+      const [newSnap, quotesSnap, saleSnap, rentalSnap] = await Promise.all([
+        newCol.limit(200).get(),
+        adminDb.collection('quotes').limit(200).get(),
+        adminDb.collection('sale_orders').limit(200).get(),
+        adminDb.collection('rental_orders').limit(200).get(),
+      ]);
+
+      const combined = deduplicateRecords([
+        ...newSnap.docs.map((d) => ({
+          id: d.id,
+          sourceCollection: ESTIMATION_NEW_ORDERS_COLLECTION,
+          ...(d.data() || {}),
+        })),
+        ...saleSnap.docs.map((d) => mapLegacyRecordToEstimation('sale_orders', d.id, d.data() || {})),
+        ...rentalSnap.docs.map((d) => mapLegacyRecordToEstimation('rental_orders', d.id, d.data() || {})),
+        ...quotesSnap.docs.map((d) => mapLegacyRecordToEstimation('quotes', d.id, d.data() || {})),
+      ]).sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+
+      return NextResponse.json({ orders: combined });
     }
 
     if (path === 'orders/sync' && (method === 'POST' || method === 'PUT')) {

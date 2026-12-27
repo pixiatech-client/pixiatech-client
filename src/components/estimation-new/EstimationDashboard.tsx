@@ -49,6 +49,7 @@ import {
   createInitialPixiaTechData,
   getSalesRepByName,
   makeCustomerActor,
+  setRealCatalogProducts,
 } from '@/lib/estimation-new/catalog';
 import {
   CUSTOMER_ACCESS_LABELS,
@@ -1513,13 +1514,16 @@ export function EstimationDashboard({
           actor.role === 'commercial' ||
           actor.role === 'entrepot'
         ) {
-          const merged = await syncServerOrders(
-            estimationsRef.current.filter((e) => !isTestRental(e)),
-            settingsRef.current.warehouseAddress,
-            false,
-          );
-          if (!cancelled) mergeServerOrders(merged);
-          await syncServerCustomers(customersRef.current).catch(() => {});
+          const [freshOrders, refRes] = await Promise.all([
+            fetchServerOrders(),
+            fetch('/api/estimation-new/reference', { credentials: 'same-origin' })
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null),
+          ]);
+          if (refRes && Array.isArray(refRes.products)) {
+            setRealCatalogProducts(refRes.products);
+          }
+          if (!cancelled) mergeServerOrders(freshOrders);
         } else if (isExternalPartnerRole(actor.role)) {
           const filtered = await fetchServerOrders();
           if (!cancelled) {

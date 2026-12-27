@@ -115,11 +115,18 @@ export function EstimationNewClientPortal({
 
   const refreshData = useCallback(async () => {
     try {
-      const [ordersRes, invoicesRes, disputesRes] = await Promise.all([
+      const [ordersRes, invoicesRes, disputesRes, estNewRes] = await Promise.all([
         clientApi.orders().catch(() => null),
         clientApi.invoices().catch(() => null),
         clientApi.disputes().catch(() => null),
+        fetch('/api/boutique/estimation-new/orders', { credentials: 'same-origin' })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
       ]);
+
+      if (estNewRes && Array.isArray(estNewRes.orders)) {
+        setEstimations(estNewRes.orders as Estimation[]);
+      }
 
       let loadedInvoices: Invoice[] | null = null;
       if (invoicesRes?.invoices && Array.isArray(invoicesRes.invoices)) {

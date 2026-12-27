@@ -1,0 +1,383 @@
+import {
+  calculateSaleLineTotal,
+  calculateRentalLineTotal,
+} from '@/lib/pricing-engine';
+import type {
+  Estimation,
+  EstimationStatus,
+  LedEnvironment,
+  LedScreenShape,
+  ProductLine,
+} from '@/lib/estimation-new/types/estimation';
+
+export interface RealCatalogProduct {
+  reference: string;
+  name: string;
+  specs: string;
+  category: ProductLine['category'];
+  environments: LedEnvironment[];
+  compatibleShapes: LedScreenShape[];
+  availableFor: ('sale' | 'rental')[];
+  dimensionsEnabled: boolean;
+  widthMm?: number;
+  heightMm?: number;
+  pixelPitch?: string;
+  pricingMode: 'per_tile' | 'per_sqm' | 'unconfigured';
+  pricePerTile: number | null;
+  salePricePerSqM: number | null;
+  rentalPricePerDay: number | null;
+  rentalPricePerHour: number | null;
+  purchasePriceHT: number | null;
+  salePriceHT: number | null;
+  imageUrl?: string;
+}
+
+function toNumberOrNull(v: unknown): number | null {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function toIso(val: unknown): string {
+  if (!val) return new Date(0).toISOString();
+  if (typeof val === 'string') return val;
+  if (typeof val === 'object' && val !== null && 'toDate' in val && typeof (val as any).toDate === 'function') {
+    return (val as any).toDate().toISOString();
+  }
+  if (val instanceof Date) return val.toISOString();
+  return new Date(0).toISOString();
+}
+
+/**
+ * Adapte un document Firestore `products` vers le catalogue du nouveau module
+ * sans jamais mélanger `pricePerTile` et `salePricePerSqM`, et sans remplacer
+ * un prix absent par 0.
+ */
+export function mapProductToCatalog(id: string, raw: Record<string, any>): RealCatalogProduct {
+  const tileWidthCm = toNumberOrNull(raw.tileWidth);
+  const tileHeightCm = toNumberOrNull(raw.tileHeight);
+  const dimensionsEnabled = Boolean(raw.dimensionsEnabled || raw.hasDimensions);
+
+  const pricePerTile = toNumberOrNull(raw.pricePerTile);
+  const salePricePerSqM = toNumberOrNull(raw.salePricePerSqM);
+  const rentalPricePerDay = toNumberOrNull(raw.rentalPricePerDay);
+  const rentalPricePerHour = toNumberOrNull(raw.rentalPricePerHour);
+  const purchasePriceHT = toNumberOrNull(raw.purchasePriceHT ?? raw.purchasePrice ?? raw.costPrice);
+
+  let pricingMode: RealCatalogProduct['pricingMode'] = 'unconfigured';
+  let salePriceHT: number | null = null;
+
+  if (dimensionsEnabled && tileWidthCm && tileHeightCm && pricePerTile !== null) {
+    pricingMode = 'per_tile';
+    salePriceHT = pricePerTile;
+  } else if (salePricePerSqM !== null) {
+    pricingMode = 'per_sqm';
+    salePriceHT = salePricePerSqM;
+  } else if (pricePerTile !== null) {
+    pricingMode = 'per_tile';
+    salePriceHT = pricePerTile;
+  }
+
+  const rawTypes = Array.isArray(raw.type) ? raw.type : raw.environment ? [raw.environment] : [];
+  const environments: LedEnvironment[] = [];
+  if (rawTypes.includes('indoor') || rawTypes.includes('interieur') || rawTypes.includes('showcase') || rawTypes.includes('vitrine')) {
+    environments.push('interieur');
+  }
+  if (rawTypes.includes('outdoor') || rawTypes.includes('exterieur')) {
+    environments.push('exterieur');
+  }
+
+  const compatibleShapes: LedScreenShape[] = [];
+  if (raw.screenType === 'curved' || raw.screenType === 'incurve') compatibleShapes.push('incurve');
+  else if (raw.screenType === '360') compatibleShapes.push('360');
+  else compatibleShapes.push('plat');
+
+  return {
+    reference: String(raw.reference || id),
+    name: String(raw.name || 'Produit sans nom'),
+    specs: [raw.pitch ? `Pitch ${raw.pitch}` : null, raw.environment || null]
+      .filter(Boolean)
+      .join(' · '),
+    category: 'dalle',
+    environments,
+    compatibleShapes,
+    availableFor: Array.isArray(raw.availableFor) ? raw.availableFor : ['sale'],
+    dimensionsEnabled,
+    ...(tileWidthCm ? { widthMm: Math.round(tileWidthCm * 10) } : {}),
+    ...(tileHeightCm ? { heightMm: Math.round(tileHeightCm * 10) } : {}),
+    ...(raw.pitch ? { pixelPitch: String(raw.pitch) } : {}),
+    pricingMode,
+    pricePerTile,
+    salePricePerSqM,
+    rentalPricePerDay,
+    rentalPricePerHour,
+    purchasePriceHT,
+    salePriceHT,
+    ...(raw.imageUrl || raw.image ? { imageUrl: String(raw.imageUrl || raw.image) } : {}),
+  };
+}
+
+/**
+ * Réutilise directement `pricing-engine.ts` du configurateur actuel pour calculer
+ * le prix de vente ou de location d'un produit réel (retourne `null` si le prix manque).
+ */
+export function computeRealProductLinePrice(
+  product: RealCatalogProduct,
+  mode: 'sale' | 'rental',
+  widthM: number,
+  heightM: number,
+  quantity = 1,
+  rentalDays = 1
+): number | null {
+  if (mode === 'sale') {
+    if (product.pricingMode === 'per_tile') {
+      if (product.pricePerTile === null || !product.widthMm || !product.heightMm) return null;
+      return calculateSaleLineTotal(widthM, heightM, 0, quantity, {
+        dimensionsEnabled: true,
+        tileWidthCM: product.widthMm / 10,
+        tileHeightCM: product.heightMm / 10,
+        pricePerTile: product.pricePerTile,
+      });
+    }
+    if (product.pricingMode === 'per_sqm' && product.salePricePerSqM !== null) {
+      return calculateSaleLineTotal(widthM, heightM, product.salePricePerSqM, quantity, {
+        dimensionsEnabled: false,
+      });
+    }
+    return null;
+  }
+
+  // Location
+  if (product.dimensionsEnabled && product.widthMm && product.heightMm && product.pricePerTile !== null) {
+    return calculateRentalLineTotal(widthM, heightM, 0, 'day', rentalDays, quantity, {
+      dimensionsEnabled: true,
+      tileWidthCM: product.widthMm / 10,
+      tileHeightCM: product.heightMm / 10,
+      pricePerTile: product.pricePerTile,
+    });
+  }
+  if (product.rentalPricePerDay !== null) {
+    return calculateRentalLineTotal(widthM, heightM, product.rentalPricePerDay, 'day', rentalDays, quantity, {
+      dimensionsEnabled: false,
+    });
+  }
+  return null;
+}
+
+const QUOTE_STATUS_MAP: Record<string, EstimationStatus> = {
+  pending: 'en_attente',
+  processed: 'traite',
+  in_progress: 'fournisseur',
+  sent: 'en_livraison',
+  delivered: 'livre',
+  archived: 'archive',
+  trashed: 'corbeille',
+  returned: 'retourne',
+  rented: 'loue',
+};
+
+const SALE_ORDER_STATUS_MAP: Record<string, EstimationStatus> = {
+  commande: 'traite',
+  archive: 'archive',
+  corbeille: 'corbeille',
+};
+
+const RENTAL_ORDER_STATUS_MAP: Record<string, EstimationStatus> = {
+  pending_validation: 'en_attente',
+  validated: 'traite',
+  shipped: 'en_livraison',
+  completed: 'termine',
+  cancelled: 'corbeille',
+  corbeille: 'corbeille',
+};
+
+export function mapSourceStatus(
+  source: 'quotes' | 'sale_orders' | 'rental_orders',
+  rawStatus: unknown
+): EstimationStatus | string {
+  const s = String(rawStatus || '').trim();
+  if (!s) return 'en_attente';
+  if (source === 'quotes' && s in QUOTE_STATUS_MAP) return QUOTE_STATUS_MAP[s];
+  if (source === 'sale_orders' && s in SALE_ORDER_STATUS_MAP) return SALE_ORDER_STATUS_MAP[s];
+  if (source === 'rental_orders' && s in RENTAL_ORDER_STATUS_MAP) return RENTAL_ORDER_STATUS_MAP[s];
+  return s;
+}
+
+export function mapLegacyRecordToEstimation(
+  source: 'quotes' | 'sale_orders' | 'rental_orders',
+  id: string,
+  raw: Record<string, any>
+): Record<string, any> {
+  const createdAt = toIso(raw.createdAt);
+  const updatedAt = toIso(raw.updatedAt || raw.createdAt);
+  const mode =
+    source === 'rental_orders' || raw.transactionType === 'rental' || raw.type === 'rental'
+      ? 'location'
+      : 'vente';
+
+  const rawProducts = Array.isArray(raw.products)
+    ? raw.products
+    : raw.productName
+      ? [
+          {
+            productId: raw.productId || id,
+            name: raw.productName,
+            quantity: raw.quantity || 1,
+            price: raw.productPrice ?? null,
+          },
+        ]
+      : [];
+
+  const products = rawProducts.map((p: any, idx: number) => ({
+    id: String(p?.id || p?.productId || `${id}-line-${idx}`),
+    reference: String(p?.reference || p?.productId || ''),
+    name: String(p?.name || p?.productName || 'Produit'),
+    category: 'dalle',
+    specs: '',
+    quantity: Number(p?.quantity || 1),
+    purchasePriceHT: toNumberOrNull(p?.purchasePriceHT ?? p?.purchasePrice),
+    salePriceHT: toNumberOrNull(p?.salePriceHT ?? p?.price ?? p?.unitPrice ?? p?.lineTotal),
+  }));
+
+  const clientName = String(
+    raw.clientName ||
+      raw.customerName ||
+      raw.renterRepresentative ||
+      [raw.firstName, raw.lastName].filter(Boolean).join(' ') ||
+      raw.companyName ||
+      'Client'
+  );
+
+  return {
+    id: `${source}:${id}`,
+    sourceCollection: source,
+    sourceId: id,
+    number: String(raw.number || raw.orderNumber || id),
+    orderNumber: raw.orderNumber ? String(raw.orderNumber) : undefined,
+    quoteId: raw.quoteId ? String(raw.quoteId) : undefined,
+    mode,
+    status: mapSourceStatus(source, raw.status),
+    rawStatus: String(raw.status || ''),
+    createdAt,
+    updatedAt,
+    customerId: raw.customerId ? String(raw.customerId) : undefined,
+    supplierId: raw.supplierId ? String(raw.supplierId) : undefined,
+    forwarderId: raw.forwarderId ? String(raw.forwarderId) : undefined,
+    trackingNumber: raw.trackingNumber ? String(raw.trackingNumber) : undefined,
+    totalClient: toNumberOrNull(raw.totalClient ?? raw.totalQuote ?? raw.totalAmount ?? raw.amountPaid),
+    totalPurchase: toNumberOrNull(raw.totalPurchase),
+    client: {
+      name: clientName,
+      company: String(raw.companyName || raw.customerCompany || raw.renterCompany || ''),
+      email: String(raw.email || raw.customerEmail || raw.renterEmail || ''),
+      phone: String(raw.phone || raw.customerPhone || raw.renterPhone || ''),
+      billingAddress: String(raw.address || raw.customerAddress || raw.renterAddress || ''),
+      shippingAddress: String(raw.shippingAddress || raw.address || raw.customerAddress || raw.renterAddress || ''),
+    },
+    products,
+    readOnlyLegacy: true,
+  };
+}
+
+/**
+ * Déduplique les dossiers : si un devis (`quotes`) est déjà devenu une commande
+ * (`sale_orders`, `rental_orders` ou `estimation_new_orders`), il n'apparaît qu'une seule fois.
+ */
+export function deduplicateRecords(records: Record<string, any>[]): Record<string, any>[] {
+  const orderQuoteIds = new Set<string>();
+  const orderNumbers = new Set<string>();
+
+  for (const r of records) {
+    if (r.sourceCollection !== 'quotes') {
+      if (r.quoteId) orderQuoteIds.add(String(r.quoteId));
+      if (r.orderNumber) orderNumbers.add(String(r.orderNumber));
+    }
+  }
+
+  return records.filter((r) => {
+    if (r.sourceCollection === 'quotes') {
+      if (orderQuoteIds.has(String(r.sourceId))) return false;
+      if (r.number && orderNumbers.has(String(r.number))) return false;
+    }
+    return true;
+  });
+}
+
+/**
+ * Supprime toutes coordonnées client et prix de vente/marge pour fournisseur et transitaire.
+ */
+export function sanitizeRecordForPartner(
+  record: Record<string, any>,
+  partnerRole: 'fournisseur' | 'transitaire'
+): Record<string, any> {
+  const safeProducts = Array.isArray(record.products)
+    ? record.products.map((p: any) => ({
+        id: p.id,
+        reference: p.reference,
+        name: p.name,
+        category: p.category,
+        specs: p.specs,
+        quantity: p.quantity,
+        ...(partnerRole === 'fournisseur'
+          ? { purchasePriceHT: p.purchasePriceHT ?? null }
+          : {}),
+      }))
+    : [];
+
+  return {
+    id: record.id,
+    sourceCollection: record.sourceCollection,
+    number: partnerRole === 'transitaire' ? record.orderNumber || record.number : record.number,
+    orderNumber: record.orderNumber,
+    mode: record.mode,
+    status: record.status,
+    rawStatus: record.rawStatus,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    supplierId: record.supplierId,
+    forwarderId: record.forwarderId,
+    supplierReadyForDelivery: Boolean(record.supplierReadyForDelivery),
+    trackingNumber: record.trackingNumber || '',
+    ...(partnerRole === 'fournisseur' ? { totalPurchase: record.totalPurchase ?? null } : {}),
+    products: safeProducts,
+    client: {
+      name: 'Confidentiel',
+      company: '',
+      email: '',
+      phone: '',
+      billingAddress: '',
+      shippingAddress: partnerRole === 'transitaire' ? record.client?.shippingAddress || '' : '',
+    },
+    readOnlyLegacy: record.readOnlyLegacy,
+  };
+}
+
+/**
+ * Liste explicite de champs autorisés pour le portail client (`/api/boutique/estimation-new/*`).
+ */
+export function sanitizeRecordForClient(record: Record<string, any>): Record<string, any> {
+  const safeProducts = Array.isArray(record.products)
+    ? record.products.map((p: any) => ({
+        id: p.id,
+        reference: p.reference,
+        name: p.name,
+        quantity: p.quantity,
+        salePriceHT: p.salePriceHT ?? null,
+      }))
+    : [];
+
+  return {
+    id: record.id,
+    sourceCollection: record.sourceCollection,
+    number: record.number,
+    orderNumber: record.orderNumber,
+    mode: record.mode,
+    status: record.status,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    totalClient: record.totalClient ?? null,
+    trackingNumber: record.trackingNumber || '',
+    products: safeProducts,
+    readOnlyLegacy: Boolean(record.readOnlyLegacy),
+  };
+}
