@@ -28,7 +28,7 @@ export type InvoiceRequestStatus = 'pending' | 'in_progress' | 'completed' | 'ar
 
 export interface InvoiceRequestSummary {
   id: string;
-  orderType: 'sale' | 'rental';
+  orderType: 'sale' | 'rental' | 'estimation_new';
   orderId: string;
   orderNumber: string;
   customerId: string;
@@ -100,6 +100,17 @@ const COUNTER_COLLECTION = 'counters';
 
 export const SALE_BILLABLE_STATUSES = ['commande', 'archive'];
 export const RENTAL_BILLABLE_STATUSES = ['validated', 'completed', 'shipped'];
+export const ESTIMATION_NEW_BILLABLE_STATUSES = [
+  'traite',
+  'fournisseur',
+  'transitaire',
+  'en_livraison',
+  'livre',
+  'reception_confirmee',
+  'loue',
+  'termine',
+  'archive',
+];
 
 export function invoiceDocId(orderType: string, orderId: string): string {
   return `${orderType}_${orderId}`;
@@ -200,6 +211,22 @@ export function buildInvoiceItems(order: any): InvoiceItem[] {
     });
   }
 
+  if (Array.isArray(order.lines) && order.lines.length > 0) {
+    return order.lines.map((it: any) => {
+      const quantity = Math.max(1, Math.floor(asNumber(it.quantity)) || 1);
+      const unitPrice = asNumber(it.unitPriceHT ?? it.unitPrice);
+      const lineTotal = asNumber(it.lineTotalHT) || round2(unitPrice * quantity);
+      return {
+        productName: String(it.name || it.productName || it.sku || 'Produit'),
+        variantName: typeof it.sku === 'string' && it.sku ? it.sku : null,
+        productImage: null,
+        quantity,
+        unitPrice,
+        lineTotal: round2(lineTotal),
+      };
+    });
+  }
+
   const quantity = Math.max(1, Math.floor(asNumber(order.quantity)) || 1);
   const unitPrice = asNumber(order.productPrice);
   return [
@@ -223,9 +250,9 @@ export function computeInvoiceAmounts(
     return Number.isFinite(n) ? n : 0;
   };
 
-  const storedSubtotal = asNumber(order.subtotal);
+  const storedSubtotal = asNumber(order.subtotal ?? order.totalHT);
   const storedDiscount = asNumber(order.discount);
-  const storedDeliveryCost = asNumber(order.deliveryCost);
+  const storedDeliveryCost = asNumber(order.deliveryCost ?? order.deliveryCostHT);
 
   const itemSubtotal = buildInvoiceItems(order).reduce((sum, i) => sum + i.lineTotal, 0);
 
@@ -245,7 +272,8 @@ export function computeInvoiceAmounts(
   // Un montant de TVA stocké sur la commande fait foi : la facture reflète ce qui a
   // réellement été facturé, y compris une TVA légitime à 0 € (autoliquidation).
   // Le recalcul n'est utilisé qu'en dernier recours si la commande n'a pas de TVA.
-  const hasStoredVat = order.vat !== undefined && order.vat !== null && order.vat !== '';
+  const rawVat = order.vat !== undefined && order.vat !== null && order.vat !== '' ? order.vat : order.vatAmount;
+  const hasStoredVat = rawVat !== undefined && rawVat !== null && rawVat !== '';
   const storedRate =
     typeof order.vatRate === 'number' && order.vatRate >= 0
       ? order.vatRate
@@ -256,7 +284,7 @@ export function computeInvoiceAmounts(
   let vat: number;
   let vatRate: number;
   if (hasStoredVat) {
-    vat = round2(asNumber(order.vat));
+    vat = round2(asNumber(rawVat));
     vatRate = storedRate !== null ? storedRate : vat > 0 ? fallbackRate : 0;
   } else {
     vatRate = fallbackRate;

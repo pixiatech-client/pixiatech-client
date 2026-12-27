@@ -32,7 +32,12 @@ export async function GET(req: NextRequest) {
 
     const ordersMap = new Map<string, any>();
     for (const inv of invoices) {
-      const orderColl = inv.orderType === 'sale' ? 'sale_orders' : 'rental_orders';
+      const orderColl =
+        inv.orderType === 'estimation_new'
+          ? 'estimation_new_orders'
+          : inv.orderType === 'sale'
+            ? 'sale_orders'
+            : 'rental_orders';
       const key = `${inv.orderType}:${inv.orderId}`;
       if (ordersMap.has(key)) continue;
       try {

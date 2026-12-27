@@ -162,7 +162,8 @@ export async function POST(req: NextRequest) {
 
     const orderId = typeof body.orderId === 'string' && body.orderId ? body.orderId : undefined;
     const orderType =
-      typeof body.orderType === 'string' && (body.orderType === 'sale' || body.orderType === 'rental')
+      typeof body.orderType === 'string' &&
+      (body.orderType === 'sale' || body.orderType === 'rental' || body.orderType === 'estimation_new')
         ? body.orderType
         : undefined;
 
@@ -172,18 +173,33 @@ export async function POST(req: NextRequest) {
     let productName: string | undefined;
     let productImage: string | undefined;
     if (orderId && orderType) {
-      const orderSnap = await adminDb.collection(orderType === 'sale' ? 'sale_orders' : 'rental_orders').doc(orderId).get();
+      const orderColl =
+        orderType === 'estimation_new'
+          ? 'estimation_new_orders'
+          : orderType === 'sale'
+            ? 'sale_orders'
+            : 'rental_orders';
+      const orderSnap = await adminDb.collection(orderColl).doc(orderId).get();
       if (orderSnap.exists) {
         const orderData = orderSnap.data() || {};
         const ownerId = String(orderData.customerId || '');
         if (ownerId && ownerId !== customerId) {
           return NextResponse.json({ error: 'Commande non accessible' }, { status: 403 });
         }
+        orderNumber =
+          typeof orderData.reference === 'string'
+            ? orderData.reference
+            : typeof orderData.number === 'string'
+              ? orderData.number
+              : undefined;
+        productName =
+          typeof orderData.productName === 'string'
+            ? orderData.productName
+            : Array.isArray(orderData.lines) && typeof orderData.lines[0]?.name === 'string'
+              ? orderData.lines[0].name
+              : undefined;
+        productImage = typeof orderData.productImage === 'string' ? orderData.productImage : undefined;
       }
-      const orderRef = adminDb.collection(orderType === 'sale' ? 'sale_orders' : 'rental_orders').doc(orderId);
-      const orderDoc = (await orderRef.get()).data();
-      productName = typeof orderDoc?.productName === 'string' ? orderDoc.productName : undefined;
-      productImage = typeof orderDoc?.productImage === 'string' ? orderDoc.productImage : undefined;
     }
 
     // Create the dispute

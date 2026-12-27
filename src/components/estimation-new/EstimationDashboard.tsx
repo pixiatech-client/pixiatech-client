@@ -214,6 +214,9 @@ import {
   type ServerAuditRecord,
 } from '@/lib/estimation-new/shared/permissions';
 import {
+  assignForwarderOnServer,
+  assignSupplierOnServer,
+  createEstimationOrderOnServer,
   declareOrderPaymentOnServer,
   decideOrderTransferOnServer,
   deleteServerTestRentals,
@@ -243,7 +246,7 @@ import {
   serverAuditToEntry,
   switchServerSession,
   syncServerCustomers,
-  syncServerOrders,
+  updateEstimationOrderOnServer,
   updateOrderDossierStatusOnServer,
   updateOrderPaymentStatusOnServer,
   transmitServerOrder,
@@ -1193,9 +1196,21 @@ export function EstimationDashboard({
         };
       }
       if (targetRole === 'transitaire') {
-        const fwdActor = ACTORS[forwarderId] ?? ACTORS[FORWARDERS[0].id];
+        const fwdActor = ACTORS[forwarderId] ?? (FORWARDERS[0] ? ACTORS[FORWARDERS[0].id] : undefined);
         if (fwdActor) return fwdActor;
         const fwd = getForwarderById(forwarderId) ?? FORWARDERS[0];
+        if (!fwd) {
+          return {
+            id: initialUserId || forwarderId || 'transitaire',
+            name: initialUserName || 'Transitaire',
+            role: 'transitaire',
+            roleLabel: 'Transitaire',
+            phone: '',
+            email: '',
+            initials: 'TR',
+            forwarderId: initialUserId || forwarderId || 'transitaire',
+          };
+        }
         return {
           id: fwd.id,
           name: fwd.contactName,
@@ -1203,12 +1218,13 @@ export function EstimationDashboard({
           roleLabel: fwd.name,
           phone: fwd.phone,
           email: fwd.email,
-          initials: fwd.contactName
-            .split(/\s+/)
-            .map((p) => p[0] || '')
-            .join('')
-            .slice(0, 2)
-            .toUpperCase(),
+          initials:
+            fwd.contactName
+              .split(/\s+/)
+              .map((p) => p[0] || '')
+              .join('')
+              .slice(0, 2)
+              .toUpperCase() || 'TR',
           forwarderId: fwd.id,
           avatarUrl: fwd.avatarUrl,
         };
@@ -1423,52 +1439,23 @@ export function EstimationDashboard({
     if (!isInternalRef.current) return;
     try {
       await ensureServerSession(currentActorRef.current);
-      const syncPayload =
-        roleRef.current === 'commercial'
-          ? estimationsRef.current.filter((e) =>
-              isOrderVisibleToCommercial(e, currentActorRef.current.name),
-            )
-          : estimationsRef.current;
-      const merged = await syncServerOrders(
-        syncPayload,
-        settingsRef.current.warehouseAddress,
-        false,
-      );
+      const fresh = await fetchServerOrders();
       if (isInternalRef.current) {
-        mergeServerOrders(merged);
+        mergeServerOrders(fresh);
       }
     } catch {
-      // Keep UI responsive when server sync is temporarily unavailable
+      // Keep UI responsive when server refresh is temporarily unavailable
     }
   }, [mergeServerOrders]);
 
   const syncRoleWithServer = useCallback(
-    async (nextActor: ActorProfile, prevActor?: ActorProfile) => {
+    async (nextActor: ActorProfile, _prevActor?: ActorProfile) => {
       const seq = ++sessionReqSeqRef.current;
       if (syncTimerRef.current !== null) {
         window.clearTimeout(syncTimerRef.current);
         syncTimerRef.current = null;
       }
-      const prevWasInternal =
-        prevActor &&
-        (prevActor.role === 'admin' ||
-          prevActor.role === 'commercial' ||
-          prevActor.role === 'entrepot');
       try {
-        if (prevWasInternal && prevActor) {
-          await ensureServerSession(prevActor);
-          const syncPayload =
-            prevActor.role === 'commercial'
-              ? estimationsRef.current.filter((e) =>
-                  isOrderVisibleToCommercial(e, prevActor.name),
-                )
-              : estimationsRef.current;
-          await syncServerOrders(
-            syncPayload,
-            settingsRef.current.warehouseAddress,
-            false,
-          );
-        }
         if (seq !== sessionReqSeqRef.current) return;
         await switchServerSession(nextActor);
         if (seq !== sessionReqSeqRef.current) return;
@@ -1543,30 +1530,7 @@ export function EstimationDashboard({
     };
   }, [mergeServerOrders]);
 
-  // Debounced sync of internal dataset mutations to the Node.js SQLite store.
-  useEffect(() => {
-    if (!isInternal || !hasInitialSyncRef.current) {
-      suppressNextSyncRef.current = false;
-      return;
-    }
-    if (suppressNextSyncRef.current) {
-      suppressNextSyncRef.current = false;
-      return;
-    }
-    if (syncTimerRef.current !== null) {
-      window.clearTimeout(syncTimerRef.current);
-    }
-    syncTimerRef.current = window.setTimeout(() => {
-      syncTimerRef.current = null;
-      void flushInternalSync();
-    }, 250);
-    return () => {
-      if (syncTimerRef.current !== null) {
-        window.clearTimeout(syncTimerRef.current);
-        syncTimerRef.current = null;
-      }
-    };
-  }, [estimations, settings.warehouseAddress, isInternal, flushInternalSync]);
+  // Auto-sync bulk effect removed in Phase 5B-3: mutations use unitary endpoints directly.
 
   // Fetch persistent server access & sharing audit log strictly for admin.
   useEffect(() => {
@@ -2728,6 +2692,28 @@ export function EstimationDashboard({
           ? `Dossier ${created.number} créé et fiche client provisoire générée.`
           : `Dossier ${created.number} créé et rattaché à la fiche client existante.`,
       );
+      void createEstimationOrderOnServer({
+        idempotencyKey: `create-${created.id}-${created.createdAt}`,
+        mode: created.mode === 'location' ? 'rental' : 'sale',
+        client: created.client as unknown as Record<string, unknown>,
+        customerId: created.customerId || undefined,
+        notes: (created as any).notes || created.internalNotes || '',
+        lines: created.products.map((p) => ({
+          productId: (p as any).productId || p.reference || p.id,
+          widthM: (p as any).widthM ?? (p.widthMm ? p.widthMm / 1000 : 1),
+          heightM: (p as any).heightM ?? (p.heightMm ? p.heightMm / 1000 : 1),
+          quantity: p.quantity ?? 1,
+        })),
+        assignedSalesName: created.assignedSalesName || undefined,
+      })
+        .then((res) => {
+          if (res?.order) {
+            replaceServerOrder(res.order);
+          }
+        })
+        .catch(() => {
+          // Keep optimistic local draft if server catalog validation rejects unmapped custom lines
+        });
       return created;
     }
 
@@ -2807,8 +2793,21 @@ export function EstimationDashboard({
       };
     });
 
-    if (hadChanges) {
-      void flushInternalSync();
+    if (hadChanges && saved) {
+      const expectedVersion = typeof (saved as any).version === 'number' ? (saved as any).version : 0;
+      void updateEstimationOrderOnServer(saved.id, {
+        expectedVersion,
+        client: saved.client as unknown as Record<string, unknown>,
+        notes: (saved as any).notes ?? saved.internalNotes ?? '',
+        mode: saved.mode === 'location' ? 'rental' : 'sale',
+        assignedSalesName: saved.assignedSalesName,
+      })
+        .then((res) => {
+          if (res?.order) replaceServerOrder(res.order);
+        })
+        .catch(() => {
+          // Keep local UI responsive; server 409/403 will be surfaced on explicit action
+        });
       pushToast(
         bumpedVersion
           ? `Modifications enregistrées pour ${draft.number} (nouvelle version v${bumpedVersion}).`
@@ -3171,8 +3170,10 @@ export function EstimationDashboard({
 
     try {
       await ensureServerSession(currentActorRef.current);
-      await flushInternalSync();
+      const currentTarget = estimationsRef.current.find((e) => e.id === estimationId);
+      const expectedVersion = typeof (currentTarget as any)?.version === 'number' ? (currentTarget as any).version : 0;
       const res = await validateOrderPaymentOnServer(estimationId, {
+        expectedVersion,
         amountTTC: cleanAmount,
         method: 'virement',
         reference: cleanRef,
@@ -3366,7 +3367,9 @@ export function EstimationDashboard({
   ): Promise<boolean> => {
     try {
       await ensureServerSession(currentActorRef.current);
-      const res = await updateOrderDossierStatusOnServer(orderId, {targetStatus, enabled, reason});
+      const currentTarget = estimationsRef.current.find((e) => e.id === orderId);
+      const expectedVersion = typeof (currentTarget as any)?.version === 'number' ? (currentTarget as any).version : 0;
+      const res = await updateOrderDossierStatusOnServer(orderId, {expectedVersion, targetStatus, enabled, reason});
       applyServerOrderUpdate(res.order);
       pushToast(
         `État de dossier : ${enabled ? 'ajouté' : 'retiré'} (${DOSSIER_GROUP_META[targetStatus].label}).`,
@@ -3481,8 +3484,8 @@ export function EstimationDashboard({
     void (async () => {
       try {
         await ensureServerSession(currentActorRef.current);
-        await flushInternalSync();
-        const res = await validateOrderToTraiteOnServer(current.id);
+        const expectedVersion = typeof (current as any).version === 'number' ? (current as any).version : 0;
+        const res = await validateOrderToTraiteOnServer(current.id, expectedVersion);
         const serverOrder = res.order;
         animateOrderToTab(serverOrder.id, 'traite', () => {
           const nextList = estimationsRef.current.map((e) =>
@@ -3919,26 +3922,41 @@ export function EstimationDashboard({
         window.clearTimeout(syncTimerRef.current);
         syncTimerRef.current = null;
       }
-      await syncServerOrders(
-        estimationsRef.current,
-        settingsRef.current.warehouseAddress,
-        false,
-      );
 
       if (data.mode === 'transmit') {
-        const updated = await transmitServerOrder(data.estimationId, {
-          sendToSupplier: data.sendToSupplier,
-          supplierId: data.supplierId,
-          supplierName: supplier?.name,
-          sendToForwarder: data.sendToForwarder,
-          forwarderId: data.forwarderId,
-          destination: data.destination,
-          supplierPermissions: data.supplierPermissions,
-          forwarderPermissions: data.forwarderPermissions,
-          isException: data.isException,
-          note: data.note,
-          warehouseAddress: settingsRef.current.warehouseAddress,
-        });
+        let updated: Estimation | null = null;
+        let expectedVersion = typeof (prevEst as any)?.version === 'number' ? (prevEst as any).version : 0;
+        if (data.sendToSupplier && data.supplierId) {
+          const res = await assignSupplierOnServer(data.estimationId, {
+            expectedVersion,
+            supplierId: data.supplierId,
+            note: data.note,
+          });
+          updated = res.order;
+          expectedVersion = res.version;
+        }
+        if (data.sendToForwarder && data.forwarderId) {
+          const res = await assignForwarderOnServer(data.estimationId, {
+            expectedVersion,
+            forwarderId: data.forwarderId,
+          });
+          updated = res.order;
+        }
+        if (!updated) {
+          updated = await transmitServerOrder(data.estimationId, {
+            sendToSupplier: data.sendToSupplier,
+            supplierId: data.supplierId,
+            supplierName: supplier?.name,
+            sendToForwarder: data.sendToForwarder,
+            forwarderId: data.forwarderId,
+            destination: data.destination,
+            supplierPermissions: data.supplierPermissions,
+            forwarderPermissions: data.forwarderPermissions,
+            isException: data.isException,
+            note: data.note,
+            warehouseAddress: settingsRef.current.warehouseAddress,
+          });
+        }
         replaceServerOrder(updated);
         setTransmitModalState(null);
         focusOrderInTab(updated.id, 'fournisseur');
@@ -6639,10 +6657,8 @@ export function EstimationDashboard({
     setPage(1);
     void ensureServerSession(ACTORS.admin)
       .then(() => resetServerOrders())
-      .then(() => syncServerOrders(fresh.estimations, DEFAULT_SETTINGS.warehouseAddress, true))
-      .then((merged) => mergeServerOrders(merged))
       .catch(() => {
-        // Keep local reset state
+        // Server reset intentionally blocked in 403 on real data
       });
     if (!isClient) triggerWave(0.6, true);
     pushToast('Données PixiaTech réinitialisées.', 'info');

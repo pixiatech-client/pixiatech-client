@@ -16,7 +16,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     await requireRole('admin', 'commercial');
 
     const { id } = await params;
-    if (!id || !/^(sale|rental)_/.test(id)) {
+    if (!id || !/^(sale|rental|estimation_new)_/.test(id)) {
       return NextResponse.json({ error: 'Identifiant de facture invalide' }, { status: 400 });
     }
 
@@ -33,17 +33,32 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
     const doc = snap.data() || {};
     let pdfContent = typeof doc.pdfContent === 'string' ? doc.pdfContent : '';
-    const invoiceNumber = String(doc.invoiceNumber || doc.orderNumber || id.replace(/^(sale|rental)_/, 'PIX-'));
+    const invoiceNumber = String(
+      doc.invoiceNumber || doc.orderNumber || id.replace(/^(sale|rental|estimation_new)_/, 'PIX-')
+    );
 
     // Si aucun PDF n'a encore été généré pour ce projet, on génère le modèle officiel
     // avec le template standardisé identique à celui de l'espace client.
     if (!pdfContent) {
       try {
-        const orderType: 'sale' | 'rental' = doc.orderType === 'rental' ? 'rental' : 'sale';
-        const orderId = typeof doc.orderId === 'string' && doc.orderId ? doc.orderId : id.replace(/^(sale|rental)_/, '');
+        const orderType: 'sale' | 'rental' | 'estimation_new' =
+          doc.orderType === 'estimation_new'
+            ? 'estimation_new'
+            : doc.orderType === 'rental'
+              ? 'rental'
+              : 'sale';
+        const orderId =
+          typeof doc.orderId === 'string' && doc.orderId
+            ? doc.orderId
+            : id.replace(/^(sale|rental|estimation_new)_/, '');
         const customerId = String(doc.customerId || doc.userId || '');
 
-        const orderColl = orderType === 'sale' ? 'sale_orders' : 'rental_orders';
+        const orderColl =
+          orderType === 'estimation_new'
+            ? 'estimation_new_orders'
+            : orderType === 'sale'
+              ? 'sale_orders'
+              : 'rental_orders';
         let order: Record<string, unknown> | null = null;
         try {
           const orderSnap = await adminDb.collection(orderColl).doc(orderId).get();
@@ -137,7 +152,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
         pdfContent = generateInvoicePdf({
           invoiceNumber,
-          orderType,
+          orderType: orderType === 'rental' ? 'rental' : 'sale',
           orderDate,
           company,
           buyer,

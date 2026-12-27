@@ -4,14 +4,16 @@ import { getClientSessionCustomerId } from '@/lib/client-session';
 import {
   SALE_BILLABLE_STATUSES,
   RENTAL_BILLABLE_STATUSES,
+  ESTIMATION_NEW_BILLABLE_STATUSES,
   invoiceDocId,
   buildInvoiceItems,
   computeInvoiceAmounts,
 } from '@/lib/invoices';
+import { ESTIMATION_NEW_ORDERS_COLLECTION } from '@/lib/estimation-new/transitaire-service';
 
 interface EligibleOrder {
   orderId: string;
-  orderType: 'sale' | 'rental';
+  orderType: 'sale' | 'rental' | 'estimation_new';
   createdAt: string;
   productName: string;
   quantity: number;
@@ -47,20 +49,25 @@ export async function GET(req: NextRequest) {
         ? settingsData.estimationFlow.taxRate
         : 19;
 
-    const [saleSnap, rentalSnap] = await Promise.all([
+    const [saleSnap, rentalSnap, estNewSnap] = await Promise.all([
       adminDb.collection('sale_orders').where('customerId', '==', customerId).get(),
       adminDb.collection('rental_orders').where('customerId', '==', customerId).get(),
+      adminDb.collection(ESTIMATION_NEW_ORDERS_COLLECTION).where('customerId', '==', customerId).get(),
     ]);
 
     const allOrders = [
       ...saleSnap.docs.map((d) => ({ id: d.id, orderType: 'sale' as const, ...d.data() }) as any),
       ...rentalSnap.docs.map((d) => ({ id: d.id, orderType: 'rental' as const, ...d.data() }) as any),
+      ...estNewSnap.docs.map((d) => ({ id: d.id, orderType: 'estimation_new' as const, ...d.data() }) as any),
     ];
 
     const CANCELLED_STATUSES = ['corbeille', 'cancelled', 'canceled', 'refunded', 'rembourse'];
 
     const nonBillableOrders = allOrders.filter(
-      (o) => !SALE_BILLABLE_STATUSES.includes(o.status) && !RENTAL_BILLABLE_STATUSES.includes(o.status)
+      (o) =>
+        !SALE_BILLABLE_STATUSES.includes(o.status) &&
+        !RENTAL_BILLABLE_STATUSES.includes(o.status) &&
+        !ESTIMATION_NEW_BILLABLE_STATUSES.includes(o.status)
     );
     const cancelledOrders = nonBillableOrders.filter((o) => CANCELLED_STATUSES.includes(o.status)).length;
     const otherNonBillableOrders = nonBillableOrders.length - cancelledOrders;
@@ -73,7 +80,15 @@ export async function GET(req: NextRequest) {
       .filter((o) => o.orderType === 'rental')
       .filter((o) => RENTAL_BILLABLE_STATUSES.includes(o.status));
 
-    const candidates = [...saleOrders, ...rentalOrders];
+    const estNewOrders = allOrders
+      .filter((o) => o.orderType === 'estimation_new')
+      .filter(
+        (o) =>
+          ESTIMATION_NEW_BILLABLE_STATUSES.includes(o.status) &&
+          (o.paymentConfirmed === true || o.paymentStatus === 'paye')
+      );
+
+    const candidates = [...saleOrders, ...rentalOrders, ...estNewOrders];
     const results: EligibleOrder[] = [];
     let invoicedOrders = 0;
 

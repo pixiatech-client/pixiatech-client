@@ -13,6 +13,7 @@ import {
   sanitizeCatalogProductForRole,
   sanitizeRecordForPartner,
 } from '@/lib/estimation-new/real-data-adapter';
+import { isOrderVisibleToCommercial } from '@/lib/estimation-new/shared/orderRules';
 
 const SETTINGS_COLLECTION = 'estimation_new_settings';
 const CALLS_COLLECTION = 'estimation_new_calls';
@@ -243,44 +244,28 @@ async function handleRequest(
         ...saleSnap.docs.map((d) => mapLegacyRecordToEstimation('sale_orders', d.id, d.data() || {})),
         ...rentalSnap.docs.map((d) => mapLegacyRecordToEstimation('rental_orders', d.id, d.data() || {})),
         ...quotesSnap.docs.map((d) => mapLegacyRecordToEstimation('quotes', d.id, d.data() || {})),
-      ]).sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+      ])
+        .filter((r) => {
+          if (role !== 'commercial') return true;
+          return (
+            (typeof r.assignedSalesUid === 'string' && r.assignedSalesUid === user.uid) ||
+            isOrderVisibleToCommercial(r, user.displayName)
+          );
+        })
+        .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
 
       return NextResponse.json({ orders: combined });
     }
 
     if (path === 'orders/sync' && (method === 'POST' || method === 'PUT')) {
-      if (role === 'transitaire') {
-        return jsonError('Accès refusé : le transitaire ne peut pas synchroniser les commandes.', 403);
-      }
-      const body = await req.json().catch(() => ({}));
-      const orders = Array.isArray(body?.orders) ? body.orders : [];
-      const batch = adminDb.batch();
-      for (const order of orders) {
-        if (!order?.id) continue;
-        const ref = adminDb.collection(ESTIMATION_NEW_ORDERS_COLLECTION).doc(String(order.id));
-        if (role === 'fournisseur') {
-          // Fournisseur can only update its own assigned orders & supplier fields
-          const existing = await ref.get();
-          if (!existing.exists || existing.data()?.supplierId !== user.uid) continue;
-          batch.set(
-            ref,
-            {
-              supplierReadyForDelivery: Boolean(order.supplierReadyForDelivery),
-              supplierStatus: order.supplierStatus ?? null,
-              updatedAt: FieldValue.serverTimestamp(),
-            },
-            { merge: true }
-          );
-        } else {
-          batch.set(
-            ref,
-            { ...order, updatedAt: FieldValue.serverTimestamp() },
-            { merge: true }
-          );
-        }
-      }
-      await batch.commit();
-      return NextResponse.json({ ok: true });
+      return NextResponse.json(
+        {
+          error:
+            'Endpoint /orders/sync désactivé : utilisez les opérations unitaires /api/estimation-new/orders/*.',
+          code: 'SYNC_DEPRECATED',
+        },
+        { status: 410 }
+      );
     }
 
     // 3. Order history
@@ -294,6 +279,13 @@ async function handleRequest(
         return jsonError('Accès refusé.', 403);
       }
       if (role === 'fournisseur' && (!data.supplierId || data.supplierId !== user.uid)) {
+        return jsonError('Accès refusé.', 403);
+      }
+      if (
+        role === 'commercial' &&
+        data.assignedSalesUid !== user.uid &&
+        !isOrderVisibleToCommercial(data, user.displayName)
+      ) {
         return jsonError('Accès refusé.', 403);
       }
       const auditSnap = await adminDb

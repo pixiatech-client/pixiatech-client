@@ -506,11 +506,53 @@ export function EstimationNewClientPortal({
           estimations={estimations}
           notifications={portalNotifications}
           onMarkNotificationsRead={handleMarkNotificationsAsRead}
-          onDeclarePaid={() => {
-            showToast('error', 'Disponible à l’étape 5 après connexion aux devis réels.');
+          onDeclarePaid={async (estimationId, _requestId, note) => {
+            const target = estimations.find((e) => e.id === estimationId);
+            const expectedVersion = typeof (target as any)?.version === 'number' ? (target as any).version : 0;
+            try {
+              const res = await fetch(
+                `/api/boutique/estimation-new/orders/${encodeURIComponent(estimationId)}/declare-paid`,
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  credentials: 'same-origin',
+                  body: JSON.stringify({ expectedVersion, note }),
+                }
+              );
+              const data = await res.json().catch(() => ({}));
+              if (!res.ok) {
+                showToast('error', data.error || 'Impossible d’enregistrer la déclaration de paiement.');
+                return;
+              }
+              showToast('success', 'Déclaration de paiement enregistrée. En attente de validation.');
+              await refreshData();
+            } catch {
+              showToast('error', 'Erreur réseau lors de la déclaration de paiement.');
+            }
           }}
-          onConfirmReceipt={() => {
-            showToast('error', 'Disponible à l’étape 5 après connexion aux commandes réelles.');
+          onConfirmReceipt={async (estimationId, note) => {
+            const target = estimations.find((e) => e.id === estimationId);
+            const expectedVersion = typeof (target as any)?.version === 'number' ? (target as any).version : 0;
+            try {
+              const res = await fetch(
+                `/api/boutique/estimation-new/orders/${encodeURIComponent(estimationId)}/confirm-receipt`,
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  credentials: 'same-origin',
+                  body: JSON.stringify({ expectedVersion, note }),
+                }
+              );
+              const data = await res.json().catch(() => ({}));
+              if (!res.ok) {
+                showToast('error', data.error || 'Impossible de confirmer la réception.');
+                return;
+              }
+              showToast('success', 'Réception confirmée avec succès.');
+              await refreshData();
+            } catch {
+              showToast('error', 'Erreur réseau lors de la confirmation de réception.');
+            }
           }}
           onPrintEstimate={() => {
             showToast('error', 'Disponible à l’étape 5 après connexion aux devis réels.');

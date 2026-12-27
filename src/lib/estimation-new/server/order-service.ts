@@ -1,0 +1,744 @@
+import { NextResponse } from 'next/server';
+import { AuthError, type AuthUser } from '@/lib/auth-guards';
+import { getFirebaseAdmin } from '@/lib/firebase-admin';
+import { isTransitaireRole } from '@/lib/estimation-new/transitaire-service';
+import {
+  ESTIMATION_NEW_ORDERS_COLLECTION,
+  OrderForbiddenError,
+  OrderTransactionError,
+  OrderValidationError,
+  assertCommercialCanAccessOrder,
+  createOrderTransactionally,
+  mutateOrderTransactionally,
+} from './order-transaction-engine';
+import { loadAndComputeServerOrderPricing, type ServerProductLineInput } from './server-pricing';
+import type { AuditActorRole } from './audit-logger';
+
+export type InternalOrPartnerRole = 'admin' | 'commercial' | 'fournisseur' | 'transitaire';
+
+export async function resolveEstimationRole(user: AuthUser): Promise<InternalOrPartnerRole> {
+  if (user.role === 'admin') return 'admin';
+  if (user.role === 'commercial') return 'commercial';
+  if (user.role === 'fournisseur') return 'fournisseur';
+  if (await isTransitaireRole(user.role)) return 'transitaire';
+
+  const { adminDb } = getFirebaseAdmin();
+  if (adminDb && user.role) {
+    const roleDoc = await adminDb.collection('roles').doc(user.role).get();
+    const tmpl = roleDoc.data()?.roleTemplate;
+    if (
+      tmpl === 'admin' ||
+      tmpl === 'commercial' ||
+      tmpl === 'fournisseur' ||
+      tmpl === 'transitaire'
+    ) {
+      return tmpl;
+    }
+  }
+  throw new AuthError('Access denied. Insufficient role.', 403);
+}
+
+export function handleEstimationRouteError(error: unknown) {
+  if (error instanceof AuthError) {
+    return NextResponse.json({ error: error.message }, { status: error.status });
+  }
+  if (error instanceof OrderTransactionError) {
+    return NextResponse.json(
+      { error: error.message, code: error.code, ...(error.details ? { details: error.details } : {}) },
+      { status: error.statusCode }
+    );
+  }
+  const message = error instanceof Error ? error.message : 'Erreur serveur.';
+  return NextResponse.json({ error: message }, { status: 500 });
+}
+
+function getDbAndTs() {
+  const { adminDb, FieldValue } = getFirebaseAdmin();
+  if (!adminDb) {
+    throw new AuthError('Service indisponible.', 503);
+  }
+  return { adminDb, serverTs: FieldValue.serverTimestamp() };
+}
+
+function requireExpectedVersion(body: Record<string, any>): number {
+  if (typeof body?.expectedVersion !== 'number' || !Number.isInteger(body.expectedVersion) || body.expectedVersion < 0) {
+    throw new OrderValidationError('expectedVersion requis (entier >= 0).');
+  }
+  return body.expectedVersion;
+}
+
+function sanitizeClientContactObject(raw: unknown): Record<string, any> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const out: Record<string, any> = {};
+  const allowed = ['name', 'company', 'email', 'phone', 'billingAddress', 'shippingAddress', 'city', 'postalCode', 'country'];
+  for (const key of allowed) {
+    const val = r[key];
+    if (typeof val === 'string') {
+      out[key] = val.trim();
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function extractPricingLines(rawLines: unknown): ServerProductLineInput[] {
+  if (!Array.isArray(rawLines) || rawLines.length === 0) return [];
+  return rawLines
+    .filter((l): l is Record<string, any> => Boolean(l && typeof l === 'object' && typeof l.productId === 'string' && l.productId.trim()))
+    .map((l) => ({
+      productId: String(l.productId).trim(),
+      widthM: typeof l.widthM === 'number' ? l.widthM : Number(l.width ?? 1),
+      heightM: typeof l.heightM === 'number' ? l.heightM : Number(l.height ?? 1),
+      quantity: typeof l.quantity === 'number' ? l.quantity : Number(l.quantity ?? 1),
+      ...(l.rentalDays !== undefined ? { rentalDays: Number(l.rentalDays) } : {}),
+      ...(l.discountPercent !== undefined ? { discountPercent: Number(l.discountPercent) } : {}),
+    }));
+}
+
+async function fetchOrderDoc(
+  adminDb: FirebaseFirestore.Firestore,
+  orderId: string
+): Promise<Record<string, any> | null> {
+  const snap = await adminDb.collection(ESTIMATION_NEW_ORDERS_COLLECTION).doc(orderId).get();
+  if (!snap.exists) return null;
+  return { id: snap.id, ...(snap.data() || {}) };
+}
+
+export async function createOrderOperation(user: AuthUser, role: InternalOrPartnerRole, body: Record<string, any>) {
+  if (role !== 'admin' && role !== 'commercial') {
+    throw new OrderForbiddenError('Seuls l’administrateur et le commercial peuvent créer un dossier.');
+  }
+  const { adminDb, serverTs } = getDbAndTs();
+
+  const idempotencyKey = typeof body?.idempotencyKey === 'string' ? body.idempotencyKey : '';
+  const mode: 'sale' | 'rental' = body?.mode === 'rental' ? 'rental' : 'sale';
+  const client = sanitizeClientContactObject(body?.client) ?? {
+    name: typeof body?.clientName === 'string' ? body.clientName.trim() : '',
+    company: typeof body?.clientCompany === 'string' ? body.clientCompany.trim() : '',
+    email: typeof body?.clientEmail === 'string' ? body.clientEmail.trim() : '',
+    phone: typeof body?.clientPhone === 'string' ? body.clientPhone.trim() : '',
+    billingAddress: typeof body?.billingAddress === 'string' ? body.billingAddress.trim() : '',
+    shippingAddress: typeof body?.deliveryAddress === 'string' ? body.deliveryAddress.trim() : '',
+  };
+
+  const pricingLines = extractPricingLines(body?.lines);
+  let pricingData: Record<string, any> = {};
+  if (pricingLines.length > 0) {
+    const computed = await loadAndComputeServerOrderPricing(adminDb, {
+      mode,
+      lines: pricingLines,
+      productDiscountPercent: typeof body?.productDiscountPercent === 'number' ? body.productDiscountPercent : 0,
+      deliveryDiscountPercent: typeof body?.deliveryDiscountPercent === 'number' ? body.deliveryDiscountPercent : 0,
+      laborDiscountPercent: typeof body?.laborDiscountPercent === 'number' ? body.laborDiscountPercent : 0,
+      globalDiscountPercent: typeof body?.globalDiscountPercent === 'number' ? body.globalDiscountPercent : 0,
+      includeDelivery: Boolean(body?.includeDelivery),
+      includeLabor: Boolean(body?.includeLabor),
+      deliveryZoneId: typeof body?.deliveryZoneId === 'string' ? body.deliveryZoneId : null,
+      deliveryCityId: typeof body?.deliveryCityId === 'string' ? body.deliveryCityId : null,
+    });
+    pricingData = {
+      lines: computed.lines,
+      totalHT: computed.totalHT,
+      vatRate: computed.vatRatePercent / 100,
+      vatAmount: computed.vatAmount,
+      totalTTC: computed.finalTotalTTC,
+      totalClient: computed.finalTotalTTC,
+      depositTTC: computed.depositTTC,
+      firstPaymentTTC: computed.firstPaymentTTC,
+      remainingPaymentTTC: computed.remainingPaymentTTC,
+      deliveryCostHT: computed.deliveryCostHT,
+      laborCostHT: computed.laborCostHT,
+      totalAreaSqM: computed.totalAreaSqM,
+    };
+  }
+
+  const assignedSalesUid =
+    role === 'commercial'
+      ? user.uid
+      : typeof body?.assignedSalesUid === 'string'
+        ? body.assignedSalesUid.trim()
+        : '';
+  const assignedSalesName =
+    role === 'commercial'
+      ? user.displayName
+      : typeof body?.assignedSalesName === 'string'
+        ? body.assignedSalesName.trim()
+        : '';
+
+  const orderPayload: Record<string, any> = {
+    mode,
+    status: 'en_attente',
+    paymentStatus: 'en_attente',
+    client,
+    notes: typeof body?.notes === 'string' ? body.notes.trim() : '',
+    ...(typeof body?.customerId === 'string' && body.customerId.trim() ? { customerId: body.customerId.trim() } : {}),
+    ...(assignedSalesUid ? { assignedSalesUid } : {}),
+    ...(assignedSalesName ? { assignedSalesName } : {}),
+    ...(typeof body?.rentalStart === 'string' ? { rentalStart: body.rentalStart } : {}),
+    ...(typeof body?.rentalEnd === 'string' ? { rentalEnd: body.rentalEnd } : {}),
+    ...(typeof body?.rentalEventLocation === 'string' ? { rentalEventLocation: body.rentalEventLocation.trim() } : {}),
+    ...pricingData,
+  };
+
+  const result = await createOrderTransactionally(
+    adminDb,
+    {
+      idempotencyKey,
+      actor: { uid: user.uid, role },
+      orderPayload,
+    },
+    serverTs
+  );
+
+  const order = await fetchOrderDoc(adminDb, result.orderId);
+  return { ...result, order };
+}
+
+export async function updateOrderOperation(
+  user: AuthUser,
+  role: InternalOrPartnerRole,
+  orderId: string,
+  body: Record<string, any>
+) {
+  if (role !== 'admin' && role !== 'commercial') {
+    throw new OrderForbiddenError('Accès refusé pour modifier ce dossier.');
+  }
+  const expectedVersion = requireExpectedVersion(body);
+  const { adminDb, serverTs } = getDbAndTs();
+
+  const pricingLines = extractPricingLines(body?.lines);
+  const modeInput: 'sale' | 'rental' | undefined =
+    body?.mode === 'rental' ? 'rental' : body?.mode === 'sale' ? 'sale' : undefined;
+
+  let recomputedPricing: Record<string, any> | null = null;
+  if (pricingLines.length > 0) {
+    const existingSnap = await adminDb.collection(ESTIMATION_NEW_ORDERS_COLLECTION).doc(orderId).get();
+    const effectiveMode: 'sale' | 'rental' =
+      modeInput ?? (existingSnap.data()?.mode === 'rental' ? 'rental' : 'sale');
+    const computed = await loadAndComputeServerOrderPricing(adminDb, {
+      mode: effectiveMode,
+      lines: pricingLines,
+      productDiscountPercent: typeof body?.productDiscountPercent === 'number' ? body.productDiscountPercent : 0,
+      deliveryDiscountPercent: typeof body?.deliveryDiscountPercent === 'number' ? body.deliveryDiscountPercent : 0,
+      laborDiscountPercent: typeof body?.laborDiscountPercent === 'number' ? body.laborDiscountPercent : 0,
+      globalDiscountPercent: typeof body?.globalDiscountPercent === 'number' ? body.globalDiscountPercent : 0,
+      includeDelivery: Boolean(body?.includeDelivery),
+      includeLabor: Boolean(body?.includeLabor),
+      deliveryZoneId: typeof body?.deliveryZoneId === 'string' ? body.deliveryZoneId : null,
+      deliveryCityId: typeof body?.deliveryCityId === 'string' ? body.deliveryCityId : null,
+    });
+    recomputedPricing = {
+      lines: computed.lines,
+      totalHT: computed.totalHT,
+      vatRate: computed.vatRatePercent / 100,
+      vatAmount: computed.vatAmount,
+      totalTTC: computed.finalTotalTTC,
+      totalClient: computed.finalTotalTTC,
+      depositTTC: computed.depositTTC,
+      firstPaymentTTC: computed.firstPaymentTTC,
+      remainingPaymentTTC: computed.remainingPaymentTTC,
+      deliveryCostHT: computed.deliveryCostHT,
+      laborCostHT: computed.laborCostHT,
+      totalAreaSqM: computed.totalAreaSqM,
+    };
+  }
+
+  const res = await mutateOrderTransactionally(
+    adminDb,
+    {
+      orderId,
+      expectedVersion,
+      actor: { uid: user.uid, role, name: user.displayName },
+      action: 'update',
+      authorizeAndBuildUpdates: (current) => {
+        if (role === 'commercial') {
+          assertCommercialCanAccessOrder(current, { uid: user.uid, role: 'commercial', name: user.displayName });
+        }
+        const updates: Record<string, any> = {};
+        const clientPatch = sanitizeClientContactObject(body?.client);
+        if (clientPatch) {
+          updates.client = { ...(current.client || {}), ...clientPatch };
+        }
+        if (typeof body?.notes === 'string') updates.notes = body.notes.trim();
+        if (modeInput) updates.mode = modeInput;
+        if (typeof body?.rentalStart === 'string') updates.rentalStart = body.rentalStart;
+        if (typeof body?.rentalEnd === 'string') updates.rentalEnd = body.rentalEnd;
+        if (typeof body?.rentalEventLocation === 'string') {
+          updates.rentalEventLocation = body.rentalEventLocation.trim();
+        }
+        if (body?.checklistResponses && typeof body.checklistResponses === 'object') {
+          updates.checklistResponses = body.checklistResponses;
+        }
+        if (recomputedPricing) {
+          Object.assign(updates, recomputedPricing);
+        }
+        // Admin-only commercial reassignment
+        if (role === 'admin') {
+          if (typeof body?.assignedSalesUid === 'string') updates.assignedSalesUid = body.assignedSalesUid.trim();
+          if (typeof body?.assignedSalesName === 'string') updates.assignedSalesName = body.assignedSalesName.trim();
+        }
+        return {
+          updates,
+          changedFields: Object.keys(updates),
+        };
+      },
+    },
+    serverTs
+  );
+
+  const order = await fetchOrderDoc(adminDb, res.orderId);
+  return { ...res, order };
+}
+
+export async function assignSupplierOperation(
+  user: AuthUser,
+  role: InternalOrPartnerRole,
+  orderId: string,
+  body: Record<string, any>
+) {
+  if (role !== 'admin') {
+    throw new OrderForbiddenError('Seul l’administrateur peut attribuer un fournisseur.');
+  }
+  const expectedVersion = requireExpectedVersion(body);
+  const supplierId = typeof body?.supplierId === 'string' ? body.supplierId.trim() : '';
+  if (!supplierId) {
+    throw new OrderValidationError('supplierId requis.');
+  }
+
+  const { adminDb, serverTs } = getDbAndTs();
+  const supSnap = await adminDb.collection('users').doc(supplierId).get();
+  if (!supSnap.exists || supSnap.data()?.role !== 'fournisseur' || supSnap.data()?.status !== 'approved') {
+    throw new OrderValidationError('Le fournisseur cible doit être un compte fournisseur approuvé.');
+  }
+  const supplierName = String(supSnap.data()?.displayName || supSnap.data()?.companyName || supSnap.data()?.email || supplierId);
+
+  const res = await mutateOrderTransactionally(
+    adminDb,
+    {
+      orderId,
+      expectedVersion,
+      actor: { uid: user.uid, role },
+      action: 'assign_supplier',
+      authorizeAndBuildUpdates: () => ({
+        updates: {
+          supplierId,
+          supplierName,
+          supplierAssignedAt: serverTs,
+          ...(typeof body?.note === 'string' ? { supplierAssignmentNote: body.note.trim() } : {}),
+        },
+        changedFields: ['supplierId', 'supplierName'],
+      }),
+    },
+    serverTs
+  );
+
+  const order = await fetchOrderDoc(adminDb, res.orderId);
+  return { ...res, order };
+}
+
+export async function assignForwarderOperation(
+  user: AuthUser,
+  role: InternalOrPartnerRole,
+  orderId: string,
+  body: Record<string, any>
+) {
+  if (role !== 'admin' && role !== 'commercial') {
+    throw new OrderForbiddenError('Seuls l’administrateur et le commercial peuvent attribuer un transitaire.');
+  }
+  const expectedVersion = requireExpectedVersion(body);
+  const forwarderId = typeof body?.forwarderId === 'string' ? body.forwarderId.trim() : '';
+  if (!forwarderId) {
+    throw new OrderValidationError('forwarderId requis.');
+  }
+
+  const { adminDb, serverTs } = getDbAndTs();
+  const fwdSnap = await adminDb.collection('users').doc(forwarderId).get();
+  const fwdData = fwdSnap.data();
+  if (!fwdSnap.exists || !(await isTransitaireRole(fwdData?.role)) || fwdData?.status !== 'approved') {
+    throw new OrderValidationError('Le transitaire cible doit être un compte transitaire approuvé.');
+  }
+  const forwarderName = String(fwdData?.displayName || fwdData?.companyName || fwdData?.email || forwarderId);
+
+  const res = await mutateOrderTransactionally(
+    adminDb,
+    {
+      orderId,
+      expectedVersion,
+      actor: { uid: user.uid, role, name: user.displayName },
+      action: 'assign_forwarder',
+      authorizeAndBuildUpdates: (current) => {
+        if (role === 'commercial') {
+          assertCommercialCanAccessOrder(current, { uid: user.uid, role: 'commercial', name: user.displayName });
+        }
+        return {
+          updates: {
+            forwarderId,
+            forwarderName,
+            forwarderAssignedAt: serverTs,
+          },
+          changedFields: ['forwarderId', 'forwarderName'],
+        };
+      },
+    },
+    serverTs
+  );
+
+  const order = await fetchOrderDoc(adminDb, res.orderId);
+  return { ...res, order };
+}
+
+export async function updateSupplierStatusOperation(
+  user: AuthUser,
+  role: InternalOrPartnerRole,
+  orderId: string,
+  body: Record<string, any>
+) {
+  if (role !== 'fournisseur' && role !== 'admin') {
+    throw new OrderForbiddenError('Seul le fournisseur attribué ou l’administrateur peut mettre à jour ce statut.');
+  }
+  const expectedVersion = requireExpectedVersion(body);
+  const { adminDb, serverTs } = getDbAndTs();
+
+  const res = await mutateOrderTransactionally(
+    adminDb,
+    {
+      orderId,
+      expectedVersion,
+      actor: { uid: user.uid, role },
+      action: 'supplier_status',
+      authorizeAndBuildUpdates: (current) => {
+        if (role === 'fournisseur' && current.supplierId !== user.uid) {
+          throw new OrderForbiddenError('Ce dossier ne vous est pas attribué.');
+        }
+        const updates: Record<string, any> = {};
+        if (typeof body?.supplierReadyForDelivery === 'boolean') {
+          updates.supplierReadyForDelivery = body.supplierReadyForDelivery;
+          if (body.supplierReadyForDelivery) {
+            updates.supplierReadyAt = serverTs;
+          }
+        }
+        if (typeof body?.supplierStatus === 'string') {
+          updates.supplierStatus = body.supplierStatus.trim();
+        }
+        if (typeof body?.supplierPrepDays === 'number' && Number.isFinite(body.supplierPrepDays) && body.supplierPrepDays >= 0) {
+          updates.supplierPrepDays = Math.floor(body.supplierPrepDays);
+        }
+        if (typeof body?.supplierNote === 'string') {
+          updates.supplierNote = body.supplierNote.trim();
+        }
+        if (Object.keys(updates).length === 0) {
+          throw new OrderValidationError('Aucun champ fournisseur valide fourni.');
+        }
+        return { updates, changedFields: Object.keys(updates) };
+      },
+    },
+    serverTs
+  );
+
+  const order = await fetchOrderDoc(adminDb, res.orderId);
+  return { ...res, order };
+}
+
+export async function updateForwarderTrackingOperation(
+  user: AuthUser,
+  role: InternalOrPartnerRole,
+  orderId: string,
+  body: Record<string, any>
+) {
+  if (role !== 'transitaire' && role !== 'admin') {
+    throw new OrderForbiddenError('Seul le transitaire attribué ou l’administrateur peut saisir le suivi.');
+  }
+  const expectedVersion = requireExpectedVersion(body);
+  const trackingNumber = typeof body?.trackingNumber === 'string' ? body.trackingNumber.trim() : '';
+  if (!trackingNumber || trackingNumber.length > 120) {
+    throw new OrderValidationError('Numéro de suivi invalide (1 à 120 caractères).');
+  }
+
+  const { adminDb, serverTs } = getDbAndTs();
+  const res = await mutateOrderTransactionally(
+    adminDb,
+    {
+      orderId,
+      expectedVersion,
+      actor: { uid: user.uid, role },
+      action: 'tracking_update',
+      authorizeAndBuildUpdates: (current) => {
+        if (role === 'transitaire') {
+          if (current.forwarderId !== user.uid) {
+            throw new OrderForbiddenError('Cette commande ne vous est pas attribuée.');
+          }
+          if (current.supplierReadyForDelivery !== true) {
+            throw new OrderForbiddenError(
+              'Commande en lecture seule tant que le fournisseur n’a pas cliqué « Prête à être livrée ».'
+            );
+          }
+        }
+        const updates: Record<string, any> = {
+          trackingNumber,
+          trackingUpdatedAt: serverTs,
+          trackingUpdatedByUid: user.uid,
+          ...(typeof body?.carrier === 'string' && body.carrier.trim() ? { carrier: body.carrier.trim() } : {}),
+          ...(typeof body?.forwarderStatus === 'string' && body.forwarderStatus.trim()
+            ? { forwarderStatus: body.forwarderStatus.trim() }
+            : {}),
+        };
+        return { updates, changedFields: Object.keys(updates) };
+      },
+    },
+    serverTs
+  );
+
+  const order = await fetchOrderDoc(adminDb, res.orderId);
+  return { ...res, order };
+}
+
+export async function validateOrderPaymentOperation(
+  user: AuthUser,
+  role: InternalOrPartnerRole,
+  orderId: string,
+  body: Record<string, any>
+) {
+  if (role !== 'admin') {
+    throw new OrderForbiddenError('Seul l’administrateur peut valider un paiement.');
+  }
+  const expectedVersion = requireExpectedVersion(body);
+  const amountTTC = Number(body?.amountTTC);
+  const reference = typeof body?.reference === 'string' ? body.reference.trim() : '';
+  const method = typeof body?.method === 'string' ? body.method.trim() : 'virement';
+  if (!Number.isFinite(amountTTC) || amountTTC <= 0 || !reference) {
+    throw new OrderValidationError('Montant TTC (> 0) et référence bancaire requis.');
+  }
+
+  const { adminDb, serverTs } = getDbAndTs();
+  const res = await mutateOrderTransactionally(
+    adminDb,
+    {
+      orderId,
+      expectedVersion,
+      actor: { uid: user.uid, role },
+      action: 'payment_validated',
+      authorizeAndBuildUpdates: (current) => {
+        const currentPaid = typeof current.amountPaid === 'number' ? current.amountPaid : 0;
+        const nextPaid = Number((currentPaid + amountTTC).toFixed(2));
+        const totalDue = typeof current.totalTTC === 'number' ? current.totalTTC : Number(current.totalClient || 0);
+        const paymentStatus = totalDue > 0 && nextPaid >= totalDue ? 'paye' : 'acompte_paye';
+
+        const updates: Record<string, any> = {
+          amountPaid: nextPaid,
+          paymentStatus,
+          paymentConfirmed: true,
+          paymentValidatedAt: serverTs,
+          paymentValidatedByUid: user.uid,
+          lastPaymentReference: reference,
+          lastPaymentMethod: method,
+        };
+        return { updates, changedFields: Object.keys(updates) };
+      },
+    },
+    serverTs
+  );
+
+  const order = await fetchOrderDoc(adminDb, res.orderId);
+  return { ...res, order, paymentStatus: order?.paymentStatus };
+}
+
+export async function validateOrderToTraiteOperation(
+  user: AuthUser,
+  role: InternalOrPartnerRole,
+  orderId: string,
+  body: Record<string, any>
+) {
+  if (role !== 'admin') {
+    throw new OrderForbiddenError('Seul l’administrateur peut valider un dossier en Traité.');
+  }
+  const expectedVersion = requireExpectedVersion(body);
+  const { adminDb, serverTs } = getDbAndTs();
+
+  const res = await mutateOrderTransactionally(
+    adminDb,
+    {
+      orderId,
+      expectedVersion,
+      actor: { uid: user.uid, role },
+      action: 'update',
+      authorizeAndBuildUpdates: (current) => {
+        if (!current.paymentConfirmed && current.paymentStatus !== 'paye' && current.paymentStatus !== 'acompte_paye') {
+          throw new OrderValidationError('Paiement client validé requis avant de passer en Traité.');
+        }
+        return {
+          updates: {
+            status: 'traite',
+            adminValidated: true,
+            adminValidatedAt: serverTs,
+            adminValidatedByUid: user.uid,
+          },
+          changedFields: ['status', 'adminValidated'],
+        };
+      },
+    },
+    serverTs
+  );
+
+  const order = await fetchOrderDoc(adminDb, res.orderId);
+  return { ...res, order, orderNumber: order?.reference || order?.number || orderId };
+}
+
+const ALLOWED_COMMERCIAL_STATUSES = new Set(['en_attente', 'retourne', 'archive', 'corbeille']);
+const ALLOWED_ADMIN_STATUSES = new Set([
+  'en_attente',
+  'traite',
+  'fournisseur',
+  'transitaire',
+  'en_livraison',
+  'livre',
+  'retourne',
+  'loue',
+  'termine',
+  'archive',
+  'corbeille',
+]);
+
+export async function updateDossierStatusOperation(
+  user: AuthUser,
+  role: InternalOrPartnerRole,
+  orderId: string,
+  body: Record<string, any>
+) {
+  if (role !== 'admin' && role !== 'commercial') {
+    throw new OrderForbiddenError('Accès refusé.');
+  }
+  const expectedVersion = requireExpectedVersion(body);
+  const targetStatus = typeof body?.targetStatus === 'string' ? body.targetStatus.trim() : '';
+
+  const allowedSet = role === 'admin' ? ALLOWED_ADMIN_STATUSES : ALLOWED_COMMERCIAL_STATUSES;
+  if (!allowedSet.has(targetStatus)) {
+    throw new OrderForbiddenError(
+      `Transition vers le statut « ${targetStatus || 'inconnu'} » non autorisée pour votre rôle.`
+    );
+  }
+
+  const { adminDb, serverTs } = getDbAndTs();
+  const res = await mutateOrderTransactionally(
+    adminDb,
+    {
+      orderId,
+      expectedVersion,
+      actor: { uid: user.uid, role, name: user.displayName },
+      action: 'update',
+      authorizeAndBuildUpdates: (current) => {
+        if (role === 'commercial') {
+          assertCommercialCanAccessOrder(current, { uid: user.uid, role: 'commercial', name: user.displayName });
+        }
+        return {
+          updates: {
+            status: targetStatus,
+            ...(typeof body?.reason === 'string' && body.reason.trim()
+              ? { statusChangeReason: body.reason.trim() }
+              : {}),
+          },
+          changedFields: ['status'],
+        };
+      },
+    },
+    serverTs
+  );
+
+  const order = await fetchOrderDoc(adminDb, res.orderId);
+  return { ...res, order };
+}
+
+export async function clientDeclarePaidOperation(
+  customerId: string,
+  orderId: string,
+  body: Record<string, any>
+) {
+  const expectedVersion = requireExpectedVersion(body);
+  const { adminDb, serverTs } = getDbAndTs();
+
+  const res = await mutateOrderTransactionally(
+    adminDb,
+    {
+      orderId,
+      expectedVersion,
+      actor: { uid: `client:${customerId}`, role: 'client' as AuditActorRole },
+      action: 'payment_declared',
+      authorizeAndBuildUpdates: (current) => {
+        if (!current.customerId || current.customerId !== customerId) {
+          throw new OrderForbiddenError('Ce dossier ne vous appartient pas.');
+        }
+        if (current.paymentConfirmed || current.paymentStatus === 'paye') {
+          throw new OrderValidationError('Ce dossier est déjà marqué comme payé.');
+        }
+        return {
+          updates: {
+            paymentDeclared: true,
+            paymentDeclaredAt: serverTs,
+            paymentDeclarationMethod:
+              typeof body?.method === 'string' && body.method.trim() ? body.method.trim() : 'virement',
+            ...(typeof body?.note === 'string' && body.note.trim()
+              ? { paymentDeclarationNote: body.note.trim() }
+              : {}),
+            ...(typeof body?.reference === 'string' && body.reference.trim()
+              ? { paymentDeclarationReference: body.reference.trim() }
+              : {}),
+          },
+          changedFields: ['paymentDeclared', 'paymentDeclarationMethod'],
+        };
+      },
+    },
+    serverTs
+  );
+
+  const order = await fetchOrderDoc(adminDb, res.orderId);
+  return { ...res, order };
+}
+
+const DELIVERED_STATUSES = new Set(['livre', 'livree', 'en_livraison', 'shipped', 'delivered']);
+
+export async function clientConfirmReceiptOperation(
+  customerId: string,
+  orderId: string,
+  body: Record<string, any>
+) {
+  const expectedVersion = requireExpectedVersion(body);
+  const { adminDb, serverTs } = getDbAndTs();
+
+  const res = await mutateOrderTransactionally(
+    adminDb,
+    {
+      orderId,
+      expectedVersion,
+      actor: { uid: `client:${customerId}`, role: 'client' as AuditActorRole },
+      action: 'receipt_confirmed',
+      authorizeAndBuildUpdates: (current) => {
+        if (!current.customerId || current.customerId !== customerId) {
+          throw new OrderForbiddenError('Ce dossier ne vous appartient pas.');
+        }
+        const status = String(current.status || '').toLowerCase();
+        if (!DELIVERED_STATUSES.has(status) && !current.trackingNumber) {
+          throw new OrderValidationError(
+            'La réception ne peut être confirmée que lorsque la commande est en cours de livraison ou livrée.'
+          );
+        }
+        if (current.receiptConfirmedAt) {
+          throw new OrderValidationError('La réception est déjà confirmée pour cette commande.');
+        }
+        return {
+          updates: {
+            status: 'reception_confirmee',
+            receiptConfirmed: true,
+            receiptConfirmedAt: serverTs,
+            ...(typeof body?.note === 'string' && body.note.trim()
+              ? { receiptNote: body.note.trim() }
+              : {}),
+          },
+          changedFields: ['status', 'receiptConfirmed'],
+        };
+      },
+    },
+    serverTs
+  );
+
+  const order = await fetchOrderDoc(adminDb, res.orderId);
+  return { ...res, order };
+}

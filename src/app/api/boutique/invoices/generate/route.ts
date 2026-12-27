@@ -6,6 +6,7 @@ import { getProfessionalInfo } from '@/lib/professional-info';
 import {
   SALE_BILLABLE_STATUSES,
   RENTAL_BILLABLE_STATUSES,
+  ESTIMATION_NEW_BILLABLE_STATUSES,
   invoiceDocId,
   allocateInvoiceNumber,
   getCompanySnapshot,
@@ -14,6 +15,7 @@ import {
   type InvoiceDoc,
   type InvoiceItem,
 } from '@/lib/invoices';
+import { ESTIMATION_NEW_ORDERS_COLLECTION } from '@/lib/estimation-new/transitaire-service';
 import { generateInvoicePdf, type InvoicePdfBuyer } from '@/lib/server-invoice-pdf';
 
 function buildInvoiceEmailHtml(invoiceNumber: string, customerName: string, totalTtc: number): string {
@@ -63,13 +65,21 @@ export async function POST(req: NextRequest) {
     if (typeof orderId !== 'string' || !orderId) {
       return NextResponse.json({ error: 'orderId requis' }, { status: 400 });
     }
-    if (orderType !== 'sale' && orderType !== 'rental') {
-      return NextResponse.json({ error: 'orderType invalide (attendu sale ou rental)' }, { status: 400 });
+    if (orderType !== 'sale' && orderType !== 'rental' && orderType !== 'estimation_new') {
+      return NextResponse.json(
+        { error: 'orderType invalide (attendu sale, rental ou estimation_new)' },
+        { status: 400 }
+      );
     }
 
     const { adminDb } = getFirebaseAdmin();
 
-    const orderColl = orderType === 'sale' ? 'sale_orders' : 'rental_orders';
+    const orderColl =
+      orderType === 'estimation_new'
+        ? ESTIMATION_NEW_ORDERS_COLLECTION
+        : orderType === 'sale'
+          ? 'sale_orders'
+          : 'rental_orders';
     const orderRef = adminDb.collection(orderColl).doc(orderId);
     const orderSnap = await orderRef.get();
     if (!orderSnap.exists) {
@@ -82,10 +92,21 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Commande non accessible' }, { status: 403 });
     }
 
-    const billableStatuses = orderType === 'sale' ? SALE_BILLABLE_STATUSES : RENTAL_BILLABLE_STATUSES;
+    const billableStatuses =
+      orderType === 'estimation_new'
+        ? ESTIMATION_NEW_BILLABLE_STATUSES
+        : orderType === 'sale'
+          ? SALE_BILLABLE_STATUSES
+          : RENTAL_BILLABLE_STATUSES;
     if (!billableStatuses.includes(o.status)) {
       return NextResponse.json(
         { error: `La commande (statut « ${o.status || 'inconnu'} ») n'est pas facturable` },
+        { status: 400 }
+      );
+    }
+    if (orderType === 'estimation_new' && !o.paymentConfirmed && o.paymentStatus !== 'paye') {
+      return NextResponse.json(
+        { error: 'Le paiement doit être validé avant d’émettre la facture.' },
         { status: 400 }
       );
     }
@@ -98,9 +119,11 @@ export async function POST(req: NextRequest) {
 
     const profInfo = await getProfessionalInfo(customerId);
     const buyerCompany =
-      orderType === 'sale'
-        ? String(o.customerCompany || '')
-        : String(o.renterCompany || '');
+      orderType === 'estimation_new'
+        ? String(o.client?.company || '')
+        : orderType === 'sale'
+          ? String(o.customerCompany || '')
+          : String(o.renterCompany || '');
 
     const isB2B = !!profInfo || !!buyerCompany;
     const vatValidated = !!(profInfo?.vatValidated && profInfo?.vatNumber);
@@ -119,14 +142,22 @@ export async function POST(req: NextRequest) {
     const amounts = computeInvoiceAmounts(order, { vatValidated, vatNumber, vatRate: adminTaxRate / 100 });
     const company = await getCompanySnapshot(adminDb);
 
-    const customerName = String(o.customerName || o.renterRepresentative || profInfo?.companyName || '');
-    const customerEmail = String(o.customerEmail || o.renterEmail || profInfo?.companyEmail || '');
+    const customerName = String(
+      o.customerName || o.renterRepresentative || o.client?.name || profInfo?.companyName || ''
+    );
+    const customerEmail = String(
+      o.customerEmail || o.renterEmail || o.client?.email || profInfo?.companyEmail || ''
+    );
 
     const buyer: InvoicePdfBuyer = {
       name: customerName,
       company: buyerCompany || profInfo?.companyName || undefined,
       address: String(
-        orderType === 'sale' ? o.customerAddress || '' : o.renterAddress || ''
+        orderType === 'estimation_new'
+          ? o.client?.billingAddress || o.client?.shippingAddress || ''
+          : orderType === 'sale'
+            ? o.customerAddress || ''
+            : o.renterAddress || ''
       ) || profInfo?.address || undefined,
       city:
         String(orderType === 'sale' ? o.customerCity || '' : o.renterCity || '') ||
@@ -149,7 +180,7 @@ export async function POST(req: NextRequest) {
 
     const pdfContent = generateInvoicePdf({
       invoiceNumber,
-      orderType,
+      orderType: orderType === 'rental' ? 'rental' : 'sale',
       orderDate,
       company,
       buyer,

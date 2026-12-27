@@ -96,21 +96,91 @@ async function fetchWithSessionRetry(
   });
 }
 
-export async function syncServerOrders(
-  orders: Estimation[],
-  warehouseAddress: string,
-  fullReplace = false,
-): Promise<Estimation[]> {
-  const res = await fetch('/api/estimation-new/orders/sync', {
+export async function createEstimationOrderOnServer(payload: {
+  idempotencyKey: string;
+  mode: 'sale' | 'rental';
+  client?: Record<string, unknown>;
+  customerId?: string;
+  notes?: string;
+  lines?: Array<Record<string, unknown>>;
+  assignedSalesUid?: string;
+  assignedSalesName?: string;
+  rentalStart?: string;
+  rentalEnd?: string;
+  rentalEventLocation?: string;
+}): Promise<{ created: boolean; idempotentReplay: boolean; order: Estimation }> {
+  const res = await fetch('/api/estimation-new/orders/create', {
     method: 'POST',
     headers: authHeaders(),
-    body: JSON.stringify({orders, warehouseAddress, fullReplace}),
+    body: JSON.stringify(payload),
   });
   if (!res.ok) {
-    throw new Error(await parseErrorMessage(res, 'Impossible de synchroniser les dossiers.'));
+    throw new Error(await parseErrorMessage(res, 'Impossible de créer le dossier sur le serveur.'));
   }
-  const data = (await res.json()) as {orders?: Estimation[]};
-  return Array.isArray(data.orders) ? data.orders : orders;
+  return (await res.json()) as { created: boolean; idempotentReplay: boolean; order: Estimation };
+}
+
+export async function updateEstimationOrderOnServer(
+  orderId: string,
+  payload: {
+    expectedVersion: number;
+    client?: Record<string, unknown>;
+    notes?: string;
+    mode?: 'sale' | 'rental';
+    lines?: Array<Record<string, unknown>>;
+    rentalStart?: string;
+    rentalEnd?: string;
+    rentalEventLocation?: string;
+    checklistResponses?: Record<string, unknown>;
+    assignedSalesUid?: string;
+    assignedSalesName?: string;
+  },
+): Promise<{ order: Estimation; version: number }> {
+  const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}`, {
+    method: 'PATCH',
+    headers: authHeaders(),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, 'Impossible de mettre à jour le dossier.'));
+  }
+  return (await res.json()) as { order: Estimation; version: number };
+}
+
+export async function assignSupplierOnServer(
+  orderId: string,
+  payload: { expectedVersion: number; supplierId: string; note?: string },
+): Promise<{ order: Estimation; version: number }> {
+  const res = await fetch(
+    `/api/estimation-new/orders/${encodeURIComponent(orderId)}/assign-supplier`,
+    {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify(payload),
+    },
+  );
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, 'Impossible d’attribuer ce fournisseur.'));
+  }
+  return (await res.json()) as { order: Estimation; version: number };
+}
+
+export async function assignForwarderOnServer(
+  orderId: string,
+  payload: { expectedVersion: number; forwarderId: string },
+): Promise<{ order: Estimation; version: number }> {
+  const res = await fetch(
+    `/api/estimation-new/orders/${encodeURIComponent(orderId)}/assign-forwarder`,
+    {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify(payload),
+    },
+  );
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, 'Impossible d’attribuer ce transitaire.'));
+  }
+  return (await res.json()) as { order: Estimation; version: number };
 }
 
 export async function fetchServerOrders(): Promise<Estimation[]> {
@@ -126,7 +196,7 @@ export async function fetchServerOrders(): Promise<Estimation[]> {
 }
 
 export async function fetchServerOrderById(orderId: string): Promise<Estimation> {
-  const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
+  const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}`, {
     method: 'GET',
     headers: activeSessionToken ? {Authorization: `Bearer ${activeSessionToken}`} : {},
   });
@@ -497,6 +567,7 @@ export async function declareOrderPaymentOnServer(
 export async function validateOrderPaymentOnServer(
   orderId: string,
   payload: {
+    expectedVersion?: number;
     amountTTC: number;
     method: string;
     reference: string;
@@ -506,7 +577,7 @@ export async function validateOrderPaymentOnServer(
     note?: string;
   },
 ): Promise<{order: Estimation; activatedCustomer: Record<string, unknown> | null; paymentStatus: string}> {
-  const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/validate-payment`, {
+  const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}/validate-payment`, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify(payload),
@@ -525,11 +596,12 @@ export async function validateOrderPaymentOnServer(
 
 export async function validateOrderToTraiteOnServer(
   orderId: string,
+  expectedVersion = 0,
 ): Promise<{order: Estimation; orderNumber: string}> {
-  const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/validate`, {
+  const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}/validate`, {
     method: 'POST',
     headers: authHeaders(),
-    body: JSON.stringify({}),
+    body: JSON.stringify({ expectedVersion }),
   });
   if (!res.ok) {
     throw new Error(
@@ -578,9 +650,9 @@ export async function markPaymentNotReceivedOnServer(
 
 export async function updateOrderDossierStatusOnServer(
   orderId: string,
-  payload: {targetStatus: string; enabled: boolean; reason?: string},
+  payload: {expectedVersion?: number; targetStatus: string; enabled: boolean; reason?: string},
 ): Promise<{order: Estimation; activeStatuses: string[]}> {
-  const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/dossier-status`, {
+  const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}/dossier-status`, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify(payload),
