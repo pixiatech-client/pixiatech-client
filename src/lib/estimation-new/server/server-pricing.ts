@@ -39,7 +39,8 @@ export interface ServerPricingLineResult {
 export interface ServerPricingInput {
   mode: 'sale' | 'rental';
   lines: ServerProductLineInput[];
-  taxRatePercent?: number;
+  /** Authoritative VAT rate (%) loaded from server settings (never from browser). */
+  serverTaxRatePercent: number;
   productDiscountPercent?: number;
   deliveryDiscountPercent?: number;
   laborDiscountPercent?: number;
@@ -59,9 +60,13 @@ export interface ServerPricingResult {
   deliveryCostHT: number;
   laborCostHT: number;
   totalHT: number;
+  vatRatePercent: number;
   vatAmount: number;
+  totalTTCBeforeGlobalDiscount: number;
   totalTTC: number;
+  finalTotalTTC: number;
   depositTTC: number;
+  firstPaymentTTC: number;
   remainingPaymentTTC: number;
   totalAreaSqM: number;
 }
@@ -80,6 +85,29 @@ const DEFAULT_LABOR_SETTINGS: LaborSettings = {
   rules: [],
 };
 
+function validateDiscountPercent(value: number | undefined, label: string): number {
+  if (value === undefined) return 0;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100) {
+    throw new OrderValidationError(`${label} invalide (doit être compris entre 0 et 100).`);
+  }
+  return value;
+}
+
+function validatePositiveDimension(value: number | undefined, required: boolean, label: string): number {
+  if (value === undefined && !required) return 1;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    throw new OrderValidationError(`${label} invalide (doit être strictement positive).`);
+  }
+  return value;
+}
+
+function validateTaxRatePercent(value: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100) {
+    throw new OrderValidationError('Taux de TVA serveur invalide (attendu entre 0 et 100).');
+  }
+  return value;
+}
+
 /**
  * Computes all financial totals strictly server-side from authoritative
  * Firestore `products` records and `src/lib/pricing-engine.ts`.
@@ -92,6 +120,12 @@ export function computeServerOrderPricing(
   if (!Array.isArray(input.lines) || input.lines.length === 0) {
     throw new OrderValidationError('Au moins une ligne produit valide est requise.');
   }
+
+  const taxRate = validateTaxRatePercent(input.serverTaxRatePercent);
+  const productDiscountPercent = validateDiscountPercent(input.productDiscountPercent, 'Remise produit');
+  const deliveryDiscountPercent = validateDiscountPercent(input.deliveryDiscountPercent, 'Remise livraison');
+  const laborDiscountPercent = validateDiscountPercent(input.laborDiscountPercent, 'Remise installation');
+  const globalDiscountPercent = validateDiscountPercent(input.globalDiscountPercent, 'Remise globale');
 
   const computedLines: ServerPricingLineResult[] = [];
   const quoteProducts: Array<{
@@ -114,21 +148,27 @@ export function computeServerOrderPricing(
       throw new OrderValidationError(`Produit introuvable dans le catalogue (${line.productId}).`);
     }
 
-    const quantity = Number.isFinite(line.quantity) && line.quantity > 0 ? Math.floor(line.quantity) : 0;
+    const quantity =
+      typeof line.quantity === 'number' && Number.isFinite(line.quantity) && line.quantity > 0
+        ? Math.floor(line.quantity)
+        : 0;
     if (quantity <= 0) {
       throw new OrderValidationError(`Quantité invalide pour ${product.name}.`);
     }
 
-    const widthM = Number.isFinite(line.widthM) && line.widthM > 0 ? line.widthM : 1;
-    const heightM = Number.isFinite(line.heightM) && line.heightM > 0 ? line.heightM : 1;
+    const widthM = validatePositiveDimension(line.widthM, product.dimensionsEnabled, `Largeur (${product.name})`);
+    const heightM = validatePositiveDimension(line.heightM, product.dimensionsEnabled, `Hauteur (${product.name})`);
     const rentalDays =
       input.mode === 'rental'
-        ? Math.max(1, Number.isFinite(line.rentalDays) ? Math.floor(line.rentalDays!) : 1)
+        ? (() => {
+            if (line.rentalDays === undefined) return 1;
+            if (typeof line.rentalDays !== 'number' || !Number.isFinite(line.rentalDays) || line.rentalDays < 1) {
+              throw new OrderValidationError(`Durée de location invalide pour ${product.name}.`);
+            }
+            return Math.floor(line.rentalDays);
+          })()
         : 1;
-    const discountPercent =
-      Number.isFinite(line.discountPercent) && line.discountPercent! >= 0 && line.discountPercent! <= 100
-        ? line.discountPercent!
-        : 0;
+    const discountPercent = validateDiscountPercent(line.discountPercent, `Remise ligne (${product.name})`);
 
     // Compute unit price (quantity=1) strictly via real-data-adapter + pricing-engine
     const unitPriceHT = computeRealProductLinePrice(
@@ -197,23 +237,20 @@ export function computeServerOrderPricing(
       )
     : 0;
 
-  const taxRate = Number.isFinite(input.taxRatePercent) && input.taxRatePercent! >= 0
-    ? input.taxRatePercent!
-    : 20;
-
   const quoteTotal = computeQuoteTotal(quoteProducts, {
-    productDiscount: input.productDiscountPercent ?? 0,
+    productDiscount: productDiscountPercent,
     deliveryCost: deliveryCostHT,
-    deliveryDiscount: input.deliveryDiscountPercent ?? 0,
+    deliveryDiscount: deliveryDiscountPercent,
     laborCost: laborCostHT,
-    laborDiscount: input.laborDiscountPercent ?? 0,
+    laborDiscount: laborDiscountPercent,
     taxRate,
-    globalDiscount: input.globalDiscountPercent ?? 0,
+    globalDiscount: globalDiscountPercent,
   });
 
-  const totalTTC = roundMoney(quoteTotal.totalTTC);
-  const depositTTC = roundMoney(computeDeposit(totalTTC, input.mode));
-  const schedule = computePaymentSchedule(totalTTC);
+  const totalTTCBeforeGlobalDiscount = roundMoney(quoteTotal.totalTTC);
+  const finalTotalTTC = roundMoney(quoteTotal.finalTotal);
+  const depositTTC = roundMoney(computeDeposit(finalTotalTTC, input.mode));
+  const schedule = computePaymentSchedule(finalTotalTTC);
 
   return {
     lines: computedLines,
@@ -222,16 +259,21 @@ export function computeServerOrderPricing(
     deliveryCostHT: roundMoney(quoteTotal.deliveryTotal),
     laborCostHT: roundMoney(quoteTotal.laborTotal),
     totalHT: roundMoney(quoteTotal.subtotalHT),
+    vatRatePercent: taxRate,
     vatAmount: roundMoney(quoteTotal.tva),
-    totalTTC,
+    totalTTCBeforeGlobalDiscount,
+    totalTTC: finalTotalTTC,
+    finalTotalTTC,
     depositTTC,
+    firstPaymentTTC: roundMoney(schedule.firstPayment),
     remainingPaymentTTC: roundMoney(schedule.remainingPayment),
     totalAreaSqM: roundMoney(totalAreaSqM),
   };
 }
 
 /**
- * Loads real products from Firestore `products` collection and delegates to `computeServerOrderPricing`.
+ * Loads real products from Firestore `products` collection and authoritative server VAT rate
+ * from `settings/main.estimationFlow.taxRate` (same source as checkout/invoices).
  */
 export async function loadAndComputeServerOrderPricing(
   adminDb: {
@@ -239,18 +281,33 @@ export async function loadAndComputeServerOrderPricing(
       doc(id: string): { get(): Promise<{ exists: boolean; id: string; data(): any }> };
     };
   },
-  input: ServerPricingInput
+  input: Omit<ServerPricingInput, 'serverTaxRatePercent'> & { vatExemptAutoliquidation?: boolean }
 ): Promise<ServerPricingResult> {
   const uniqueIds = Array.from(new Set(input.lines.map((l) => l.productId).filter(Boolean)));
-  const snaps = await Promise.all(
-    uniqueIds.map((id) => adminDb.collection('products').doc(id).get())
-  );
+  const [settingsSnap, ...productSnaps] = await Promise.all([
+    adminDb.collection('settings').doc('main').get(),
+    ...uniqueIds.map((id) => adminDb.collection('products').doc(id).get()),
+  ]);
+
+  const settingsData = settingsSnap.exists ? settingsSnap.data() || {} : {};
+  const adminTaxRate =
+    typeof settingsData?.estimationFlow?.taxRate === 'number' &&
+    Number.isFinite(settingsData.estimationFlow.taxRate) &&
+    settingsData.estimationFlow.taxRate >= 0
+      ? settingsData.estimationFlow.taxRate
+      : 19;
+  const serverTaxRatePercent = input.vatExemptAutoliquidation ? 0 : adminTaxRate;
 
   const catalogById = new Map<string, RealCatalogProduct>();
-  for (const snap of snaps) {
+  for (const snap of productSnaps) {
     if (snap.exists) {
       catalogById.set(snap.id, mapProductToCatalog(snap.id, snap.data() || {}));
     }
   }
-  return computeServerOrderPricing(catalogById, input);
+  return computeServerOrderPricing(catalogById, {
+    ...input,
+    serverTaxRatePercent,
+    deliverySettings: input.deliverySettings ?? settingsData?.delivery,
+    laborSettings: input.laborSettings ?? settingsData?.labor,
+  });
 }

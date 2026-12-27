@@ -124,13 +124,28 @@ export function assertCommercialCanAccessOrder(
   }
 }
 
+export function assertValidActor(actor: AuditActor | undefined): asserts actor is AuditActor {
+  if (!actor || typeof actor.uid !== 'string' || actor.uid.trim() === '') {
+    throw new OrderValidationError('Identifiant acteur (actor.uid) valide requis.');
+  }
+}
+
 /**
- * Removes immutable ownership fields from generic contact/order updates
- * so editing client coordinates can never reassign `customerId`.
+ * Removes immutable ownership & identity fields from generic updates
+ * so editing coordinates or order details can never reassign ownership, author, or version.
  */
 export function stripImmutableOrderFields(
   updates: Record<string, any>,
-  forbiddenKeys: string[] = ['customerId', 'id', 'version', 'reference', 'createdAt']
+  forbiddenKeys: string[] = [
+    'customerId',
+    'id',
+    'version',
+    'reference',
+    'number',
+    'createdAt',
+    'createdByUid',
+    'createdByRole',
+  ]
 ): Record<string, any> {
   const clean: Record<string, any> = {};
   const blocked = new Set(forbiddenKeys);
@@ -172,6 +187,7 @@ export async function createOrderTransactionally(
   params: CreateOrderTxParams,
   serverTimestamp: unknown
 ): Promise<CreateOrderTxResult> {
+  assertValidActor(params.actor);
   const rawKey = (params.idempotencyKey ?? '').trim();
   if (rawKey.length < 8) {
     throw new OrderValidationError(
@@ -179,8 +195,18 @@ export async function createOrderTransactionally(
     );
   }
 
-  const keyHash = hashDeterministic(`${params.actor.uid}:${rawKey}`);
-  const payloadHash = hashDeterministic(params.orderPayload);
+  const sanitizedCreatePayload = stripImmutableOrderFields(params.orderPayload, [
+    'id',
+    'version',
+    'reference',
+    'number',
+    'createdAt',
+    'updatedAt',
+    'createdByUid',
+    'createdByRole',
+  ]);
+  const keyHash = hashDeterministic(`${params.actor.uid.trim()}:${rawKey}`);
+  const payloadHash = hashDeterministic(sanitizedCreatePayload);
   const year = params.year ?? new Date().getFullYear();
 
   const idemRef = db.collection(ESTIMATION_NEW_IDEMPOTENCY_COLLECTION).doc(keyHash);
@@ -220,11 +246,11 @@ export async function createOrderTransactionally(
 
     const orderRef = db.collection(ESTIMATION_NEW_ORDERS_COLLECTION).doc();
     const orderDoc: Record<string, any> = {
-      ...params.orderPayload,
+      ...sanitizedCreatePayload,
       reference,
       number: reference,
       version: 1,
-      createdByUid: params.actor.uid,
+      createdByUid: params.actor.uid.trim(),
       createdByRole: params.actor.role,
       createdAt: serverTimestamp,
       updatedAt: serverTimestamp,
@@ -239,9 +265,12 @@ export async function createOrderTransactionally(
       orderId: orderRef.id,
       reference,
       version: 1,
-      actorUid: params.actor.uid,
+      actorUid: params.actor.uid.trim(),
       createdAt: serverTimestamp,
     });
+    const createChangedFields = Array.from(
+      new Set([...(params.changedFields ?? []), ...Object.keys(sanitizedCreatePayload)])
+    );
     writeAuditEntryInTransaction(
       tx,
       db,
@@ -249,9 +278,9 @@ export async function createOrderTransactionally(
         orderId: orderRef.id,
         orderRef: reference,
         action: 'create',
-        actor: params.actor,
+        actor: { uid: params.actor.uid.trim(), role: params.actor.role },
         orderVersion: 1,
-        changedFields: params.changedFields ?? Object.keys(params.orderPayload),
+        changedFields: createChangedFields,
         before: undefined,
         after: orderDoc,
       },
@@ -299,6 +328,7 @@ export async function mutateOrderTransactionally(
   params: MutateOrderTxParams,
   serverTimestamp: unknown
 ): Promise<MutateOrderTxResult> {
+  assertValidActor(params.actor);
   if (!params.orderId) {
     throw new OrderValidationError('Identifiant de dossier requis.');
   }
@@ -323,6 +353,9 @@ export async function mutateOrderTransactionally(
 
     const { updates, changedFields } = params.authorizeAndBuildUpdates(currentData);
     const cleanUpdates = stripImmutableOrderFields(updates);
+    const mergedChangedFields = Array.from(
+      new Set([...(changedFields ?? []), ...Object.keys(cleanUpdates)])
+    );
     const nextVersion = currentVersion + 1;
     const reference = String(currentData.reference || currentData.number || params.orderId);
 
@@ -341,9 +374,9 @@ export async function mutateOrderTransactionally(
         orderId: params.orderId,
         orderRef: reference,
         action: params.action,
-        actor: { uid: params.actor.uid, role: params.actor.role },
+        actor: { uid: params.actor.uid.trim(), role: params.actor.role },
         orderVersion: nextVersion,
-        changedFields,
+        changedFields: mergedChangedFields,
         before: currentData,
         after: { ...currentData, ...nextPayload },
       },

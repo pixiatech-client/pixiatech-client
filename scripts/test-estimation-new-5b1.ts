@@ -20,7 +20,7 @@ import {
   mutateOrderTransactionally,
   stripImmutableOrderFields,
 } from '../src/lib/estimation-new/server/order-transaction-engine';
-import { computeServerOrderPricing } from '../src/lib/estimation-new/server/server-pricing';
+import { computeServerOrderPricing, loadAndComputeServerOrderPricing } from '../src/lib/estimation-new/server/server-pricing';
 import type { RealCatalogProduct } from '../src/lib/estimation-new/real-data-adapter';
 
 interface MockStore {
@@ -350,26 +350,116 @@ async function runTests() {
     OrderForbiddenError
   );
 
-  // 8. Immutable fields stripped (customerId cannot be reassigned)
+  // 8. Immutable fields stripped (customerId, createdByUid, createdByRole cannot be reassigned)
   const stripped = stripImmutableOrderFields({
     customerId: 'evil-cust',
+    createdByUid: 'evil-uid',
+    createdByRole: 'admin',
     version: 999,
     reference: 'FAKE',
+    number: 'FAKE-NUM',
     notes: 'OK',
   });
   assert.deepEqual(stripped, { notes: 'OK' });
 
-  // 9. PII masking in audit logs
-  assert.equal(isPiiOrSensitiveField('clientEmail'), true);
-  assert.equal(isPiiOrSensitiveField('client.phone'), true);
+  // 8b. Empty actor.uid rejected in create & mutate
+  await assert.rejects(
+    () =>
+      createOrderTransactionally(
+        db,
+        {
+          idempotencyKey: 'idem-empty-actor-001',
+          actor: { uid: '   ', role: 'admin' },
+          orderPayload: { status: 'en_attente' },
+        },
+        ts
+      ),
+    (err: unknown) => err instanceof OrderValidationError && err.statusCode === 400
+  );
+  await assert.rejects(
+    () =>
+      mutateOrderTransactionally(
+        db,
+        {
+          orderId: created1.orderId,
+          expectedVersion: 2,
+          actor: { uid: '', role: 'admin' },
+          action: 'update',
+          authorizeAndBuildUpdates: () => ({ updates: { notes: 'x' }, changedFields: ['notes'] }),
+        },
+        ts
+      ),
+    (err: unknown) => err instanceof OrderValidationError && err.statusCode === 400
+  );
+
+  // 8c. Auto-derivation of changedFields in mutateOrderTransactionally
+  const mutAutoAudit = await mutateOrderTransactionally(
+    db,
+    {
+      orderId: created1.orderId,
+      expectedVersion: 2,
+      actor: { uid: 'admin_1', role: 'admin' },
+      action: 'update',
+      authorizeAndBuildUpdates: () => ({
+        updates: { notes: 'Updated notes', status: 'traite', createdByUid: 'spoofed' },
+        changedFields: ['businessMarker'],
+      }),
+    },
+    ts
+  );
+  const autoAuditDoc = store.collections.get(ESTIMATION_NEW_AUDIT_COLLECTION)!.get(mutAutoAudit.auditId);
+  assert.ok(autoAuditDoc);
+  assert.ok(autoAuditDoc.changedFields.includes('notes'));
+  assert.ok(autoAuditDoc.changedFields.includes('status'));
+  assert.ok(autoAuditDoc.changedFields.includes('businessMarker'));
+  assert.ok(!autoAuditDoc.changedFields.includes('createdByUid'));
+
+  // 9. PII masking in audit logs (prefixes, exact, substrings, case-insensitive, recursive nested objects)
+  for (const sensitiveKey of [
+    'clientEmail',
+    'client.phone',
+    'customer.email',
+    'CUSTOMER.Address',
+    'email',
+    'PHONE',
+    'telephone',
+    'address',
+    'company',
+    'SIRET',
+    'vatNumber',
+    'RIB',
+    'iban',
+    'BIC',
+    'contactName',
+    'recipientEmail',
+    'billing.siret',
+    'shipping.city',
+    'paymentDetails.iban',
+  ]) {
+    assert.equal(isPiiOrSensitiveField(sensitiveKey), true, `Expected sensitive: ${sensitiveKey}`);
+  }
   assert.equal(isPiiOrSensitiveField('status'), false);
+  assert.equal(isPiiOrSensitiveField('totalHT'), false);
+
   const maskedChanges = buildSanitizedAuditChanges(
-    { clientEmail: 'secret@old.fr', status: 'en_attente' },
-    { clientEmail: 'secret@new.fr', status: 'traite' },
-    ['clientEmail', 'status']
+    {
+      clientEmail: 'secret@old.fr',
+      'customer.email': 'c@old.fr',
+      metaPayload: { nested: { contactEmail: 'hidden@x.fr' } },
+      status: 'en_attente',
+    },
+    {
+      clientEmail: 'secret@new.fr',
+      'customer.email': 'c@new.fr',
+      metaPayload: { nested: { contactEmail: 'hidden2@x.fr' } },
+      status: 'traite',
+    },
+    ['clientEmail', 'customer.email', 'metaPayload', 'status']
   );
   assert.deepEqual(maskedChanges, [
     { field: 'clientEmail', from: null, to: '***modifié***' },
+    { field: 'customer.email', from: null, to: '***modifié***' },
+    { field: 'metaPayload', from: null, to: '***modifié***' },
     { field: 'status', from: 'en_attente', to: 'traite' },
   ]);
 
@@ -406,15 +496,156 @@ async function runTests() {
     ],
   ]);
 
-  // 1m x 1m with 500x500mm tiles = 4 tiles * 100€ = 400€ HT * qty 2 = 800€ HT (+20% TVA = 960€ TTC)
+  // 10a. Sale mode HT, TVA, TTC (0% discount)
   const pricingSale = computeServerOrderPricing(mockCatalog, {
     mode: 'sale',
-    lines: [{ productId: 'prod_1', widthM: 1, heightM: 1, quantity: 2 }],
-    taxRatePercent: 20,
+    lines: [{ productId: 'prod_1', widthM: 1, heightM: 1, quantity: 2, discountPercent: 0 }],
+    serverTaxRatePercent: 20,
   });
   assert.equal(pricingSale.totalHT, 800);
   assert.equal(pricingSale.vatAmount, 160);
   assert.equal(pricingSale.totalTTC, 960);
+  assert.equal(pricingSale.finalTotalTTC, 960);
+
+  // 10b. 100% discount -> 0€
+  const pricingFree = computeServerOrderPricing(mockCatalog, {
+    mode: 'sale',
+    lines: [{ productId: 'prod_1', widthM: 1, heightM: 1, quantity: 1, discountPercent: 100 }],
+    serverTaxRatePercent: 20,
+  });
+  assert.equal(pricingFree.totalHT, 0);
+  assert.equal(pricingFree.finalTotalTTC, 0);
+  assert.equal(pricingFree.depositTTC, 0);
+
+  // 10c. Negative & >100% discount rejected
+  assert.throws(
+    () =>
+      computeServerOrderPricing(mockCatalog, {
+        mode: 'sale',
+        lines: [{ productId: 'prod_1', widthM: 1, heightM: 1, quantity: 1, discountPercent: -5 }],
+        serverTaxRatePercent: 20,
+      }),
+    OrderValidationError
+  );
+  assert.throws(
+    () =>
+      computeServerOrderPricing(mockCatalog, {
+        mode: 'sale',
+        lines: [{ productId: 'prod_1', widthM: 1, heightM: 1, quantity: 1 }],
+        serverTaxRatePercent: 20,
+        globalDiscountPercent: 101,
+      }),
+    OrderValidationError
+  );
+
+  // 10d. Invalid VAT rate & invalid dimensions rejected
+  assert.throws(
+    () =>
+      computeServerOrderPricing(mockCatalog, {
+        mode: 'sale',
+        lines: [{ productId: 'prod_1', widthM: 1, heightM: 1, quantity: 1 }],
+        serverTaxRatePercent: -1,
+      }),
+    OrderValidationError
+  );
+  assert.throws(
+    () =>
+      computeServerOrderPricing(mockCatalog, {
+        mode: 'sale',
+        lines: [{ productId: 'prod_1', widthM: 0, heightM: 1, quantity: 1 }],
+        serverTaxRatePercent: 20,
+      }),
+    OrderValidationError
+  );
+  assert.throws(
+    () =>
+      computeServerOrderPricing(mockCatalog, {
+        mode: 'sale',
+        lines: [{ productId: 'prod_1', widthM: 1, heightM: -2, quantity: 1 }],
+        serverTaxRatePercent: 20,
+      }),
+    OrderValidationError
+  );
+
+  // 10e. Global discount consistency: totalTTC === finalTotalTTC, deposit+remaining === finalTotalTTC
+  const pricingGlobalDisc = computeServerOrderPricing(mockCatalog, {
+    mode: 'sale',
+    lines: [{ productId: 'prod_1', widthM: 1, heightM: 1, quantity: 2 }],
+    serverTaxRatePercent: 20,
+    globalDiscountPercent: 10,
+  });
+  assert.equal(pricingGlobalDisc.totalTTCBeforeGlobalDiscount, 960);
+  assert.equal(pricingGlobalDisc.finalTotalTTC, 864);
+  assert.equal(pricingGlobalDisc.totalTTC, 864);
+  assert.equal(pricingGlobalDisc.depositTTC, 0);
+  assert.equal(
+    Number((pricingGlobalDisc.firstPaymentTTC + pricingGlobalDisc.remainingPaymentTTC).toFixed(2)),
+    864
+  );
+
+  // 10f. Rental mode + delivery + installation
+  const pricingRental = computeServerOrderPricing(mockCatalog, {
+    mode: 'rental',
+    lines: [{ productId: 'prod_1', widthM: 1, heightM: 1, quantity: 1, rentalDays: 3 }],
+    serverTaxRatePercent: 19,
+    includeDelivery: true,
+    deliverySettings: {
+      isTotalFreeDeliveryEnabled: false,
+      isFreeDeliveryEnabled: false,
+      isDefaultFeeEnabled: true,
+      defaultFee: 50,
+      freeDeliveryThreshold: 0,
+      unconfiguredZoneMessage: '',
+      deliveryFeeRules: [],
+    },
+    includeLabor: true,
+    laborSettings: {
+      rules: [{ id: 'r1', minSqM: 0, price: 100, technicians: 1 }],
+    },
+  });
+  assert.equal(pricingRental.deliveryCostHT, 50);
+  assert.equal(pricingRental.laborCostHT, 100);
+  assert.ok(pricingRental.totalHT > 150);
+  assert.equal(pricingRental.vatRatePercent, 19);
+
+  // 10g. Authoritative VAT loaded from settings/main via loadAndComputeServerOrderPricing
+  const fakeAdminDb = {
+    collection(name: string) {
+      return {
+        doc(id: string) {
+          return {
+            async get() {
+              if (name === 'settings' && id === 'main') {
+                return { exists: true, id, data: () => ({ estimationFlow: { taxRate: 19 } }) };
+              }
+              if (name === 'products' && id === 'prod_1') {
+                return {
+                  exists: true,
+                  id,
+                  data: () => ({
+                    name: 'Dalle LED P2.6',
+                    dimensionsEnabled: true,
+                    tileWidth: 50,
+                    tileHeight: 50,
+                    pricePerTile: 100,
+                  }),
+                };
+              }
+              return { exists: false, id, data: () => undefined };
+            },
+          };
+        },
+      };
+    },
+  };
+  const loadedPricing = await loadAndComputeServerOrderPricing(fakeAdminDb, {
+    mode: 'sale',
+    lines: [{ productId: 'prod_1', widthM: 1, heightM: 1, quantity: 1 }],
+  });
+  assert.equal(loadedPricing.vatRatePercent, 19);
+  assert.equal(loadedPricing.totalHT, 400);
+  assert.equal(loadedPricing.vatAmount, 76);
+  assert.equal(loadedPricing.finalTotalTTC, 476);
 
   // Missing product -> 400 OrderValidationError
   assert.throws(
@@ -422,11 +653,12 @@ async function runTests() {
       computeServerOrderPricing(mockCatalog, {
         mode: 'sale',
         lines: [{ productId: 'unknown', widthM: 1, heightM: 1, quantity: 1 }],
+        serverTaxRatePercent: 20,
       }),
     (err: unknown) => err instanceof OrderValidationError && err.statusCode === 400
   );
 
-  console.log('ALL_5B1_TESTS_PASSED (10/10)');
+  console.log('ALL_5B1_1_TESTS_PASSED');
 }
 
 runTests().catch((err) => {

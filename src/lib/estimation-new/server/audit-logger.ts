@@ -69,26 +69,89 @@ export interface FirestoreLike {
 }
 
 const PII_EXACT_FIELDS = new Set([
-  'clientName',
-  'clientEmail',
-  'clientPhone',
-  'customerName',
-  'customerEmail',
-  'customerPhone',
-  'deliveryAddress',
-  'billingAddress',
+  'name',
+  'clientname',
+  'customername',
+  'contactname',
+  'company',
+  'companyname',
+  'email',
+  'clientemail',
+  'customeremail',
+  'recipientemail',
+  'phone',
+  'telephone',
+  'clientphone',
+  'customerphone',
+  'address',
+  'deliveryaddress',
+  'billingaddress',
+  'city',
+  'postcode',
+  'postalcode',
+  'siret',
+  'siren',
+  'vatnumber',
+  'tvanumber',
+  'rib',
   'iban',
   'bic',
+  'bankaccount',
   'token',
   'password',
-  'receiptPhoto',
+  'secret',
+  'receiptphoto',
+  'payername',
 ]);
 
-const PII_PREFIXES = ['client.', 'billing.', 'shipping.', 'paymentDetails.'];
+const PII_PREFIXES = [
+  'customer.',
+  'client.',
+  'billing.',
+  'shipping.',
+  'paymentdetails.',
+];
+
+const PII_SUBSTRINGS = [
+  'email',
+  'phone',
+  'telephone',
+  'address',
+  'siret',
+  'vatnumber',
+  'tvanumber',
+  'iban',
+  'bic',
+  'rib',
+  'password',
+  'secret',
+  'token',
+  'bankaccount',
+  'receiptphoto',
+];
 
 export function isPiiOrSensitiveField(field: string): boolean {
-  if (PII_EXACT_FIELDS.has(field)) return true;
-  return PII_PREFIXES.some((prefix) => field.startsWith(prefix));
+  const normalized = field.trim().toLowerCase();
+  if (!normalized) return false;
+  if (PII_EXACT_FIELDS.has(normalized)) return true;
+  if (PII_PREFIXES.some((prefix) => normalized.startsWith(prefix))) return true;
+  const segments = normalized.split('.');
+  if (segments.some((seg) => PII_EXACT_FIELDS.has(seg))) return true;
+  return PII_SUBSTRINGS.some((sub) => normalized.includes(sub));
+}
+
+function containsSensitiveKeysRecursive(value: unknown, depth = 0): boolean {
+  if (depth > 5 || value === null || value === undefined || typeof value !== 'object') {
+    return false;
+  }
+  if (Array.isArray(value)) {
+    return value.some((item) => containsSensitiveKeysRecursive(item, depth + 1));
+  }
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (isPiiOrSensitiveField(k)) return true;
+    if (containsSensitiveKeysRecursive(v, depth + 1)) return true;
+  }
+  return false;
 }
 
 function getNestedValue(obj: Record<string, any> | undefined, path: string): unknown {
@@ -115,8 +178,8 @@ function toAuditScalar(val: unknown): AuditScalar {
 
 /**
  * Builds a sanitized list of field changes.
- * Personal/contact fields only record the field name and `'***modifié***'`
- * without duplicating raw PII into `estimation_new_audit`.
+ * Personal/contact fields (and objects containing sensitive nested keys)
+ * only record the field name and `'***modifié***'` without duplicating raw PII.
  */
 export function buildSanitizedAuditChanges(
   before: Record<string, any> | undefined,
@@ -125,7 +188,13 @@ export function buildSanitizedAuditChanges(
 ): AuditFieldChange[] {
   const uniqueFields = Array.from(new Set(changedFields.filter(Boolean)));
   return uniqueFields.map((field) => {
-    if (isPiiOrSensitiveField(field)) {
+    const beforeVal = getNestedValue(before, field);
+    const afterVal = getNestedValue(after, field);
+    if (
+      isPiiOrSensitiveField(field) ||
+      containsSensitiveKeysRecursive(beforeVal) ||
+      containsSensitiveKeysRecursive(afterVal)
+    ) {
       return {
         field,
         from: null,
@@ -134,8 +203,8 @@ export function buildSanitizedAuditChanges(
     }
     return {
       field,
-      from: toAuditScalar(getNestedValue(before, field)),
-      to: toAuditScalar(getNestedValue(after, field)),
+      from: toAuditScalar(beforeVal),
+      to: toAuditScalar(afterVal),
     };
   });
 }
