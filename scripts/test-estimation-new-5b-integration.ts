@@ -19,6 +19,11 @@ import {
 import { filterCatalogProducts } from '../src/lib/estimation-new/shared/catalogFilters';
 import { matchesStatusTab, getTabsForView } from '../src/lib/estimation-new/types/estimation';
 import {
+  computePaymentSummary,
+  isEstimationEligibleForExpiration,
+  isPaidEnoughToProcess,
+} from '../src/lib/estimation-new/utils/commerce';
+import {
   assertCommercialCanAccessOrder,
   OrderForbiddenError,
   OrderValidationError,
@@ -316,6 +321,59 @@ function runIntegrationChecks() {
   const locTabs = getTabsForView('admin', 'location');
   const loueTab = locTabs.find((t) => t.id === 'loue')!;
   assert.equal(matchesStatusTab({ ...legacyQuote, mode: 'location', status: 'rented' } as any, loueTab), true);
+
+  // 8. computePaymentSummary & isEstimationEligibleForExpiration robustness
+  const legacyNoPaymentConfig = {
+    id: 'quotes:legacy1',
+    number: 'EST-00000036',
+    mode: 'vente',
+    status: 'en_attente',
+    createdAt: '2026-12-01T10:00:00.000Z',
+    expiresAt: '2026-12-10T10:00:00.000Z',
+    products: [{ id: 'p1', reference: 'P1', name: 'Dalle', category: 'dalle', specs: '', quantity: 1, purchasePriceHT: 500, salePriceHT: 1000 }],
+    vatRate: 0.2,
+  } as any;
+  const legacySummary = computePaymentSummary(legacyNoPaymentConfig);
+  assert.equal(legacySummary.totalHT, 1000);
+  assert.equal(legacySummary.totalTTC, 1200);
+  assert.equal(legacySummary.depositTTC, 1200);
+  assert.equal(legacySummary.derivedStatus, 'non_demande');
+  assert.equal(isEstimationEligibleForExpiration(legacyNoPaymentConfig, Date.parse('2026-12-27T12:00:00.000Z')), true);
+
+  const fullIntegral = {
+    ...legacyNoPaymentConfig,
+    paymentConfig: { planType: 'integral', depositMode: 'percent', depositValue: 30, balanceDue: 'avant_expedition' },
+    payments: [],
+    paymentRequests: [],
+  } as any;
+  assert.equal(computePaymentSummary(fullIntegral).depositTTC, 1200);
+
+  const partialAcompte = {
+    ...legacyNoPaymentConfig,
+    paymentConfig: { planType: 'acompte' },
+  } as any;
+  assert.equal(computePaymentSummary(partialAcompte).depositTTC, 360);
+
+  const withDepositPaid = {
+    ...legacyNoPaymentConfig,
+    paymentConfig: { planType: 'acompte', depositMode: 'percent', depositValue: 30, balanceDue: 'a_la_livraison' },
+    payments: [{ id: 'tx1', kind: 'paiement', amountTTC: 360 }],
+    paymentRequests: [],
+  } as any;
+  const depositSummary = computePaymentSummary(withDepositPaid);
+  assert.equal(depositSummary.depositTTC, 360);
+  assert.equal(depositSummary.isDepositSettled, true);
+  assert.equal(depositSummary.derivedStatus, 'partiellement_paye');
+  assert.equal(depositSummary.canShipWithoutWarning, true);
+  assert.equal(isPaidEnoughToProcess(withDepositPaid, depositSummary), true);
+
+  const legacyRental = {
+    ...legacyNoPaymentConfig,
+    mode: 'location',
+    status: 'loue',
+  } as any;
+  assert.equal(computePaymentSummary(legacyRental).totalTTC, 1200);
+  assert.equal(isEstimationEligibleForExpiration(legacyRental, Date.parse('2026-12-27T12:00:00.000Z')), false);
 
   console.log('ALL_5B_INTEGRATION_TESTS_PASSED');
 }

@@ -2486,8 +2486,8 @@ export function EstimationDashboard({
     () =>
       estimations.filter((e) => {
         if (e.status === 'corbeille' || e.status === 'archive') return false;
-        if (e.paymentConfig.planType !== 'acompte') return false;
-        if (e.paymentConfig.balanceDue !== 'avant_expedition') return false;
+        if (e.paymentConfig?.planType !== 'acompte') return false;
+        if (e.paymentConfig?.balanceDue !== 'avant_expedition') return false;
         if (e.balanceReminderSentAt) return false;
         const s = computePaymentSummary(e);
         return s.isDepositSettled && s.remainingTTC > 0.01;
@@ -3215,12 +3215,12 @@ export function EstimationDashboard({
       return false;
     }
     if (
-      current.paymentConfig.planType === 'acompte' &&
-      current.payments.length === 0 &&
+      current.paymentConfig?.planType === 'acompte' &&
+      (current.payments?.length ?? 0) === 0 &&
       current.adminApproval?.status === 'rejected' &&
-      current.adminApproval.rejectedDepositMode === current.paymentConfig.depositMode &&
+      current.adminApproval.rejectedDepositMode === current.paymentConfig?.depositMode &&
       typeof current.adminApproval.rejectedDepositValue === 'number' &&
-      current.paymentConfig.depositValue <= current.adminApproval.rejectedDepositValue + 0.01
+      (current.paymentConfig?.depositValue ?? 0) <= current.adminApproval.rejectedDepositValue + 0.01
     ) {
       pushToast(
         'Encaissement bloqué : l’administrateur a refusé cet acompte. Augmentez le taux ou le montant.',
@@ -5653,8 +5653,8 @@ export function EstimationDashboard({
     if (!current) return;
     const nowIso = new Date().toISOString();
     const cleanNote = (note || '').trim().slice(0, 600);
-    const resolvedDepositMode = depositMeta?.depositMode ?? current.paymentConfig.depositMode;
-    const resolvedDepositValue = depositMeta?.depositValue ?? current.paymentConfig.depositValue;
+    const resolvedDepositMode = depositMeta?.depositMode ?? current.paymentConfig?.depositMode ?? 'percent';
+    const resolvedDepositValue = depositMeta?.depositValue ?? current.paymentConfig?.depositValue ?? 30;
     const areaLabel =
       area === 'les_deux'
         ? 'acompte et remise globale'
@@ -5753,11 +5753,13 @@ export function EstimationDashboard({
       const reqMode =
         depositMeta?.depositMode ??
         prev?.requestedDepositMode ??
-        item.paymentConfig.depositMode;
+        item.paymentConfig?.depositMode ??
+        'percent';
       const reqValue =
         depositMeta?.depositValue ??
         prev?.requestedDepositValue ??
-        item.paymentConfig.depositValue;
+        item.paymentConfig?.depositValue ??
+        30;
       return {
         next: {
           ...item,
@@ -5829,8 +5831,8 @@ export function EstimationDashboard({
   const handleSendBalanceReminders = () => {
     const targets = estimationsRef.current.filter((e) => {
       if (e.status === 'corbeille' || e.status === 'archive') return false;
-      if (e.paymentConfig.planType !== 'acompte') return false;
-      if (e.paymentConfig.balanceDue !== 'avant_expedition') return false;
+      if (e.paymentConfig?.planType !== 'acompte') return false;
+      if (e.paymentConfig?.balanceDue !== 'avant_expedition') return false;
       if (e.balanceReminderSentAt) return false;
       const s = computePaymentSummary(e);
       return s.isDepositSettled && s.remainingTTC > 0.01;

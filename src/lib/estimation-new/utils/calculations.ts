@@ -1,4 +1,4 @@
-﻿import type {DiscountType, Estimation, ProductLine, RentalPeriod} from '@/lib/estimation-new/types/estimation';
+import type {DiscountType, Estimation, ProductLine, RentalPeriod} from '@/lib/estimation-new/types/estimation';
 
 export interface FinancialTotals {
   productsSubtotalHT: number;
@@ -17,50 +17,56 @@ export interface FinancialTotals {
 }
 
 export function computeLineSaleHT(line: ProductLine): number {
-  const gross = line.quantity * line.salePriceHT;
-  const discount = gross * (Math.min(100, Math.max(0, line.discountPercent)) / 100);
+  const qty = Number(line?.quantity) || 0;
+  const price = Number(line?.salePriceHT) || 0;
+  const gross = qty * price;
+  const discPct = Number(line?.discountPercent ?? 0) || 0;
+  const discount = gross * (Math.min(100, Math.max(0, discPct)) / 100);
   return Math.max(0, gross - discount);
 }
 
 export function computeLinePurchaseHT(line: ProductLine): number {
-  return Math.max(0, line.quantity * line.purchasePriceHT);
+  const qty = Number(line?.quantity) || 0;
+  const price = Number(line?.purchasePriceHT) || 0;
+  return Math.max(0, qty * price);
 }
 
 export function computeTotals(input: {
-  products: ProductLine[];
-  globalDiscountType: DiscountType;
-  globalDiscountValue: number;
-  shippingFeeHT: number;
-  installationFeeHT: number;
-  vatRate: number;
+  products?: ProductLine[];
+  globalDiscountType?: DiscountType;
+  globalDiscountValue?: number;
+  shippingFeeHT?: number;
+  installationFeeHT?: number;
+  vatRate?: number;
 }): FinancialTotals {
   let productsSubtotalHT = 0;
   let purchaseSubtotalHT = 0;
   let totalCabinetCount = 0;
   let totalSurfaceM2 = 0;
 
-  for (const line of input.products) {
+  for (const line of Array.isArray(input?.products) ? input.products : []) {
     productsSubtotalHT += computeLineSaleHT(line);
     purchaseSubtotalHT += computeLinePurchaseHT(line);
     if (line.category === 'dalle') {
-      totalCabinetCount += line.quantity;
+      totalCabinetCount += Number(line.quantity) || 0;
       if (line.widthMm && line.heightMm) {
-        totalSurfaceM2 += line.quantity * (line.widthMm / 1000) * (line.heightMm / 1000);
+        totalSurfaceM2 += (Number(line.quantity) || 0) * (line.widthMm / 1000) * (line.heightMm / 1000);
       }
     }
   }
 
+  const discountVal = Number(input?.globalDiscountValue ?? 0) || 0;
   const rawDiscount =
-    input.globalDiscountType === 'percent'
-      ? productsSubtotalHT * (Math.min(100, Math.max(0, input.globalDiscountValue)) / 100)
-      : Math.max(0, input.globalDiscountValue);
+    input?.globalDiscountType === 'percent'
+      ? productsSubtotalHT * (Math.min(100, Math.max(0, discountVal)) / 100)
+      : Math.max(0, discountVal);
   const globalDiscountHT = Math.min(productsSubtotalHT, rawDiscount);
   const netProductsHT = Math.max(0, productsSubtotalHT - globalDiscountHT);
 
-  const shippingFeeHT = Math.max(0, input.shippingFeeHT || 0);
-  const installationFeeHT = Math.max(0, input.installationFeeHT || 0);
+  const shippingFeeHT = Math.max(0, Number(input?.shippingFeeHT ?? 0) || 0);
+  const installationFeeHT = Math.max(0, Number(input?.installationFeeHT ?? 0) || 0);
   const totalHT = netProductsHT + shippingFeeHT + installationFeeHT;
-  const vatAmount = totalHT * (input.vatRate ?? 0.2);
+  const vatAmount = totalHT * (input?.vatRate ?? 0.2);
   const totalTTC = totalHT + vatAmount;
 
   const grossMarginHT = totalHT - purchaseSubtotalHT;

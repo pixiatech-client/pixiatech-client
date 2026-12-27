@@ -1,15 +1,36 @@
-﻿import type {
+import type {
   ClientInfo,
   Customer,
   EstimateVersion,
   Estimation,
   EstimationStatus,
   LogisticsReceipt,
+  PaymentConfig,
   PaymentStatus,
   PixiaTechSettings,
   TrackingInfo,
   UserRole,
 } from '@/lib/estimation-new/types/estimation';
+
+export function normalizePaymentConfig(
+  raw?: Partial<PaymentConfig> | null,
+): PaymentConfig {
+  const planType: PaymentConfig['planType'] =
+    raw?.planType === 'acompte' ? 'acompte' : 'integral';
+  const depositMode: PaymentConfig['depositMode'] =
+    raw?.depositMode === 'amount' ? 'amount' : 'percent';
+  const rawVal = Number(raw?.depositValue);
+  const depositValue =
+    Number.isFinite(rawVal) && rawVal > 0 ? rawVal : depositMode === 'percent' ? 30 : 1;
+  const balanceDue: PaymentConfig['balanceDue'] =
+    raw?.balanceDue === 'a_la_livraison' ? 'a_la_livraison' : 'avant_expedition';
+  return {
+    planType,
+    depositMode,
+    depositValue,
+    balanceDue,
+  };
+}
 import {computeTotals, makeId, toYmd} from './calculations';
 import {addDays} from './leadTime';
 
@@ -45,16 +66,20 @@ export function computePaymentSummary(
   est: Estimation,
   requireFullBeforeShipment = true,
 ): PaymentSummary {
+  const paymentConfig = normalizePaymentConfig(est?.paymentConfig);
+  const payments = Array.isArray(est?.payments) ? est.payments : [];
+  const paymentRequests = Array.isArray(est?.paymentRequests) ? est.paymentRequests : [];
+
   const totals = computeTotals(est);
   const totalHT = roundMoney(totals.totalHT);
   const totalTTC = roundMoney(totals.totalTTC);
 
   const depositTTC =
-    est.paymentConfig.planType === 'acompte'
+    paymentConfig.planType === 'acompte'
       ? roundMoney(
-          est.paymentConfig.depositMode === 'percent'
-            ? (totalTTC * Math.min(99, Math.max(1, est.paymentConfig.depositValue))) / 100
-            : Math.min(totalTTC, Math.max(1, est.paymentConfig.depositValue)),
+          paymentConfig.depositMode === 'percent'
+            ? (totalTTC * Math.min(99, Math.max(1, paymentConfig.depositValue))) / 100
+            : Math.min(totalTTC, Math.max(1, paymentConfig.depositValue)),
         )
       : totalTTC;
 
@@ -62,9 +87,9 @@ export function computePaymentSummary(
 
   let paidTTC = 0;
   let refundedTTC = 0;
-  for (const tx of est.payments) {
-    if (tx.kind === 'paiement') paidTTC += tx.amountTTC;
-    if (tx.kind === 'remboursement') refundedTTC += tx.amountTTC;
+  for (const tx of payments) {
+    if (tx.kind === 'paiement') paidTTC += Number(tx.amountTTC) || 0;
+    if (tx.kind === 'remboursement') refundedTTC += Number(tx.amountTTC) || 0;
   }
   paidTTC = roundMoney(paidTTC);
   refundedTTC = roundMoney(refundedTTC);
@@ -74,19 +99,19 @@ export function computePaymentSummary(
   const hasAnyPayment = paidTTC > 0.005;
   const isFullyPaid = totalTTC > 0 && remainingTTC <= 0.01;
   const isDepositSettled =
-    est.paymentConfig.planType === 'acompte' && netPaidTTC + 0.01 >= depositTTC;
+    paymentConfig.planType === 'acompte' && netPaidTTC + 0.01 >= depositTTC;
 
-  const hasDeclaredRequest = est.paymentRequests.some((r) => r.status === 'declare');
-  const hasPendingRequest = est.paymentRequests.some((r) => r.status === 'en_attente');
+  const hasDeclaredRequest = paymentRequests.some((r) => r.status === 'declare');
+  const hasPendingRequest = paymentRequests.some((r) => r.status === 'en_attente');
   const hasExpiredRequest =
     !hasPendingRequest &&
     !hasDeclaredRequest &&
-    est.paymentRequests.some((r) => r.status === 'expire');
+    paymentRequests.some((r) => r.status === 'expire');
   const hasFailedRequest =
     !hasPendingRequest &&
     !hasDeclaredRequest &&
-    (est.paymentRequests.some((r) => r.status === 'echec') ||
-      est.payments.some((t) => t.kind === 'echec'));
+    (paymentRequests.some((r) => r.status === 'echec') ||
+      payments.some((t) => t.kind === 'echec'));
   const hasFailedOnly = !hasAnyPayment && hasFailedRequest;
 
   let derivedStatus: PaymentStatus = 'non_demande';
@@ -109,14 +134,14 @@ export function computePaymentSummary(
   const canShipWithoutWarning =
     !requireFullBeforeShipment ||
     isFullyPaid ||
-    (est.paymentConfig.planType === 'acompte' &&
-      est.paymentConfig.balanceDue === 'a_la_livraison' &&
+    (paymentConfig.planType === 'acompte' &&
+      paymentConfig.balanceDue === 'a_la_livraison' &&
       isDepositSettled);
 
   return {
     totalHT,
     totalTTC,
-    vatRate: est.vatRate ?? 0.2,
+    vatRate: est?.vatRate ?? 0.2,
     depositTTC,
     balanceTargetTTC,
     paidTTC,
@@ -137,8 +162,9 @@ export function computePaymentSummary(
 /** True once the client has settled the full total or (in acompte mode) the required deposit */
 export function isPaidEnoughToProcess(est: Estimation, summary: PaymentSummary): boolean {
   if (summary.isFullyPaid) return true;
+  const paymentConfig = normalizePaymentConfig(est?.paymentConfig);
   return (
-    est.paymentConfig.planType === 'acompte' &&
+    paymentConfig.planType === 'acompte' &&
     summary.netPaidTTC > 0.005 &&
     summary.isDepositSettled
   );
@@ -273,10 +299,10 @@ export function isActiveEstimateStatus(status: EstimationStatus): boolean {
 
 /** Paid estimates (even partially) and already-ordered/archived/trashed records never auto-expire */
 export function isEstimationEligibleForExpiration(est: Estimation, nowMs: number): boolean {
-  if (est.status !== 'en_attente' && est.status !== 'traite' && est.status !== 'retourne') {
+  if (!est || (est.status !== 'en_attente' && est.status !== 'traite' && est.status !== 'retourne')) {
     return false;
   }
-  if (est.isLocked || est.expiredAt || est.orderNumber) return false;
+  if (est.isLocked || est.expiredAt || est.orderNumber || !est.expiresAt) return false;
   const summary = computePaymentSummary(est);
   if (summary.hasAnyPayment) return false;
   const exp = new Date(est.expiresAt).getTime();

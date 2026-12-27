@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import {
   AlertTriangle,
@@ -124,7 +124,7 @@ export function PaymentDrawer({
         },
   );
   const [depositDraft, setDepositDraft] = useState(() =>
-    String(estimation?.paymentConfig.depositValue ?? 30),
+    String(estimation?.paymentConfig?.depositValue ?? 30),
   );
   const [manualOpen, setManualOpen] = useState(false);
   const [manualAmount, setManualAmount] = useState('');
@@ -140,10 +140,10 @@ export function PaymentDrawer({
   const [approvalRequestNote, setApprovalRequestNote] = useState('');
   const [adminDecisionNote, setAdminDecisionNote] = useState('');
 
-  const savedPlanType = estimation?.paymentConfig.planType;
-  const savedDepositMode = estimation?.paymentConfig.depositMode;
-  const savedDepositValue = estimation?.paymentConfig.depositValue;
-  const savedBalanceDue = estimation?.paymentConfig.balanceDue;
+  const savedPlanType = estimation?.paymentConfig?.planType;
+  const savedDepositMode = estimation?.paymentConfig?.depositMode;
+  const savedDepositValue = estimation?.paymentConfig?.depositValue;
+  const savedBalanceDue = estimation?.paymentConfig?.balanceDue;
 
   useEffect(() => {
     if (
