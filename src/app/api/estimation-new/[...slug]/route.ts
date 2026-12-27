@@ -189,9 +189,14 @@ async function handleRequest(
 
       if (role === 'transitaire') {
         const snap = await newCol.where('forwarderId', '==', user.uid).limit(100).get();
-        const records = snap.docs.map((d) =>
-          sanitizeRecordForPartner({ id: d.id, sourceCollection: ESTIMATION_NEW_ORDERS_COLLECTION, ...(d.data() || {}) }, 'transitaire')
-        );
+        const records = snap.docs
+          .filter((d) => Boolean(d.data()?.forwarderId) && d.data()?.forwarderId === user.uid)
+          .map((d) =>
+            sanitizeRecordForPartner(
+              { id: d.id, sourceCollection: ESTIMATION_NEW_ORDERS_COLLECTION, ...(d.data() || {}) },
+              'transitaire'
+            )
+          );
         return NextResponse.json({ orders: records });
       }
 
@@ -207,7 +212,7 @@ async function handleRequest(
             ...(d.data() || {}),
           })),
           ...quotesSnap.docs.map((d) => mapLegacyRecordToEstimation('quotes', d.id, d.data() || {})),
-        ]);
+        ]).filter((r) => Boolean(r.supplierId) && r.supplierId === user.uid);
         return NextResponse.json({
           orders: combined.map((r) => sanitizeRecordForPartner(r, 'fournisseur')),
         });
@@ -277,10 +282,10 @@ async function handleRequest(
       const orderSnap = await adminDb.collection(ESTIMATION_NEW_ORDERS_COLLECTION).doc(orderId).get();
       if (!orderSnap.exists) return NextResponse.json({ reference: orderId, history: [] });
       const data = orderSnap.data() || {};
-      if (role === 'transitaire' && data.forwarderId !== user.uid) {
+      if (role === 'transitaire' && (!data.forwarderId || data.forwarderId !== user.uid)) {
         return jsonError('Accès refusé.', 403);
       }
-      if (role === 'fournisseur' && data.supplierId !== user.uid) {
+      if (role === 'fournisseur' && (!data.supplierId || data.supplierId !== user.uid)) {
         return jsonError('Accès refusé.', 403);
       }
       const auditSnap = await adminDb

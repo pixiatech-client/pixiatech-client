@@ -1410,12 +1410,12 @@ export function getForwarderEffectiveStatus(est: Estimation): EstimationStatus |
 
 export function getDisplayStatusLabel(status: EstimationStatus, role: UserRole): string {
   if (role === 'fournisseur') {
-    return SUPPLIER_STATUS_LABELS[status] ?? STATUS_LABELS[status];
+    return SUPPLIER_STATUS_LABELS[status] ?? STATUS_LABELS[status] ?? String(status);
   }
   if (role === 'transitaire') {
-    return FORWARDER_STATUS_LABELS[status] ?? STATUS_LABELS[status];
+    return FORWARDER_STATUS_LABELS[status] ?? STATUS_LABELS[status] ?? String(status);
   }
-  return STATUS_LABELS[status];
+  return STATUS_LABELS[status] ?? String(status);
 }
 
 export function isOrderDeliveredToClient(est: Estimation): boolean {
@@ -1466,7 +1466,7 @@ export function getCoherentOrderStatusLabel(
       return isOrderDeliveredToClient(est) ? 'Livrée au client' : 'Livraison client';
     }
   }
-  return STATUS_LABELS[effectiveStatus];
+  return STATUS_LABELS[effectiveStatus] ?? String(effectiveStatus);
 }
 
 export function matchesSupplierTab(est: Estimation, tabId: StatusTabId): boolean {

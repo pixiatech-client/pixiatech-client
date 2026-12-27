@@ -164,16 +164,17 @@ export function computeRealProductLinePrice(
   return null;
 }
 
-const QUOTE_STATUS_MAP: Record<string, EstimationStatus> = {
+const QUOTE_STATUS_MAP: Record<string, EstimationStatus | string> = {
   pending: 'en_attente',
   processed: 'traite',
-  in_progress: 'fournisseur',
-  sent: 'en_livraison',
+  in_progress: 'fournisseur', // Sens métier actuel : attribué / en cours côté fournisseur
+  sent: 'sent', // Conservé tel quel : ne devient pas automatiquement « En livraison »
   delivered: 'livre',
+  confirmed: 'reception_confirmee',
   archived: 'archive',
   trashed: 'corbeille',
   returned: 'retourne',
-  rented: 'loue',
+  rented: 'loue', // Distingué d'une commande classique (location)
 };
 
 const SALE_ORDER_STATUS_MAP: Record<string, EstimationStatus> = {
@@ -211,7 +212,10 @@ export function mapLegacyRecordToEstimation(
   const createdAt = toIso(raw.createdAt);
   const updatedAt = toIso(raw.updatedAt || raw.createdAt);
   const mode =
-    source === 'rental_orders' || raw.transactionType === 'rental' || raw.type === 'rental'
+    source === 'rental_orders' ||
+    raw.transactionType === 'rental' ||
+    raw.type === 'rental' ||
+    String(raw.status || '').trim() === 'rented'
       ? 'location'
       : 'vente';
 
@@ -304,7 +308,8 @@ export function deduplicateRecords(records: Record<string, any>[]): Record<strin
 }
 
 /**
- * Supprime toutes coordonnées client et prix de vente/marge pour fournisseur et transitaire.
+ * Liste blanche stricte des champs autorisés pour fournisseur et transitaire.
+ * Aucune coordonnée client, aucun prix de vente ni marge.
  */
 export function sanitizeRecordForPartner(
   record: Record<string, any>,
@@ -324,21 +329,47 @@ export function sanitizeRecordForPartner(
       }))
     : [];
 
+  if (partnerRole === 'fournisseur') {
+    return {
+      id: record.id,
+      sourceCollection: record.sourceCollection,
+      number: record.number,
+      orderNumber: record.orderNumber,
+      mode: record.mode,
+      status: record.status,
+      rawStatus: record.rawStatus,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+      supplierId: record.supplierId,
+      supplierReadyForDelivery: Boolean(record.supplierReadyForDelivery),
+      totalPurchase: record.totalPurchase ?? null,
+      products: safeProducts,
+      client: {
+        name: 'Confidentiel',
+        company: '',
+        email: '',
+        phone: '',
+        billingAddress: '',
+        shippingAddress: '',
+      },
+      readOnlyLegacy: Boolean(record.readOnlyLegacy),
+    };
+  }
+
   return {
     id: record.id,
     sourceCollection: record.sourceCollection,
-    number: partnerRole === 'transitaire' ? record.orderNumber || record.number : record.number,
+    number: record.orderNumber || record.number,
     orderNumber: record.orderNumber,
     mode: record.mode,
     status: record.status,
     rawStatus: record.rawStatus,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
-    supplierId: record.supplierId,
     forwarderId: record.forwarderId,
     supplierReadyForDelivery: Boolean(record.supplierReadyForDelivery),
+    isReadOnly: !Boolean(record.supplierReadyForDelivery),
     trackingNumber: record.trackingNumber || '',
-    ...(partnerRole === 'fournisseur' ? { totalPurchase: record.totalPurchase ?? null } : {}),
     products: safeProducts,
     client: {
       name: 'Confidentiel',
@@ -346,9 +377,9 @@ export function sanitizeRecordForPartner(
       email: '',
       phone: '',
       billingAddress: '',
-      shippingAddress: partnerRole === 'transitaire' ? record.client?.shippingAddress || '' : '',
+      shippingAddress: record.client?.shippingAddress || record.deliveryAddress || '',
     },
-    readOnlyLegacy: record.readOnlyLegacy,
+    readOnlyLegacy: Boolean(record.readOnlyLegacy),
   };
 }
 
