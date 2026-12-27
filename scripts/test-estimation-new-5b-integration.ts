@@ -16,6 +16,8 @@ import {
   sanitizeRecordForClient,
   sanitizeRecordForPartner,
 } from '../src/lib/estimation-new/real-data-adapter';
+import { filterCatalogProducts } from '../src/lib/estimation-new/shared/catalogFilters';
+import { matchesStatusTab, getTabsForView } from '../src/lib/estimation-new/types/estimation';
 import {
   assertCommercialCanAccessOrder,
   OrderForbiddenError,
@@ -243,6 +245,77 @@ function runIntegrationChecks() {
   // Rental status distinction (preserved as 'rented', distinct from regular orders)
   assert.equal(mapSourceStatus('rental_orders', 'rented'), 'rented');
   assert.equal(mapSourceStatus('quotes', 'sent'), 'sent');
+
+  // 6. Legacy products field compatibility (prixDalle, price, largeurDalle, type, accessory) & configurator 4-way filters
+  const prodIndoor = mapProductToCatalog('p_in', {
+    name: 'Dalle P2.6 Indoor',
+    type: ['indoor'],
+    dimensionsEnabled: true,
+    largeurDalle: 50,
+    hauteurDalle: 50,
+    prixDalle: 180,
+    prixLocationJour: 35,
+    images: ['https://cdn.example/p26.jpg'],
+  });
+  const prodOutdoor = mapProductToCatalog('p_out', {
+    name: 'Dalle P3.9 Outdoor',
+    type: 'outdoor',
+    dimensionsEnabled: true,
+    tileWidth: 50,
+    tileHeight: 100,
+    price: 1650,
+    screenType: 'curved',
+  });
+  const prodAccessory = mapProductToCatalog('p_acc', {
+    name: 'Processeur Novastar VX1000',
+    category: 'processeur',
+    isAccessory: true,
+    price: 890,
+  });
+
+  assert.equal(prodIndoor.salePriceHT, 180);
+  assert.equal(prodIndoor.rentalPricePerDay, 35);
+  assert.equal(prodIndoor.widthMm, 500);
+  assert.equal(prodIndoor.imageUrl, 'https://cdn.example/p26.jpg');
+  assert.deepEqual(prodIndoor.environments, ['interieur']);
+  assert.deepEqual(prodIndoor.compatibleShapes, ['plat', 'incurve', '360']);
+
+  assert.equal(prodOutdoor.salePriceHT, 1650);
+  assert.deepEqual(prodOutdoor.environments, ['exterieur']);
+  assert.deepEqual(prodOutdoor.compatibleShapes, ['incurve']);
+
+  assert.equal(prodAccessory.category, 'processeur');
+
+  const fullCatalog = [prodIndoor, prodOutdoor, prodAccessory];
+  assert.equal(
+    filterCatalogProducts(fullCatalog, { kind: 'ecran', environment: 'interieur', shape: 'plat' }).length,
+    1
+  );
+  assert.equal(
+    filterCatalogProducts(fullCatalog, { kind: 'ecran', environment: 'interieur', shape: 'incurve' }).length,
+    1
+  );
+  assert.equal(
+    filterCatalogProducts(fullCatalog, { kind: 'ecran', environment: 'exterieur', shape: 'incurve' }).length,
+    1
+  );
+  assert.equal(
+    filterCatalogProducts(fullCatalog, { kind: 'ecran', environment: 'exterieur', shape: 'plat' }).length,
+    0
+  );
+  assert.equal(
+    filterCatalogProducts(fullCatalog, { kind: 'accessoire', environment: null, shape: null }).length,
+    1
+  );
+
+  // Legacy 'sent' appears in 'en_attente' tab; legacy 'rented' appears in 'loue' tab
+  const venteTabs = getTabsForView('admin', 'vente');
+  const enAttenteTab = venteTabs.find((t) => t.id === 'en_attente')!;
+  assert.equal(matchesStatusTab({ ...legacyQuote, status: 'sent' } as any, enAttenteTab), true);
+
+  const locTabs = getTabsForView('admin', 'location');
+  const loueTab = locTabs.find((t) => t.id === 'loue')!;
+  assert.equal(matchesStatusTab({ ...legacyQuote, mode: 'location', status: 'rented' } as any, loueTab), true);
 
   console.log('ALL_5B_INTEGRATION_TESTS_PASSED');
 }

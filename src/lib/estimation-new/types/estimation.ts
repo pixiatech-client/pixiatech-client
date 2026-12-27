@@ -1538,6 +1538,13 @@ export function matchesStatusTab(est: Estimation, tab: TabDefinition): boolean {
       est.status === 'livraison_client'
     );
   }
+  const statusStr = String(est.status || '');
+  if (statusStr === 'sent' && tab.statuses.includes('en_attente')) {
+    return true;
+  }
+  if (statusStr === 'rented' && tab.statuses.includes('loue')) {
+    return true;
+  }
   return tab.statuses.includes(est.status);
 }
 

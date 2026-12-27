@@ -50,7 +50,9 @@ import {
   getSalesRepByName,
   makeCustomerActor,
   setRealCatalogProducts,
+  setRealSuppliers,
 } from '@/lib/estimation-new/catalog';
+import { setRealForwarders } from '@/lib/estimation-new/shared/forwarders';
 import {
   CUSTOMER_ACCESS_LABELS,
   DEFAULT_FILTERS,
@@ -566,6 +568,7 @@ export function EstimationDashboard({
   const [initialBundle] = useState<InitialBundle>(loadInitialBundle);
   const [estimations, setEstimations] = useState<Estimation[]>(initialBundle.estimations);
   const [customers, setCustomers] = useState<Customer[]>(initialBundle.customers);
+  const [catalogVersion, setCatalogVersion] = useState(0);
   const [notifications, setNotifications] = useState<AppNotification[]>(initialBundle.notifications);
   const [settings, setSettings] = useState<PixiaTechSettings>(initialBundle.settings);
   const [auditLog, setAuditLog] = useState<AuditLogEntry[]>(initialBundle.auditLog);
@@ -1507,8 +1510,57 @@ export function EstimationDashboard({
               .then((r) => (r.ok ? r.json() : null))
               .catch(() => null),
           ]);
-          if (refRes && Array.isArray(refRes.products)) {
-            setRealCatalogProducts(refRes.products);
+          if (refRes) {
+            if (Array.isArray(refRes.products)) {
+              setRealCatalogProducts(refRes.products);
+              setCatalogVersion((v) => v + 1);
+            }
+            if (Array.isArray(refRes.suppliers)) {
+              setRealSuppliers(
+                refRes.suppliers.map((s: any) => ({
+                  id: String(s.id),
+                  name: String(s.name || s.id),
+                  contactName: String(s.name || s.id),
+                  email: String(s.email || ''),
+                  phone: '',
+                  city: String(s.city || ''),
+                  country: 'France',
+                  leadTimeDays: 5,
+                })),
+              );
+            }
+            if (Array.isArray(refRes.forwarders)) {
+              setRealForwarders(
+                refRes.forwarders.map((f: any) => ({
+                  id: String(f.id),
+                  name: String(f.name || f.id),
+                  city: String(f.city || ''),
+                  country: 'France',
+                  contactName: String(f.name || f.id),
+                  email: String(f.email || ''),
+                  phone: '',
+                  specialties: 'Transport LED',
+                })),
+              );
+            }
+            if (Array.isArray(refRes.clients) && refRes.clients.length > 0 && !cancelled) {
+              const mappedClients: Customer[] = refRes.clients.map((c: any) => ({
+                id: String(c.id),
+                name: String(c.name || c.email || c.id),
+                company: String(c.company || ''),
+                email: String(c.email || ''),
+                phone: String(c.phone || ''),
+                billingAddress: String(c.city || ''),
+                shippingAddress: String(c.city || ''),
+                emailVerified: true,
+                accessStatus: 'active',
+                provisionalToken: '',
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              }));
+              customersRef.current = mappedClients;
+              setCustomers(mappedClients);
+            }
           }
           if (!cancelled) mergeServerOrders(freshOrders);
         } else if (isExternalPartnerRole(actor.role)) {
@@ -9482,6 +9534,7 @@ export function EstimationDashboard({
         nextNumber={nextEstimationCode(estimations)}
         role={role}
         suppliers={SUPPLIERS}
+        catalogVersion={catalogVersion}
         settings={settings}
         showPurchasePrices={showPurchasePrices}
         nowMs={nowMs}

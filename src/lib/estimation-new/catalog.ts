@@ -35,6 +35,10 @@ export const SUPPLIERS: Supplier[] = [];
 export function setRealCatalogProducts(products: CatalogProduct[]): void {
   CATALOG_PRODUCTS.splice(0, CATALOG_PRODUCTS.length, ...products);
 }
+
+export function setRealSuppliers(suppliers: Supplier[]): void {
+  SUPPLIERS.splice(0, SUPPLIERS.length, ...suppliers);
+}
 export const ACTORS: Record<string, ActorProfile> = {
   admin: {
     id: 'admin',

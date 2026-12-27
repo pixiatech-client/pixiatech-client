@@ -11,6 +11,7 @@ import type {
 } from '@/lib/estimation-new/types/estimation';
 
 export interface RealCatalogProduct {
+  id: string;
   reference: string;
   name: string;
   specs: string;
@@ -50,18 +51,19 @@ function toIso(val: unknown): string {
 
 /**
  * Adapte un document Firestore `products` vers le catalogue du nouveau module
- * sans jamais mélanger `pricePerTile` et `salePricePerSqM`, et sans remplacer
- * un prix absent par 0.
+ * en réutilisant exactement les mêmes champs que `getProducts()` (`actions.ts`),
+ * sans mélanger `pricePerTile` et `salePricePerSqM`, et sans remplacer un prix absent par 0.
  */
 export function mapProductToCatalog(id: string, raw: Record<string, any>): RealCatalogProduct {
-  const tileWidthCm = toNumberOrNull(raw.tileWidth);
-  const tileHeightCm = toNumberOrNull(raw.tileHeight);
-  const dimensionsEnabled = Boolean(raw.dimensionsEnabled || raw.hasDimensions);
+  const tileWidthCm = toNumberOrNull(raw.largeurDalle ?? raw.tileWidth);
+  const tileHeightCm = toNumberOrNull(raw.hauteurDalle ?? raw.tileHeight);
+  const dimensionsEnabled =
+    raw.dimensionsEnabled !== undefined ? Boolean(raw.dimensionsEnabled) : Boolean(raw.hasDimensions);
 
-  const pricePerTile = toNumberOrNull(raw.pricePerTile);
-  const salePricePerSqM = toNumberOrNull(raw.salePricePerSqM);
-  const rentalPricePerDay = toNumberOrNull(raw.rentalPricePerDay);
-  const rentalPricePerHour = toNumberOrNull(raw.rentalPricePerHour);
+  const pricePerTile = toNumberOrNull(raw.prixDalle ?? raw.pricePerTile);
+  const salePricePerSqM = toNumberOrNull(raw.price ?? raw.salePricePerSqM);
+  const rentalPricePerDay = toNumberOrNull(raw.prixLocationJour ?? raw.rentalPricePerDay);
+  const rentalPricePerHour = toNumberOrNull(raw.prixLocationHeure ?? raw.rentalPricePerHour);
   const purchasePriceHT = toNumberOrNull(raw.purchasePriceHT ?? raw.purchasePrice ?? raw.costPrice);
 
   let pricingMode: RealCatalogProduct['pricingMode'] = 'unconfigured';
@@ -78,30 +80,99 @@ export function mapProductToCatalog(id: string, raw: Record<string, any>): RealC
     salePriceHT = pricePerTile;
   }
 
-  const rawTypes = Array.isArray(raw.type) ? raw.type : raw.environment ? [raw.environment] : [];
+  // Category detection: screens ('dalle') vs accessories ('accessoire', 'processeur', 'structure', 'cable', 'flightcase')
+  const rawCat = String(raw.category || raw.productType || raw.kind || '').toLowerCase();
+  const rawName = String(raw.name || '').toLowerCase();
+  let category: ProductLine['category'] = 'dalle';
+  if (rawCat.includes('processeur') || rawCat.includes('processor') || rawName.includes('novastar') || rawName.includes('processeur')) {
+    category = 'processeur';
+  } else if (rawCat.includes('structure') || rawCat.includes('totem') || rawCat.includes('bridge')) {
+    category = 'structure';
+  } else if (
+    raw.isAccessory === true ||
+    rawCat.includes('accessoire') ||
+    rawCat.includes('accessory') ||
+    rawCat.includes('cable') ||
+    rawCat.includes('câble') ||
+    rawCat.includes('flight') ||
+    rawCat.includes('case')
+  ) {
+    category = 'accessoire';
+  }
+
+  // Environments: aligned with getProducts() ('indoor', 'showcase', 'outdoor')
+  const rawTypeSource = Array.isArray(raw.type)
+    ? raw.type
+    : typeof raw.type === 'string' && raw.type
+      ? [raw.type]
+      : raw.environment
+        ? [raw.environment]
+        : Array.isArray(raw.environments)
+          ? raw.environments
+          : [];
   const environments: LedEnvironment[] = [];
-  if (rawTypes.includes('indoor') || rawTypes.includes('interieur') || rawTypes.includes('showcase') || rawTypes.includes('vitrine')) {
+  for (const entry of rawTypeSource) {
+    const val = String(entry || '').toLowerCase();
+    if (val === 'indoor' || val === 'interieur' || val === 'intérieur') {
+      if (!environments.includes('interieur')) environments.push('interieur');
+    } else if (val === 'showcase' || val === 'vitrine' || val === 'semi-exterieur' || val === 'semi_exterieur') {
+      if (!environments.includes('semi_exterieur')) environments.push('semi_exterieur');
+    } else if (val === 'outdoor' || val === 'exterieur' || val === 'extérieur') {
+      if (!environments.includes('exterieur')) environments.push('exterieur');
+    }
+  }
+  if (category === 'dalle' && environments.length === 0) {
     environments.push('interieur');
   }
-  if (rawTypes.includes('outdoor') || rawTypes.includes('exterieur')) {
-    environments.push('exterieur');
+
+  // Compatible shapes: if not restricted by screenType/compatibleShapes, allow all 3 shapes like resolveProductShapes()
+  const compatibleShapes: LedScreenShape[] = [];
+  const rawShapes = Array.isArray(raw.compatibleShapes)
+    ? raw.compatibleShapes
+    : Array.isArray(raw.shapes)
+      ? raw.shapes
+      : [];
+  for (const s of rawShapes) {
+    const val = String(s || '').toLowerCase();
+    if ((val === 'plat' || val === 'flat') && !compatibleShapes.includes('plat')) compatibleShapes.push('plat');
+    if ((val === 'incurve' || val === 'incurvé' || val === 'curved') && !compatibleShapes.includes('incurve')) compatibleShapes.push('incurve');
+    if (val === '360' && !compatibleShapes.includes('360')) compatibleShapes.push('360');
+  }
+  if (compatibleShapes.length === 0) {
+    const st = String(raw.screenType || '').toLowerCase();
+    if (st === 'curved' || st === 'incurve' || st === 'incurvé') compatibleShapes.push('incurve');
+    else if (st === '360') compatibleShapes.push('360');
+    else if (st === 'plat' || st === 'flat') compatibleShapes.push('plat');
+    else if (category === 'dalle') compatibleShapes.push('plat', 'incurve', '360');
   }
 
-  const compatibleShapes: LedScreenShape[] = [];
-  if (raw.screenType === 'curved' || raw.screenType === 'incurve') compatibleShapes.push('incurve');
-  else if (raw.screenType === '360') compatibleShapes.push('360');
-  else compatibleShapes.push('plat');
+  const rawAvailableFor = Array.isArray(raw.availableFor) ? raw.availableFor : Array.isArray(raw.mode) ? raw.mode : [];
+  const availableFor = rawAvailableFor
+    .map((m: unknown) => {
+      const val = String(m || '').toLowerCase();
+      if (val === 'vente' || val === 'sale') return 'sale';
+      if (val === 'location' || val === 'rental') return 'rental';
+      return null;
+    })
+    .filter((m): m is 'sale' | 'rental' => m === 'sale' || m === 'rental');
+
+  const resolvedImage =
+    raw.imageUrl ||
+    raw.image ||
+    (Array.isArray(raw.images) && raw.images.length > 0 ? raw.images[0] : undefined) ||
+    raw.thumbnail;
 
   return {
-    reference: String(raw.reference || id),
+    id,
+    reference: String(raw.reference || raw.sku || id),
     name: String(raw.name || 'Produit sans nom'),
     specs: [raw.pitch ? `Pitch ${raw.pitch}` : null, raw.environment || null]
       .filter(Boolean)
       .join(' · '),
-    category: 'dalle',
+    category,
     environments,
     compatibleShapes,
-    availableFor: Array.isArray(raw.availableFor) ? raw.availableFor : ['sale'],
+    availableFor: availableFor.length > 0 ? availableFor : ['sale'],
     dimensionsEnabled,
     ...(tileWidthCm ? { widthMm: Math.round(tileWidthCm * 10) } : {}),
     ...(tileHeightCm ? { heightMm: Math.round(tileHeightCm * 10) } : {}),
@@ -113,7 +184,7 @@ export function mapProductToCatalog(id: string, raw: Record<string, any>): RealC
     rentalPricePerHour,
     purchasePriceHT,
     salePriceHT,
-    ...(raw.imageUrl || raw.image ? { imageUrl: String(raw.imageUrl || raw.image) } : {}),
+    ...(resolvedImage ? { imageUrl: String(resolvedImage) } : {}),
   };
 }
 

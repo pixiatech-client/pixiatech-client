@@ -11,7 +11,11 @@ export interface Forwarder {
   preferredLanguage?: 'fr' | 'en' | 'zh';
 }
 
-export const FORWARDERS: readonly Forwarder[] = [];
+export const FORWARDERS: Forwarder[] = [];
+
+export function setRealForwarders(forwarders: Forwarder[]): void {
+  FORWARDERS.splice(0, FORWARDERS.length, ...forwarders);
+}
 
 export const FORWARDER_ID_SET: ReadonlySet<string> = new Set();
 

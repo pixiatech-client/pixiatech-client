@@ -306,6 +306,7 @@ interface EstimationDrawerProps {
   onRiskLevelObserved?: (estimationId: string, level: MarginRiskLevel) => void;
   onCustomerEnsured?: (customer: Customer, created: boolean) => void;
   onCopyLink?: (url: string, label: string) => void;
+  catalogVersion?: number;
 }
 
 function buildBlankDraft(
@@ -348,14 +349,16 @@ function buildBlankDraft(
       billingAddress: '',
       sameBillingAsShipping: true,
     },
-    products: [
-      {
-        id: makeId('pl'),
-        ...defaultProduct,
-        quantity: 8,
-        discountPercent: 0,
-      },
-    ],
+    products: defaultProduct
+      ? [
+          {
+            id: makeId('pl'),
+            ...defaultProduct,
+            quantity: 8,
+            discountPercent: 0,
+          },
+        ]
+      : [],
     globalDiscountType: 'percent',
     globalDiscountValue: 0,
     shippingFeeHT: 180,
@@ -444,6 +447,7 @@ export function EstimationDrawer({
   onRiskLevelObserved,
   onCustomerEnsured,
   onCopyLink,
+  catalogVersion = 0,
 }: EstimationDrawerProps) {
   const {lang, tl} = useAppLang();
   const [draft, setDraft] = useState<Estimation | null>(null);
@@ -539,7 +543,10 @@ export function EstimationDrawer({
     return base;
   }, [currentAssignedName]);
 
-  const effectiveCatalog = useMemo(() => getEffectiveCatalog(), [open, productUpdateTarget]);
+  const effectiveCatalog = useMemo(
+    () => getEffectiveCatalog(),
+    [open, productUpdateTarget, catalogVersion],
+  );
   const catalogAvailability = useMemo(
     () => computeCatalogAvailability(effectiveCatalog, catalogFilter),
     [effectiveCatalog, catalogFilter],
@@ -566,7 +573,10 @@ export function EstimationDrawer({
         value: p.reference,
         label: p.name,
         sublabel: `${p.reference} · ${p.specs}`,
-        meta: `${formatCurrency(p.salePriceHT)} HT`,
+        meta:
+          typeof p.salePriceHT === 'number' && Number.isFinite(p.salePriceHT)
+            ? `${formatCurrency(p.salePriceHT)} HT`
+            : 'Prix non renseigné',
         searchText: `${p.reference} ${p.name} ${p.specs} ${p.category}`,
         imageUrl: p.imageUrl,
         fallbackIcon: getCategoryIcon(p.category),
