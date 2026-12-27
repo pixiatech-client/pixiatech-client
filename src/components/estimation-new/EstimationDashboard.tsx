@@ -1412,13 +1412,16 @@ export function EstimationDashboard({
     setEstimations(nextList);
   }, []);
 
-  const replaceServerOrder = useCallback((updatedOrder: Estimation) => {
+  const replaceServerOrder = useCallback((updatedOrder: Estimation, optimisticId?: string) => {
     if (!updatedOrder || updatedOrder.redacted) return;
     const current = estimationsRef.current;
     const exists = current.some((item) => item.id === updatedOrder.id);
+    const hasOptimistic = Boolean(optimisticId && current.some((item) => item.id === optimisticId));
     const nextList = exists
       ? current.map((item) => (item.id === updatedOrder.id ? updatedOrder : item))
-      : [updatedOrder, ...current];
+      : hasOptimistic
+        ? current.map((item) => (item.id === optimisticId ? updatedOrder : item))
+        : [updatedOrder, ...current];
     suppressNextSyncRef.current = true;
     estimationsRef.current = nextList;
     setEstimations(nextList);
@@ -1511,8 +1514,24 @@ export function EstimationDashboard({
               .catch(() => null),
           ]);
           if (refRes) {
+            const specsMap: Record<string, Array<{ label: string; value: string; unit?: string }>> =
+              refRes.productSpecs && typeof refRes.productSpecs === 'object' ? refRes.productSpecs : {};
             if (Array.isArray(refRes.products)) {
-              setRealCatalogProducts(refRes.products);
+              const hydratedProducts = refRes.products.map((p: any) => {
+                const rawSpecs = specsMap[String(p.id || '')];
+                if (!rawSpecs || rawSpecs.length === 0) return p;
+                const summary = rawSpecs
+                  .filter((s) => s.label && s.value)
+                  .slice(0, 4)
+                  .map((s) => `${s.label}: ${s.value}${s.unit ? ` ${s.unit}` : ''}`)
+                  .join(' · ');
+                return {
+                  ...p,
+                  specs: p.specs && String(p.specs).trim() ? p.specs : summary,
+                  productSpecs: rawSpecs,
+                };
+              });
+              setRealCatalogProducts(hydratedProducts);
               setCatalogVersion((v) => v + 1);
             }
             if (Array.isArray(refRes.suppliers)) {
@@ -2757,14 +2776,25 @@ export function EstimationDashboard({
           quantity: p.quantity ?? 1,
         })),
         assignedSalesName: created.assignedSalesName || undefined,
+        ...(created.mode === 'location' && created.rentalPeriod
+          ? {
+              rentalStart: created.rentalPeriod.startDate,
+              rentalEnd: created.rentalPeriod.endDate,
+              rentalEventLocation: created.rentalPeriod.eventLocation || '',
+            }
+          : {}),
       })
         .then((res) => {
           if (res?.order) {
-            replaceServerOrder(res.order);
+            replaceServerOrder(res.order, created.id);
           }
         })
-        .catch(() => {
-          // Keep optimistic local draft if server catalog validation rejects unmapped custom lines
+        .catch((err) => {
+          pushToast(
+            err instanceof Error
+              ? `Sauvegarde serveur impossible (${err.message}). Brouillon conservé localement.`
+              : 'Sauvegarde serveur impossible. Brouillon conservé localement.',
+          );
         });
       return created;
     }

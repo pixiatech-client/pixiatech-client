@@ -69,7 +69,7 @@ export async function fetchCustomerVerificationStatus(params: {
   const search = new URLSearchParams();
   if (params.customerId) search.set('customerId', params.customerId);
   if (params.email) search.set('email', params.email);
-  const res = await fetch(`/api/customers/verification-status?${search.toString()}`, {
+  const res = await fetch(`/api/estimation-new/customers/verification-status?${search.toString()}`, {
     method: 'GET',
     headers: buildHeaders(false),
   });
@@ -84,7 +84,7 @@ export async function fetchCustomerByAccessToken(
 ): Promise<Customer | null> {
   const clean = accessToken.trim();
   if (!clean) return null;
-  const res = await fetch(`/api/client/by-access-token?token=${encodeURIComponent(clean)}`, {
+  const res = await fetch(`/api/estimation-new/client/by-access-token?token=${encodeURIComponent(clean)}`, {
     method: 'GET',
   });
   if (!res.ok) return null;

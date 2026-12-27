@@ -786,7 +786,7 @@ export async function fetchChecklistTemplatesFromServer(): Promise<{
   templates: ChecklistTemplatesConfig;
   canEdit: boolean;
 }> {
-  const res = await fetchWithSessionRetry('/api/settings/checklist-templates', {
+  const res = await fetchWithSessionRetry('/api/estimation-new/settings/checklist-templates', {
     method: 'GET',
   });
   if (!res.ok) {
@@ -807,7 +807,7 @@ export async function fetchChecklistTemplatesFromServer(): Promise<{
 export async function saveChecklistTemplatesOnServer(
   templates: ChecklistTemplatesConfig,
 ): Promise<{templates: ChecklistTemplatesConfig; canEdit: boolean}> {
-  const res = await fetchWithSessionRetry('/api/settings/checklist-templates', {
+  const res = await fetchWithSessionRetry('/api/estimation-new/settings/checklist-templates', {
     method: 'POST',
     jsonContentType: true,
     body: JSON.stringify({templates}),

@@ -22,7 +22,7 @@ export async function fetchServerCalls(params?: {
   if (params?.orderId) search.set('orderId', params.orderId);
   if (params?.limit) search.set('limit', String(params.limit));
   const qs = search.toString();
-  const res = await fetch(`/api/calls${qs ? `?${qs}` : ''}`, {
+  const res = await fetch(`/api/estimation-new/calls${qs ? `?${qs}` : ''}`, {
     method: 'GET',
     headers: await getAuthHeaders(false),
   });
@@ -51,7 +51,7 @@ export async function addServerCallCorrection(
   callId: string,
   text: string,
 ): Promise<CallLogEntry> {
-  const res = await fetch(`/api/calls/${encodeURIComponent(callId)}/corrections`, {
+  const res = await fetch(`/api/estimation-new/calls/${encodeURIComponent(callId)}/corrections`, {
     method: 'POST',
     headers: await getAuthHeaders(true),
     body: JSON.stringify({text}),

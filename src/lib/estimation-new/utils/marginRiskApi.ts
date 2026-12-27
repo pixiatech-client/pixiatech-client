@@ -70,7 +70,7 @@ export async function requestServerRiskApproval(
     depositValue?: number;
   },
 ): Promise<boolean> {
-  const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/risk-approval/request`, {
+  const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}/risk-approval/request`, {
     method: 'POST',
     headers: authHeaders(true),
     body: JSON.stringify(payload),
@@ -82,7 +82,7 @@ export async function decideServerRiskApproval(
   orderId: string,
   payload: {decision: 'approved' | 'rejected'; comment?: string},
 ): Promise<boolean> {
-  const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/risk-approval/decide`, {
+  const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}/risk-approval/decide`, {
     method: 'POST',
     headers: authHeaders(true),
     body: JSON.stringify(payload),

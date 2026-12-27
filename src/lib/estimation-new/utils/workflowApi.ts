@@ -83,7 +83,7 @@ export async function sendRentalExtensionAction(input: {
   extraAmountTTC?: number;
   adminNote?: string;
 }): Promise<Estimation> {
-  const res = await fetch(`/api/orders/${encodeURIComponent(input.orderId)}/rental-extension`, {
+  const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(input.orderId)}/rental-extension`, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify(input),

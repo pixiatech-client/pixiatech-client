@@ -18,6 +18,8 @@ import {
   assertCommercialCanAccessOrder,
   mutateOrderTransactionally,
 } from '@/lib/estimation-new/server/order-transaction-engine';
+import { getSmtpConfig } from '@/lib/site-web/firestore';
+import { getTransporter } from '@/lib/site-web/transport';
 
 const SETTINGS_COLLECTION = 'estimation_new_settings';
 const CALLS_COLLECTION = 'estimation_new_calls';
@@ -135,13 +137,18 @@ async function handleRequest(
       }
     }
 
-    // 1. Reference data (strictly read-only from users, products, and customers collections)
+    // 1. Reference data (strictly read-only from users, products, product_specs, settings/main, and customers collections)
     if (path === 'reference' && method === 'GET') {
-      const [usersSnap, productsSnap, customersSnap] = await Promise.all([
+      const isInternalCommercialOrAdmin = role === 'admin' || role === 'commercial';
+      const [usersSnap, productsSnap, customersSnap, specsSnap, settingsMainSnap] = await Promise.all([
         adminDb.collection('users').where('status', '==', 'approved').get(),
         adminDb.collection('products').limit(200).get(),
-        role === 'admin' || role === 'commercial'
+        isInternalCommercialOrAdmin
           ? adminDb.collection('customers').limit(300).get()
+          : Promise.resolve(null),
+        adminDb.collection('product_specs').limit(300).get(),
+        isInternalCommercialOrAdmin
+          ? adminDb.collection('settings').doc('main').get()
           : Promise.resolve(null),
       ]);
 
@@ -171,7 +178,30 @@ async function handleRequest(
         .filter((d) => !d.data()?.isHidden)
         .map((d) => sanitizeCatalogProductForRole(mapProductToCatalog(d.id, d.data() || {}), role));
 
-      const isInternalCommercialOrAdmin = role === 'admin' || role === 'commercial';
+      const productSpecs: Record<string, Array<{ label: string; value: string; unit?: string }>> = {};
+      specsSnap.docs.forEach((d) => {
+        const data = d.data() || {};
+        if (Array.isArray(data.specs)) {
+          productSpecs[d.id] = data.specs.map((s: any) => ({
+            label: String(s?.label || ''),
+            value: String(s?.value || ''),
+            ...(s?.unit ? { unit: String(s.unit) } : {}),
+          }));
+        }
+      });
+
+      const settingsMain = settingsMainSnap?.exists ? settingsMainSnap.data() || {} : {};
+      const pricingSettings = isInternalCommercialOrAdmin
+        ? {
+            taxRate:
+              typeof settingsMain?.estimationFlow?.taxRate === 'number' &&
+              Number.isFinite(settingsMain.estimationFlow.taxRate)
+                ? settingsMain.estimationFlow.taxRate
+                : 20,
+            delivery: settingsMain?.delivery ?? null,
+            labor: settingsMain?.labor ?? null,
+          }
+        : null;
 
       const clients =
         customersSnap && isInternalCommercialOrAdmin
@@ -192,6 +222,8 @@ async function handleRequest(
         suppliers: isInternalCommercialOrAdmin ? suppliers : [],
         forwarders: isInternalCommercialOrAdmin ? forwarders : [],
         products,
+        productSpecs,
+        pricingSettings,
         clients,
       });
     }
@@ -357,9 +389,74 @@ async function handleRequest(
       });
     }
 
-    // 3b. Secondary unitary order actions (transactional + audit)
+    // 3b. Send PDF by email (SMTP)
+    if (path === 'orders/send-pdf-email' && method === 'POST') {
+      if (role !== 'admin' && role !== 'commercial') {
+        return jsonError('Accès refusé.', 403);
+      }
+      const body = await req.json().catch(() => ({}));
+      const to = typeof body?.to === 'string' ? body.to.trim() : '';
+      const subject = typeof body?.subject === 'string' ? body.subject.trim() : '';
+      const message = typeof body?.message === 'string' ? body.message.trim() : '';
+      const fileName = typeof body?.fileName === 'string' ? body.fileName.trim() : 'estimation.pdf';
+      const pdfBase64 = typeof body?.pdfBase64 === 'string' ? body.pdfBase64.trim() : '';
+
+      if (!to || !subject || !pdfBase64) {
+        return jsonError('Destinataire, objet et PDF requis.', 400);
+      }
+
+      const smtpConfig = await getSmtpConfig();
+      if (!smtpConfig.enabled || !smtpConfig.host || !smtpConfig.user) {
+        return NextResponse.json(
+          {
+            ok: false,
+            code: 'MAILER_NOT_CONFIGURED',
+            error: 'Le serveur SMTP n’est pas configuré ou est désactivé.',
+          },
+          { status: 503 }
+        );
+      }
+
+      const transporter = getTransporter(smtpConfig);
+      if (!transporter) {
+        return NextResponse.json(
+          {
+            ok: false,
+            code: 'MAILER_NOT_CONFIGURED',
+            error: 'Impossible d’initialiser le transporteur SMTP.',
+          },
+          { status: 503 }
+        );
+      }
+
+      const pdfBuffer = Buffer.from(pdfBase64.replace(/^data:application\/pdf;base64,/, ''), 'base64');
+      await transporter.sendMail({
+        from: smtpConfig.fromEmail || smtpConfig.user,
+        to,
+        subject,
+        text: message || 'Veuillez trouver votre estimation en pièce jointe.',
+        attachments: [
+          {
+            filename: fileName.endsWith('.pdf') ? fileName : `${fileName}.pdf`,
+            content: pdfBuffer,
+            contentType: 'application/pdf',
+          },
+        ],
+      });
+
+      return NextResponse.json({
+        ok: true,
+        deliveryMode: 'email',
+        sentTo: to,
+        fileName,
+        byteLength: pdfBuffer.length,
+        sentAt: new Date().toISOString(),
+      });
+    }
+
+    // 3c. Secondary unitary order actions (transactional + audit)
     const orderActionMatch = path.match(
-      /^orders\/([^/]+)\/(balance-request|deliver-anyway|delivery-code\/request|delivery-code\/verify|arrival-issue|commercial-read|transmit|permissions|launch-delivery|declare-payment|payment-status|payment-not-received|transfer-request|transfer-decision)$/
+      /^orders\/([^/]+)\/(balance-request|deliver-anyway|delivery-code\/request|delivery-code\/verify|arrival-issue|commercial-read|transmit|permissions|launch-delivery|declare-payment|payment-status|payment-not-received|transfer-request|transfer-decision|rental-extension|risk-approval\/request|risk-approval\/decide)$/
     );
     if (orderActionMatch && (method === 'POST' || method === 'PATCH')) {
       const orderId = decodeURIComponent(orderActionMatch[1]);
@@ -450,10 +547,76 @@ async function handleRequest(
                 changedFields: ['arrivalIssueActive'],
               };
             }
-            if (subAction === 'payment-status' || subAction === 'payment-not-received' || subAction === 'transfer-decision') {
+            if (subAction === 'payment-status' || subAction === 'payment-not-received' || subAction === 'transfer-decision' || subAction === 'risk-approval/decide') {
               if (role !== 'admin') {
                 throw new AuthError('Action réservée à l’administrateur.', 403);
               }
+            }
+            if (subAction === 'risk-approval/request') {
+              return {
+                updates: {
+                  riskApprovalStatus: 'pending_admin',
+                  riskApprovalRequest: {
+                    area: body?.area ?? 'les_deux',
+                    riskLevel: body?.riskLevel ?? 'eleve',
+                    note: typeof body?.note === 'string' ? body.note.trim() : '',
+                    requestedBy: user.uid,
+                    requestedAt: new Date().toISOString(),
+                  },
+                },
+                changedFields: ['riskApprovalStatus', 'riskApprovalRequest'],
+              };
+            }
+            if (subAction === 'risk-approval/decide') {
+              const decision = body?.decision === 'approved' ? 'approved' : 'rejected';
+              return {
+                updates: {
+                  riskApprovalStatus: decision,
+                  riskApprovalDecision: {
+                    decision,
+                    comment: typeof body?.comment === 'string' ? body.comment.trim() : '',
+                    decidedBy: user.uid,
+                    decidedAt: new Date().toISOString(),
+                  },
+                },
+                changedFields: ['riskApprovalStatus', 'riskApprovalDecision'],
+              };
+            }
+            if (subAction === 'rental-extension') {
+              const extAction = typeof body?.action === 'string' ? body.action : 'request';
+              const adminOnlyExt = ['approve', 'reject', 'validate_payment', 'refuse_payment', 'revalidate_manual'];
+              if (adminOnlyExt.includes(extAction) && role !== 'admin') {
+                throw new AuthError('Action de prolongation réservée à l’administrateur.', 403);
+              }
+              const existingExts = Array.isArray(current.rentalExtensions) ? [...current.rentalExtensions] : [];
+              const nowStr = new Date().toISOString();
+              if (extAction === 'request') {
+                existingExts.push({
+                  id: `ext-${Date.now().toString(36)}`,
+                  status: 'pending_admin',
+                  requestedEndDate: typeof body?.requestedEndDate === 'string' ? body.requestedEndDate : '',
+                  requestedEndTime: typeof body?.requestedEndTime === 'string' ? body.requestedEndTime : '',
+                  extraDays: Number(body?.extraDays) || 1,
+                  extraAmountHT: Number(body?.extraAmountHT) || 0,
+                  extraAmountTTC: Number(body?.extraAmountTTC) || 0,
+                  requestedBy: user.uid,
+                  requestedAt: nowStr,
+                });
+              } else if (typeof body?.extensionId === 'string') {
+                const idx = existingExts.findIndex((x: any) => x?.id === body.extensionId);
+                if (idx >= 0) {
+                  existingExts[idx] = {
+                    ...existingExts[idx],
+                    status: extAction,
+                    adminNote: typeof body?.adminNote === 'string' ? body.adminNote : existingExts[idx]?.adminNote,
+                    updatedAt: nowStr,
+                  };
+                }
+              }
+              return {
+                updates: { rentalExtensions: existingExts },
+                changedFields: ['rentalExtensions'],
+              };
             }
             return {
               updates: { lastAction: subAction, lastActionAt: FieldValue.serverTimestamp() },
@@ -519,6 +682,111 @@ async function handleRequest(
       });
     }
 
+    if (path === 'customers/send-verification-link' && method === 'POST') {
+      if (role !== 'admin' && role !== 'commercial') {
+        return jsonError('Accès refusé.', 403);
+      }
+      const body = await req.json().catch(() => ({}));
+      const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+      if (!email) {
+        return jsonError('Adresse e-mail requise.', 400);
+      }
+      const nowIso = new Date().toISOString();
+      const existingSnap = await adminDb
+        .collection('customers')
+        .where('email', '==', email)
+        .limit(1)
+        .get();
+      let customerId = '';
+      let existingData: Record<string, any> = {};
+      if (!existingSnap.empty) {
+        customerId = existingSnap.docs[0].id;
+        existingData = existingSnap.docs[0].data() || {};
+      } else {
+        const createdRef = await adminDb.collection('customers').add({
+          email,
+          displayName: typeof body?.name === 'string' ? body.name.trim() : '',
+          companyName: typeof body?.company === 'string' ? body.company.trim() : '',
+          phone: typeof body?.phone === 'string' ? body.phone.trim() : '',
+          city: typeof body?.address === 'string' ? body.address.trim() : '',
+          emailVerified: false,
+          createdAt: FieldValue.serverTimestamp(),
+        });
+        customerId = createdRef.id;
+      }
+
+      const portalUrl = '/mon-compte';
+      const smtpConfig = await getSmtpConfig();
+      let emailSent = false;
+      if (smtpConfig.enabled && smtpConfig.host && smtpConfig.user) {
+        const transporter = getTransporter(smtpConfig);
+        if (transporter) {
+          try {
+            await transporter.sendMail({
+              from: smtpConfig.fromEmail || smtpConfig.user,
+              to: email,
+              subject: 'Votre accès espace client PixiaTech',
+              text: `Bonjour,\n\nVotre espace client PixiaTech est accessible à l’adresse : ${portalUrl}\n`,
+            });
+            emailSent = true;
+          } catch {
+            emailSent = false;
+          }
+        }
+      }
+
+      return NextResponse.json({
+        ok: true,
+        customer: {
+          id: customerId,
+          name: String(existingData.displayName || body?.name || email),
+          company: String(existingData.companyName || body?.company || ''),
+          email,
+          phone: String(existingData.phone || body?.phone || ''),
+          billingAddress: String(existingData.city || body?.billingAddress || ''),
+          shippingAddress: String(existingData.city || body?.address || ''),
+          emailVerified: Boolean(existingData.emailVerified),
+          accessStatus: 'active',
+          provisionalToken: '',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+        customerCreated: existingSnap.empty,
+        alreadyVerified: Boolean(existingData.emailVerified),
+        emailSent,
+        deliveryMode: emailSent ? 'smtp' : 'manual_link',
+        verificationUrl: portalUrl,
+        portalUrl,
+      });
+    }
+
+    if (path === 'customers/verification-status' && method === 'GET') {
+      if (role !== 'admin' && role !== 'commercial') {
+        return jsonError('Accès refusé.', 403);
+      }
+      const customerId = req.nextUrl.searchParams.get('customerId')?.trim() || '';
+      const email = req.nextUrl.searchParams.get('email')?.trim().toLowerCase() || '';
+      let docSnap: FirebaseFirestore.DocumentSnapshot | null = null;
+      if (customerId) {
+        const s = await adminDb.collection('customers').doc(customerId).get();
+        if (s.exists) docSnap = s;
+      } else if (email) {
+        const q = await adminDb.collection('customers').where('email', '==', email).limit(1).get();
+        if (!q.empty) docSnap = q.docs[0];
+      }
+      if (!docSnap) {
+        return NextResponse.json({ found: false, emailVerified: false });
+      }
+      const c = docSnap.data() || {};
+      return NextResponse.json({
+        found: true,
+        customerId: docSnap.id,
+        emailVerified: Boolean(c.emailVerified),
+        accessStatus: 'active',
+        portalUrl: '/mon-compte',
+      });
+    }
+
     // 4. Settings (permissions, general, arrival-issue, email-templates, margin-settings, tracking-presets)
     if (
       path === 'settings/permissions' ||
@@ -548,7 +816,7 @@ async function handleRequest(
       }
     }
 
-    // 5. Calls
+    // 5. Calls & Corrections
     if (path === 'calls') {
       if (role !== 'admin' && role !== 'commercial') {
         return jsonError('Accès refusé.', 403);
@@ -559,13 +827,48 @@ async function handleRequest(
       }
       if (method === 'POST') {
         const body = await req.json().catch(() => ({}));
-        const docRef = await adminDb.collection(CALLS_COLLECTION).add({
+        const nowIso = new Date().toISOString();
+        const docPayload = {
           ...body,
           createdBy: user.uid,
+          createdAtIso: nowIso,
           createdAt: FieldValue.serverTimestamp(),
+        };
+        const docRef = await adminDb.collection(CALLS_COLLECTION).add(docPayload);
+        return NextResponse.json({
+          ok: true,
+          id: docRef.id,
+          call: { id: docRef.id, ...body, createdBy: user.uid, createdAt: nowIso },
         });
-        return NextResponse.json({ ok: true, id: docRef.id });
       }
+    }
+
+    const callCorrectionMatch = path.match(/^calls\/([^/]+)\/corrections$/);
+    if (callCorrectionMatch && method === 'POST') {
+      if (role !== 'admin' && role !== 'commercial') {
+        return jsonError('Accès refusé.', 403);
+      }
+      const callId = decodeURIComponent(callCorrectionMatch[1]);
+      const body = await req.json().catch(() => ({}));
+      const text = typeof body?.text === 'string' ? body.text.trim() : '';
+      if (!text) return jsonError('Texte de correction requis.', 400);
+      const callRef = adminDb.collection(CALLS_COLLECTION).doc(callId);
+      const snap = await callRef.get();
+      if (!snap.exists) return jsonError('Appel introuvable.', 404);
+      const existing = snap.data() || {};
+      const corrections = Array.isArray(existing.corrections) ? [...existing.corrections] : [];
+      corrections.push({
+        id: `corr-${Date.now().toString(36)}`,
+        text,
+        authorId: user.uid,
+        authorName: user.displayName || user.email || user.uid,
+        createdAt: new Date().toISOString(),
+      });
+      await callRef.update({ corrections, updatedAt: FieldValue.serverTimestamp() });
+      return NextResponse.json({
+        ok: true,
+        call: { id: snap.id, ...existing, corrections },
+      });
     }
 
     // 6. Devices / Notifications
