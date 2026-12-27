@@ -303,24 +303,53 @@ export function mapLegacyRecordToEstimation(
         ]
       : [];
 
-  const products = rawProducts.map((p: any, idx: number) => ({
-    id: String(p?.id || p?.productId || `${id}-line-${idx}`),
-    reference: String(p?.reference || p?.productId || ''),
-    name: String(p?.name || p?.productName || 'Produit'),
-    category: 'dalle',
-    specs: '',
-    quantity: Number(p?.quantity || 1),
-    purchasePriceHT: toNumberOrNull(p?.purchasePriceHT ?? p?.purchasePrice),
-    salePriceHT: toNumberOrNull(p?.salePriceHT ?? p?.price ?? p?.unitPrice ?? p?.lineTotal),
-  }));
+  const products = rawProducts.map((p: any, idx: number) => {
+    const qty = Number(p?.quantity || 1);
+    const widthM = toNumberOrNull(p?.widthM ?? p?.width);
+    const heightM = toNumberOrNull(p?.heightM ?? p?.height);
+    const lineTotal = toNumberOrNull(p?.lineTotal);
+    const unitSale = toNumberOrNull(p?.salePriceHT ?? p?.price ?? p?.unitPrice);
+    const resolvedSalePriceHT = unitSale ?? (lineTotal !== null && qty > 0 ? Math.round((lineTotal / qty) * 100) / 100 : null);
+    return {
+      id: String(p?.id || p?.productId || `${id}-line-${idx}`),
+      reference: String(p?.reference || p?.productId || ''),
+      name: String(p?.name || p?.productName || 'Produit'),
+      category: 'dalle' as const,
+      specs: '',
+      quantity: qty,
+      ...(widthM !== null ? { widthMm: Math.round(widthM * 1000), widthM } : {}),
+      ...(heightM !== null ? { heightMm: Math.round(heightM * 1000), heightM } : {}),
+      purchasePriceHT: toNumberOrNull(p?.purchasePriceHT ?? p?.purchasePrice),
+      salePriceHT: resolvedSalePriceHT,
+    };
+  });
 
+  const rawClient = raw.client && typeof raw.client === 'object' ? raw.client : {};
   const clientName = String(
-    raw.clientName ||
+    rawClient.representative ||
+      rawClient.name ||
+      raw.clientName ||
       raw.customerName ||
       raw.renterRepresentative ||
       [raw.firstName, raw.lastName].filter(Boolean).join(' ') ||
+      rawClient.companyName ||
       raw.companyName ||
       'Client'
+  );
+  const clientCompany = String(
+    rawClient.companyName || rawClient.company || raw.companyName || raw.customerCompany || raw.renterCompany || ''
+  );
+  const clientEmail = String(
+    rawClient.email || raw.email || raw.customerEmail || raw.renterEmail || ''
+  );
+  const clientPhone = String(
+    rawClient.phone || raw.phone || raw.customerPhone || raw.renterPhone || ''
+  );
+  const clientBillingAddress = String(
+    rawClient.address || rawClient.billingAddress || raw.address || raw.customerAddress || raw.renterAddress || ''
+  );
+  const clientShippingAddress = String(
+    rawClient.shippingAddress || raw.shippingAddress || clientBillingAddress
   );
 
   return {
@@ -359,13 +388,15 @@ export function mapLegacyRecordToEstimation(
     totalTTC: toNumberOrNull(raw.totalClient ?? raw.totalQuote ?? raw.totalAmount ?? raw.amountPaid),
     totalClient: toNumberOrNull(raw.totalClient ?? raw.totalQuote ?? raw.totalAmount ?? raw.amountPaid),
     totalPurchase: toNumberOrNull(raw.totalPurchase),
+    ...(toNumberOrNull(raw.deliveryCost) !== null ? { deliveryCost: toNumberOrNull(raw.deliveryCost) } : {}),
+    ...(toNumberOrNull(raw.installationCost) !== null ? { installationCost: toNumberOrNull(raw.installationCost) } : {}),
     client: {
       name: clientName,
-      company: String(raw.companyName || raw.customerCompany || raw.renterCompany || ''),
-      email: String(raw.email || raw.customerEmail || raw.renterEmail || ''),
-      phone: String(raw.phone || raw.customerPhone || raw.renterPhone || ''),
-      billingAddress: String(raw.address || raw.customerAddress || raw.renterAddress || ''),
-      shippingAddress: String(raw.shippingAddress || raw.address || raw.customerAddress || raw.renterAddress || ''),
+      company: clientCompany,
+      email: clientEmail,
+      phone: clientPhone,
+      billingAddress: clientBillingAddress,
+      shippingAddress: clientShippingAddress,
     },
     products,
     readOnlyLegacy: true,

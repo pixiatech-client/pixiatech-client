@@ -186,6 +186,7 @@ export async function assignForwarderOnServer(
 export async function fetchServerOrders(): Promise<Estimation[]> {
   const res = await fetch('/api/estimation-new/orders', {
     method: 'GET',
+    credentials: 'same-origin',
     headers: activeSessionToken ? {Authorization: `Bearer ${activeSessionToken}`} : {},
   });
   if (!res.ok) {
@@ -198,6 +199,7 @@ export async function fetchServerOrders(): Promise<Estimation[]> {
 export async function fetchServerOrderById(orderId: string): Promise<Estimation> {
   const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}`, {
     method: 'GET',
+    credentials: 'same-origin',
     headers: activeSessionToken ? {Authorization: `Bearer ${activeSessionToken}`} : {},
   });
   if (!res.ok) {

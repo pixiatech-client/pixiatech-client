@@ -1589,8 +1589,14 @@ export function EstimationDashboard({
             setExternalOrders(filtered);
           }
         }
-      } catch {
-        // Retried automatically on next action or role switch
+      } catch (err) {
+        if (!cancelled) {
+          pushToast(
+            err instanceof Error
+              ? `Impossible de charger les dossiers serveur : ${err.message}`
+              : 'Impossible de charger les dossiers serveur.',
+          );
+        }
       } finally {
         if (!cancelled) hasInitialSyncRef.current = true;
       }
