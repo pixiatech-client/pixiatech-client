@@ -1,6 +1,7 @@
 'use client';
 
-import { EstimationDashboard } from './_components/estimation/pages/EstimationDashboard';
+import { EstimationDashboard as LegacyEstimationDashboard } from './_components/estimation/pages/EstimationDashboard';
+import { EstimationDashboard as NewEstimationDashboard } from '@/components/estimation-new/EstimationDashboard';
 import { useUser } from '@/firebase';
 import { useRolePreview } from '@/contexts/RolePreviewContext';
 
@@ -17,5 +18,21 @@ export default function AdminQuoteRequestsPage() {
       ? assistanceSession.targetName
       : userProfile?.displayName;
 
-  return <EstimationDashboard userRole={userRole} userId={effectiveUserId} userName={effectiveUserName} />;
+  if (userRole === 'fournisseur') {
+    return (
+      <NewEstimationDashboard
+        initialRole="fournisseur"
+        initialUserId={effectiveUserId}
+        initialUserName={effectiveUserName}
+      />
+    );
+  }
+
+  return (
+    <LegacyEstimationDashboard
+      userRole={userRole}
+      userId={effectiveUserId}
+      userName={effectiveUserName}
+    />
+  );
 }

@@ -119,6 +119,38 @@ const SidebarContentWrapper = ({ children, pageTitle, pageSubtitle, headerColor,
   const pathname = usePathname();
   const router = useRouter();
   const isSiteWeb = pathname.startsWith('/admin/site-web');
+  const isEstimationNewRoute = Boolean(pathname?.startsWith(ESTIMATION_NEW_ROUTE));
+  const [estimationNewTheme, setEstimationNewTheme] = useState<'dark' | 'light'>('dark');
+
+  useEffect(() => {
+    if (!isEstimationNewRoute) return;
+    try {
+      const saved = window.localStorage.getItem('estimation-new-theme-v1');
+      setEstimationNewTheme(saved === 'light' ? 'light' : 'dark');
+    } catch {
+      setEstimationNewTheme('dark');
+    }
+    const onThemeChange = (e: Event) => {
+      const next = (e as CustomEvent<{ theme?: string }>)?.detail?.theme;
+      if (next === 'light' || next === 'dark') {
+        setEstimationNewTheme(next);
+      }
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'estimation-new-theme-v1') {
+        setEstimationNewTheme(e.newValue === 'light' ? 'light' : 'dark');
+      }
+    };
+    window.addEventListener('estimation-new-theme-change', onThemeChange);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('estimation-new-theme-change', onThemeChange);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [isEstimationNewRoute]);
+
+  const isEstimationNewDark = isEstimationNewRoute && estimationNewTheme === 'dark';
+  const isEstimationNewLight = isEstimationNewRoute && estimationNewTheme === 'light';
 
   // Prefetch both module roots so switching is instant
   useEffect(() => {
@@ -453,14 +485,23 @@ const SidebarContentWrapper = ({ children, pageTitle, pageSubtitle, headerColor,
 
       <div id="admin-main-scroll" className={cn(
         "flex-1 flex flex-col overflow-y-auto custom-scrollbar relative",
-        pathname?.startsWith('/admin/site-web/showreel') ? "bg-[#09090B]" : ""
+        pathname?.startsWith('/admin/site-web/showreel')
+          ? "bg-[#09090B]"
+          : isEstimationNewDark
+            ? "bg-[#050507] text-[#f2f1f5]"
+            : isEstimationNewLight
+              ? "bg-[#f2f3f7] text-[#111218]"
+              : ""
       )}>
         <header className={cn(
-          "px-4 py-4 md:px-8 border-b border-white/5 backdrop-blur-md sticky top-0 z-[40]",
-          "bg-theme-nav-bg text-theme-nav-text",
-          "bg-gradient-to-br flex-shrink-0"
+          "px-4 py-4 md:px-8 border-b backdrop-blur-md sticky top-0 flex-shrink-0",
+          isEstimationNewDark
+            ? "z-[60] estimation-new-header estimation-new-header--dark bg-[#050507]/95 text-[#f2f1f5] border-white/10"
+            : isEstimationNewLight
+              ? "z-[60] estimation-new-header estimation-new-header--light bg-[#f2f3f7]/95 text-[#111218] border-slate-900/10"
+              : "z-[40] border-white/5 bg-theme-nav-bg text-theme-nav-text bg-gradient-to-br"
         )}>
-          <div className="absolute inset-0 bg-white/10 -z-10" />
+          <div className={cn("absolute inset-0 -z-10", isEstimationNewDark ? "bg-black/40" : isEstimationNewLight ? "bg-white/40" : "bg-white/10")} />
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-4 flex-grow">
               {sidebarState === 'hidden' && (
@@ -508,12 +549,12 @@ const SidebarContentWrapper = ({ children, pageTitle, pageSubtitle, headerColor,
               <div>
                 <h1 className={cn(
                   "text-3xl font-bold tracking-tight leading-tight transition-colors duration-200 hidden md:block"
-                )} style={{ color: 'var(--theme-nav-text)' }}>
+                )} style={{ color: isEstimationNewDark ? '#f2f1f5' : isEstimationNewLight ? '#111218' : 'var(--theme-nav-text)' }}>
                   {pageTitle}
                 </h1>
                 <p className={cn(
                   "mt-1 text-sm hidden md:block",
-                  "text-slate-500"
+                  isEstimationNewDark ? "text-zinc-400" : isEstimationNewLight ? "text-slate-600" : "text-slate-500"
                 )}>
                   {pageSubtitle}
                 </p>
@@ -800,9 +841,13 @@ const SidebarContentWrapper = ({ children, pageTitle, pageSubtitle, headerColor,
           "min-h-0",
           pathname?.startsWith('/admin/site-web/showreel')
             ? "flex-1 p-0 bg-[#09090B]"
-            : pathname === '/admin/messages'
-              ? "h-[calc(100dvh-88px)] overflow-hidden p-4 md:p-6 w-full bg-theme-app"
-              : "flex-1 px-4 py-4 md:px-6 md:py-6 bg-theme-app"
+            : isEstimationNewDark
+              ? "flex-1 flex flex-col p-0 w-full bg-[#050507]"
+              : isEstimationNewLight
+                ? "flex-1 flex flex-col p-0 w-full bg-[#f2f3f7]"
+                : pathname === '/admin/messages'
+                  ? "h-[calc(100dvh-88px)] overflow-hidden p-4 md:p-6 w-full bg-theme-app"
+                  : "flex-1 px-4 py-4 md:px-6 md:py-6 bg-theme-app"
         )}>
           {children}
         </main>
@@ -866,7 +911,9 @@ const SidebarContentWrapper = ({ children, pageTitle, pageSubtitle, headerColor,
               className={cn(
                 "fixed left-0 right-0 bottom-0 z-[101] rounded-t-[32px] p-6 pb-12 shadow-2xl overflow-hidden",
                 "bg-white border-t border-gray-100",
-                "md:absolute md:inset-auto md:right-6 md:top-24 md:bottom-auto md:w-72 md:rounded-[24px] md:p-0 md:pb-0 md:shadow-[0_20px_50px_rgba(0,0,0,0.2)] md:border md:border-gray-200/50 md:z-[101] md:backdrop-blur-none"
+                "md:absolute md:inset-auto md:right-6 md:top-24 md:bottom-auto md:w-72 md:rounded-[24px] md:p-0 md:pb-0 md:shadow-[0_20px_50px_rgba(0,0,0,0.2)] md:border md:border-gray-200/50 md:z-[101] md:backdrop-blur-none",
+                isEstimationNewDark && "estimation-new-profile-menu estimation-new-profile-menu--dark",
+                isEstimationNewLight && "estimation-new-profile-menu estimation-new-profile-menu--light"
               )}
             >
               <div className="absolute inset-0 bg-white -z-10" />

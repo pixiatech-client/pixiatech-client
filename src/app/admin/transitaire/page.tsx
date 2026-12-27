@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import { AuthError, requireSession } from '@/lib/auth-guards';
 import { isTransitaireRole } from '@/lib/estimation-new/transitaire-service';
-import { TransitaireDashboard } from '@/app/admin/_components/dashboard-new/TransitaireDashboard';
+import { TransitaireWorkspace } from './TransitaireWorkspace';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,7 +26,8 @@ export default async function AdminTransitairePage() {
   }
 
   return (
-    <TransitaireDashboard
+    <TransitaireWorkspace
+      userId={user.uid}
       userName={user.displayName}
       userAvatar={user.photoURL}
     />
