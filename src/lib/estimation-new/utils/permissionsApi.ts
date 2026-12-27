@@ -520,7 +520,7 @@ export async function syncServerCustomers(customers: unknown[]): Promise<void> {
 export async function fetchCustomerPortalAccess(
   customerId: string,
 ): Promise<{ok: true; customerId: string; accessStatus: string}> {
-  const res = await fetch(`/api/customers/${encodeURIComponent(customerId)}/portal`, {
+  const res = await fetch(`/api/estimation-new/customers/${encodeURIComponent(customerId)}/portal`, {
     method: 'GET',
     headers: activeSessionToken ? {Authorization: `Bearer ${activeSessionToken}`} : {},
   });
@@ -535,7 +535,7 @@ export async function fetchCustomerPortalAccess(
 export async function fetchCustomerLink(
   customerId: string,
 ): Promise<{customerId: string; accessStatus: string; link: string; token: string}> {
-  const res = await fetch(`/api/customers/${encodeURIComponent(customerId)}/link`, {
+  const res = await fetch(`/api/estimation-new/customers/${encodeURIComponent(customerId)}/link`, {
     method: 'GET',
     headers: activeSessionToken ? {Authorization: `Bearer ${activeSessionToken}`} : {},
   });
@@ -864,7 +864,7 @@ export async function sendBalanceRequestOnServer(
   paymentUrl: string;
   amountTTC: number;
 }> {
-  const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/balance-request`, {
+  const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}/balance-request`, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify(payload),
@@ -891,7 +891,7 @@ export async function applyDeliverAnywayOnServer(
     deadlineDate: string;
   },
 ): Promise<{order: Estimation; status: 'approved' | 'pending_admin' | 'rejected'}> {
-  const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/deliver-anyway`, {
+  const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}/deliver-anyway`, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify(payload),
@@ -915,7 +915,7 @@ export async function requestClientDeliveryCodeOnServer(
   sentAt: string;
   clientCode: string;
 }> {
-  const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/delivery-code/request`, {
+  const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}/delivery-code/request`, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify({}),
@@ -943,7 +943,11 @@ export async function verifyDeliveryCodeOnServer(
   attemptsRemaining?: number;
   error?: string;
 }> {
-  const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/delivery-code/verify`, {
+  const endpoint =
+    payload.method === 'client_code'
+      ? `/api/boutique/estimation-new/orders/${encodeURIComponent(orderId)}/delivery-code/verify`
+      : `/api/estimation-new/orders/${encodeURIComponent(orderId)}/delivery-code/verify`;
+  const res = await fetch(endpoint, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify(payload),
@@ -969,7 +973,7 @@ export async function reportArrivalIssueOnServer(
   offeredSolutions: string[];
   channels: ('email' | 'sms' | 'app')[];
 }> {
-  const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/arrival-issue`, {
+  const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}/arrival-issue`, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify(payload),

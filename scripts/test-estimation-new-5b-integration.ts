@@ -8,10 +8,13 @@ import {
   RENTAL_BILLABLE_STATUSES,
 } from '../src/lib/invoices';
 import {
+  deduplicateRecords,
+  mapLegacyRecordToEstimation,
+  mapProductToCatalog,
+  mapSourceStatus,
   sanitizeCatalogProductForRole,
   sanitizeRecordForClient,
   sanitizeRecordForPartner,
-  mapProductToCatalog,
 } from '../src/lib/estimation-new/real-data-adapter';
 import {
   assertCommercialCanAccessOrder,
@@ -175,6 +178,71 @@ function runIntegrationChecks() {
       }),
     OrderValidationError
   );
+
+  // 5. Legacy historical recovery, deduplication, and coexistence
+  const legacyQuote = mapLegacyRecordToEstimation('quotes', 'q_hist_1', {
+    number: 'QUO-2025-0010',
+    status: 'sent',
+    customerId: 'cust_A',
+    assignedSalesUid: 'comm_A',
+    assignedSalesName: 'Alice',
+    supplierId: 'sup_A',
+    productName: 'Dalle P3.9',
+    quantity: 4,
+    productPrice: 250,
+    totalAmount: 1000,
+    createdAt: '2025-11-10T10:00:00.000Z',
+  });
+  assert.equal(legacyQuote.id, 'quotes:q_hist_1');
+  assert.equal(legacyQuote.status, 'sent');
+  assert.equal(legacyQuote.assignedSalesUid, 'comm_A');
+  assert.equal(legacyQuote.readOnlyLegacy, true);
+
+  // Same quote converted into a sale_order -> deduplicated so quote appears only once
+  const convertedSaleOrder = mapLegacyRecordToEstimation('sale_orders', 'so_hist_1', {
+    orderNumber: 'CMD-2025-0010',
+    quoteId: 'q_hist_1',
+    status: 'commande',
+    customerId: 'cust_A',
+    assignedSalesUid: 'comm_A',
+    assignedSalesName: 'Alice',
+    forwarderId: 'fwd_A',
+    totalAmount: 1000,
+    createdAt: '2025-11-12T10:00:00.000Z',
+  });
+  assert.equal(convertedSaleOrder.status, 'traite');
+  assert.equal(convertedSaleOrder.forwarderId, 'fwd_A');
+
+  const newEstOrder = {
+    id: 'est_new_1',
+    sourceCollection: 'estimation_new_orders',
+    reference: 'EST-2026-0001',
+    status: 'en_attente',
+    customerId: 'cust_B',
+    assignedSalesUid: 'comm_B',
+    assignedSalesName: 'Bob',
+    createdAt: '2026-12-20T10:00:00.000Z',
+  };
+
+  const mergedAll = deduplicateRecords([legacyQuote, convertedSaleOrder, newEstOrder]);
+  assert.equal(mergedAll.length, 2);
+  assert.ok(mergedAll.some((r) => r.id === 'sale_orders:so_hist_1'));
+  assert.ok(mergedAll.some((r) => r.id === 'est_new_1'));
+  assert.ok(!mergedAll.some((r) => r.id === 'quotes:q_hist_1'));
+
+  // Commercial isolation across legacy + new
+  assert.doesNotThrow(() =>
+    assertCommercialCanAccessOrder(convertedSaleOrder, { uid: 'comm_A', role: 'commercial', name: 'Alice' })
+  );
+  assert.throws(
+    () =>
+      assertCommercialCanAccessOrder(convertedSaleOrder, { uid: 'comm_B', role: 'commercial', name: 'Bob' }),
+    OrderForbiddenError
+  );
+
+  // Rental status distinction (preserved as 'rented', distinct from regular orders)
+  assert.equal(mapSourceStatus('rental_orders', 'rented'), 'rented');
+  assert.equal(mapSourceStatus('quotes', 'sent'), 'sent');
 
   console.log('ALL_5B_INTEGRATION_TESTS_PASSED');
 }

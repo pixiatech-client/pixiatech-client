@@ -265,9 +265,27 @@ export function mapLegacyRecordToEstimation(
     createdAt,
     updatedAt,
     customerId: raw.customerId ? String(raw.customerId) : undefined,
+    assignedSalesUid:
+      raw.assignedSalesUid || raw.commercialId || raw.salesUid
+        ? String(raw.assignedSalesUid || raw.commercialId || raw.salesUid)
+        : undefined,
+    assignedSalesName:
+      raw.assignedSalesName || raw.commercialName || raw.salesName
+        ? String(raw.assignedSalesName || raw.commercialName || raw.salesName)
+        : undefined,
     supplierId: raw.supplierId ? String(raw.supplierId) : undefined,
+    supplierName: raw.supplierName ? String(raw.supplierName) : undefined,
+    supplierReadyForDelivery: Boolean(raw.supplierReadyForDelivery),
+    supplierStatus: raw.supplierStatus ? String(raw.supplierStatus) : undefined,
     forwarderId: raw.forwarderId ? String(raw.forwarderId) : undefined,
+    forwarderName: raw.forwarderName ? String(raw.forwarderName) : undefined,
     trackingNumber: raw.trackingNumber ? String(raw.trackingNumber) : undefined,
+    paymentStatus: raw.paymentStatus ? String(raw.paymentStatus) : undefined,
+    paymentConfirmed: Boolean(raw.paymentConfirmed || raw.paymentStatus === 'paye'),
+    rentalStart: raw.rentalStartDate || raw.rentalStart || undefined,
+    rentalEnd: raw.rentalEndDate || raw.rentalEnd || undefined,
+    totalHT: toNumberOrNull(raw.subtotal ?? raw.totalHT),
+    totalTTC: toNumberOrNull(raw.totalClient ?? raw.totalQuote ?? raw.totalAmount ?? raw.amountPaid),
     totalClient: toNumberOrNull(raw.totalClient ?? raw.totalQuote ?? raw.totalAmount ?? raw.amountPaid),
     totalPurchase: toNumberOrNull(raw.totalPurchase),
     client: {

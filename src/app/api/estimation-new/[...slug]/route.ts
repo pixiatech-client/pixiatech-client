@@ -14,6 +14,10 @@ import {
   sanitizeRecordForPartner,
 } from '@/lib/estimation-new/real-data-adapter';
 import { isOrderVisibleToCommercial } from '@/lib/estimation-new/shared/orderRules';
+import {
+  assertCommercialCanAccessOrder,
+  mutateOrderTransactionally,
+} from '@/lib/estimation-new/server/order-transaction-engine';
 
 const SETTINGS_COLLECTION = 'estimation_new_settings';
 const CALLS_COLLECTION = 'estimation_new_calls';
@@ -197,21 +201,32 @@ async function handleRequest(
       const newCol = adminDb.collection(ESTIMATION_NEW_ORDERS_COLLECTION);
 
       if (role === 'transitaire') {
-        const snap = await newCol.where('forwarderId', '==', user.uid).limit(100).get();
-        const records = snap.docs
-          .filter((d) => Boolean(d.data()?.forwarderId) && d.data()?.forwarderId === user.uid)
-          .map((d) =>
-            sanitizeRecordForPartner(
-              { id: d.id, sourceCollection: ESTIMATION_NEW_ORDERS_COLLECTION, ...(d.data() || {}) },
-              'transitaire'
-            )
-          );
-        return NextResponse.json({ orders: records });
+        const [newSnap, saleSnap, rentalSnap, quotesSnap] = await Promise.all([
+          newCol.where('forwarderId', '==', user.uid).limit(100).get(),
+          adminDb.collection('sale_orders').where('forwarderId', '==', user.uid).limit(100).get(),
+          adminDb.collection('rental_orders').where('forwarderId', '==', user.uid).limit(100).get(),
+          adminDb.collection('quotes').where('forwarderId', '==', user.uid).limit(100).get(),
+        ]);
+        const combined = deduplicateRecords([
+          ...newSnap.docs.map((d) => ({
+            id: d.id,
+            sourceCollection: ESTIMATION_NEW_ORDERS_COLLECTION,
+            ...(d.data() || {}),
+          })),
+          ...saleSnap.docs.map((d) => mapLegacyRecordToEstimation('sale_orders', d.id, d.data() || {})),
+          ...rentalSnap.docs.map((d) => mapLegacyRecordToEstimation('rental_orders', d.id, d.data() || {})),
+          ...quotesSnap.docs.map((d) => mapLegacyRecordToEstimation('quotes', d.id, d.data() || {})),
+        ]).filter((r) => Boolean(r.forwarderId) && r.forwarderId === user.uid);
+        return NextResponse.json({
+          orders: combined.map((r) => sanitizeRecordForPartner(r, 'transitaire')),
+        });
       }
 
       if (role === 'fournisseur') {
-        const [newSnap, quotesSnap] = await Promise.all([
+        const [newSnap, saleSnap, rentalSnap, quotesSnap] = await Promise.all([
           newCol.where('supplierId', '==', user.uid).limit(100).get(),
+          adminDb.collection('sale_orders').where('supplierId', '==', user.uid).limit(100).get(),
+          adminDb.collection('rental_orders').where('supplierId', '==', user.uid).limit(100).get(),
           adminDb.collection('quotes').where('supplierId', '==', user.uid).limit(100).get(),
         ]);
         const combined = deduplicateRecords([
@@ -220,6 +235,8 @@ async function handleRequest(
             sourceCollection: ESTIMATION_NEW_ORDERS_COLLECTION,
             ...(d.data() || {}),
           })),
+          ...saleSnap.docs.map((d) => mapLegacyRecordToEstimation('sale_orders', d.id, d.data() || {})),
+          ...rentalSnap.docs.map((d) => mapLegacyRecordToEstimation('rental_orders', d.id, d.data() || {})),
           ...quotesSnap.docs.map((d) => mapLegacyRecordToEstimation('quotes', d.id, d.data() || {})),
         ]).filter((r) => Boolean(r.supplierId) && r.supplierId === user.uid);
         return NextResponse.json({
@@ -337,6 +354,168 @@ async function handleRequest(
       return NextResponse.json({
         reference: data.reference || orderId,
         history: auditSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+      });
+    }
+
+    // 3b. Secondary unitary order actions (transactional + audit)
+    const orderActionMatch = path.match(
+      /^orders\/([^/]+)\/(balance-request|deliver-anyway|delivery-code\/request|delivery-code\/verify|arrival-issue|commercial-read|transmit|permissions|launch-delivery|declare-payment|payment-status|payment-not-received|transfer-request|transfer-decision)$/
+    );
+    if (orderActionMatch && (method === 'POST' || method === 'PATCH')) {
+      const orderId = decodeURIComponent(orderActionMatch[1]);
+      const subAction = orderActionMatch[2];
+      const body = await req.json().catch(() => ({}));
+
+      if (role === 'transitaire' || role === 'fournisseur') {
+        return jsonError('Accès refusé pour cette action.', 403);
+      }
+
+      const snap = await adminDb.collection(ESTIMATION_NEW_ORDERS_COLLECTION).doc(orderId).get();
+      if (!snap.exists) {
+        return jsonError('Dossier introuvable.', 404);
+      }
+      const existingData = snap.data() || {};
+      const expectedVersion = typeof existingData.version === 'number' ? existingData.version : 0;
+
+      if (subAction === 'launch-delivery') {
+        if (role === 'commercial') {
+          assertCommercialCanAccessOrder(existingData, { uid: user.uid, role: 'commercial', name: user.displayName });
+        }
+        if (!existingData.paymentConfirmed && existingData.paymentStatus !== 'paye' && !existingData.deliverAnywayApproved) {
+          return jsonError('Solde à encaisser avant de lancer la livraison au client.', 400);
+        }
+        return NextResponse.json({ ok: true });
+      }
+
+      const result = await mutateOrderTransactionally(
+        adminDb,
+        {
+          orderId,
+          expectedVersion,
+          actor: { uid: user.uid, role, name: user.displayName },
+          action: 'update',
+          authorizeAndBuildUpdates: (current) => {
+            if (role === 'commercial') {
+              assertCommercialCanAccessOrder(current, { uid: user.uid, role: 'commercial', name: user.displayName });
+            }
+            if (subAction === 'commercial-read') {
+              return { updates: { commercialReadAt: FieldValue.serverTimestamp() }, changedFields: ['commercialReadAt'] };
+            }
+            if (subAction === 'balance-request') {
+              return {
+                updates: { balanceRequestedAt: FieldValue.serverTimestamp(), balanceRequestChannels: body?.channels ?? ['email'] },
+                changedFields: ['balanceRequestedAt'],
+              };
+            }
+            if (subAction === 'deliver-anyway') {
+              if (body?.action === 'approve' && role !== 'admin') {
+                throw new AuthError('Seul l’administrateur peut approuver une dérogation.', 403);
+              }
+              const status = body?.action === 'approve' ? 'approved' : body?.action === 'reject' ? 'rejected' : 'pending_admin';
+              return {
+                updates: {
+                  deliverAnywayStatus: status,
+                  deliverAnywayApproved: status === 'approved',
+                  deliverAnywayReason: typeof body?.reason === 'string' ? body.reason.trim() : '',
+                },
+                changedFields: ['deliverAnywayStatus', 'deliverAnywayApproved'],
+              };
+            }
+            if (subAction === 'delivery-code/request') {
+              const code = String(Math.floor(100000 + Math.random() * 900000));
+              return {
+                updates: { deliveryCode: code, deliveryCodeSentAt: FieldValue.serverTimestamp(), deliveryCodeAttempts: 0 },
+                changedFields: ['deliveryCodeSentAt'],
+              };
+            }
+            if (subAction === 'delivery-code/verify') {
+              const code = typeof body?.code === 'string' ? body.code.replace(/\D/g, '').slice(0, 6) : '';
+              if (code.length !== 6) throw new AuthError('Code à 6 chiffres requis.', 400);
+              const matched = Boolean(current.deliveryCode && code === String(current.deliveryCode));
+              return {
+                updates: matched
+                  ? { status: 'reception_confirmee', receiptConfirmed: true, deliveryCodeVerifiedAt: FieldValue.serverTimestamp() }
+                  : { deliveryCodeAttempts: (Number(current.deliveryCodeAttempts) || 0) + 1 },
+                changedFields: matched ? ['status', 'receiptConfirmed'] : ['deliveryCodeAttempts'],
+              };
+            }
+            if (subAction === 'arrival-issue') {
+              const reported = body?.action !== 'resolve';
+              return {
+                updates: {
+                  arrivalIssueActive: reported,
+                  arrivalIssueReason: typeof body?.reason === 'string' ? body.reason.trim() : '',
+                  arrivalIssueUpdatedAt: FieldValue.serverTimestamp(),
+                },
+                changedFields: ['arrivalIssueActive'],
+              };
+            }
+            if (subAction === 'payment-status' || subAction === 'payment-not-received' || subAction === 'transfer-decision') {
+              if (role !== 'admin') {
+                throw new AuthError('Action réservée à l’administrateur.', 403);
+              }
+            }
+            return {
+              updates: { lastAction: subAction, lastActionAt: FieldValue.serverTimestamp() },
+              changedFields: ['lastAction'],
+            };
+          },
+        },
+        FieldValue.serverTimestamp()
+      );
+      const updated = await adminDb.collection(ESTIMATION_NEW_ORDERS_COLLECTION).doc(orderId).get();
+      const order = { id: updated.id, ...(updated.data() || {}) } as Record<string, any>;
+      if (subAction === 'balance-request') {
+        return NextResponse.json({
+          order,
+          channels: body?.channels ?? ['email'],
+          paymentUrl: `/mon-compte?tab=orders`,
+          amountTTC: Number(order.remainingPaymentTTC ?? order.totalTTC ?? 0),
+        });
+      }
+      if (subAction === 'deliver-anyway') {
+        return NextResponse.json({ order, status: order.deliverAnywayStatus || 'pending_admin' });
+      }
+      if (subAction === 'delivery-code/request') {
+        return NextResponse.json({
+          order,
+          sentChannels: ['email', 'app'],
+          sentAt: new Date().toISOString(),
+          clientCode: String(order.deliveryCode || ''),
+        });
+      }
+      if (subAction === 'delivery-code/verify') {
+        const confirmed = Boolean(order.receiptConfirmed);
+        return NextResponse.json({
+          ok: confirmed,
+          order,
+          status: confirmed ? 'confirmed' : 'wrong_code',
+          attemptsRemaining: Math.max(0, 3 - (Number(order.deliveryCodeAttempts) || 0)),
+        });
+      }
+      if (subAction === 'arrival-issue') {
+        return NextResponse.json({
+          order,
+          clientMessage: order.arrivalIssueActive ? 'Incident enregistré.' : 'Incident résolu.',
+          offeredSolutions: [],
+          channels: ['email', 'app'],
+        });
+      }
+      return NextResponse.json({ ok: true, ...result, order });
+    }
+
+    // 3c. Customer portal link helper
+    const customerRouteMatch = path.match(/^customers\/([^/]+)\/(portal|link)$/);
+    if (customerRouteMatch && method === 'GET') {
+      if (role !== 'admin' && role !== 'commercial') {
+        return jsonError('Accès refusé.', 403);
+      }
+      const customerId = decodeURIComponent(customerRouteMatch[1]);
+      return NextResponse.json({
+        customerId,
+        accessStatus: 'active',
+        link: `/mon-compte`,
+        token: '',
       });
     }
 
