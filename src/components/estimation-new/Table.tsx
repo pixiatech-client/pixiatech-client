@@ -1815,7 +1815,13 @@ export function Table({
                 : isForwarder
                   ? (getForwarderEffectiveStatus(est) ?? est.status)
                   : est.status;
-              const StatusIcon = STATUS_ICONS[effectiveStatus];
+              const StatusIcon =
+                STATUS_ICONS[effectiveStatus] ??
+                (String(effectiveStatus) === 'rented'
+                  ? KeyRound
+                  : String(effectiveStatus) === 'sent'
+                    ? Clock
+                    : Clock);
               const paymentSummary = !isExternal ? computePaymentSummary(est) : null;
               const validity =
                 !isExternal &&
@@ -2535,7 +2541,7 @@ export function Table({
                       <div className="flex items-center gap-1.5">
                         <span
                           className="wave-pill"
-                          style={{'--tint': STATUS_TINTS[effectiveStatus]} as CSSProperties}
+                          style={{'--tint': STATUS_TINTS[effectiveStatus] ?? STATUS_TINTS.en_attente} as CSSProperties}
                         >
                           <span className="wave-sk wave-pill__fill" aria-hidden="true" />
                           <span className="wave-pill__in">
