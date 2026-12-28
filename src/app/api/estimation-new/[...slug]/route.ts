@@ -14,6 +14,7 @@ import {
   sanitizeRecordForPartner,
 } from '@/lib/estimation-new/real-data-adapter';
 import { isOrderVisibleToCommercial } from '@/lib/estimation-new/shared/orderRules';
+import { assertServerPaymentAllowsTransition } from '@/lib/estimation-new/server/order-service';
 import {
   assertCommercialCanAccessOrder,
   mutateOrderTransactionally,
@@ -546,6 +547,9 @@ async function handleRequest(
                 },
                 changedFields: ['arrivalIssueActive'],
               };
+            }
+            if (subAction === 'transmit') {
+              assertServerPaymentAllowsTransition(current, 'fournisseur');
             }
             if (subAction === 'payment-status' || subAction === 'payment-not-received' || subAction === 'transfer-decision' || subAction === 'risk-approval/decide') {
               if (role !== 'admin') {

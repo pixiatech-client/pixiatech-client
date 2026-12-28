@@ -12,7 +12,25 @@ import {
   mutateOrderTransactionally,
 } from './order-transaction-engine';
 import { loadAndComputeServerOrderPricing, type ServerProductLineInput } from './server-pricing';
+import { canTransitionToOrderStatus, isPostPendingOrderStatus } from '@/lib/estimation-new/shared/orderRules';
 import type { AuditActorRole } from './audit-logger';
+
+export function assertServerPaymentAllowsTransition(
+  current: Record<string, any>,
+  targetStatus: string,
+): void {
+  if (!isPostPendingOrderStatus(targetStatus)) return;
+  const hasServerConfirmedPayment =
+    current?.paymentConfirmed === true ||
+    current?.paymentStatus === 'paye' ||
+    current?.paymentStatus === 'acompte_paye';
+  if (hasServerConfirmedPayment || canTransitionToOrderStatus(current, targetStatus)) {
+    return;
+  }
+  throw new OrderValidationError(
+    `Paiement client validé (acompte réglé ou payé) requis avant le passage au statut « ${targetStatus} ».`
+  );
+}
 
 export type InternalOrPartnerRole = 'admin' | 'commercial' | 'fournisseur' | 'transitaire';
 
@@ -319,15 +337,18 @@ export async function assignSupplierOperation(
       expectedVersion,
       actor: { uid: user.uid, role },
       action: 'assign_supplier',
-      authorizeAndBuildUpdates: () => ({
-        updates: {
-          supplierId,
-          supplierName,
-          supplierAssignedAt: serverTs,
-          ...(typeof body?.note === 'string' ? { supplierAssignmentNote: body.note.trim() } : {}),
-        },
-        changedFields: ['supplierId', 'supplierName'],
-      }),
+      authorizeAndBuildUpdates: (current) => {
+        assertServerPaymentAllowsTransition(current, 'fournisseur');
+        return {
+          updates: {
+            supplierId,
+            supplierName,
+            supplierAssignedAt: serverTs,
+            ...(typeof body?.note === 'string' ? { supplierAssignmentNote: body.note.trim() } : {}),
+          },
+          changedFields: ['supplierId', 'supplierName'],
+        };
+      },
     },
     serverTs
   );
@@ -367,6 +388,7 @@ export async function assignForwarderOperation(
       actor: { uid: user.uid, role, name: user.displayName },
       action: 'assign_forwarder',
       authorizeAndBuildUpdates: (current) => {
+        assertServerPaymentAllowsTransition(current, 'fournisseur');
         if (role === 'commercial') {
           assertCommercialCanAccessOrder(current, { uid: user.uid, role: 'commercial', name: user.displayName });
         }
@@ -683,6 +705,7 @@ export async function updateDossierStatusOperation(
         if (role === 'commercial') {
           assertCommercialCanAccessOrder(current, { uid: user.uid, role: 'commercial', name: user.displayName });
         }
+        assertServerPaymentAllowsTransition(current, targetStatus);
         return {
           updates: {
             status: targetStatus,

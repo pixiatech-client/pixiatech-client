@@ -194,7 +194,9 @@ export function hasConfirmedPaymentHistory(order: Record<string, unknown>): bool
   const payments = Array.isArray(order.payments)
     ? (order.payments as Array<Record<string, unknown>>)
     : [];
-  return payments.some((tx) => tx?.kind === 'paiement' && Number(tx?.amountTTC ?? 0) > 0.005);
+  const hasPaid = payments.some((tx) => tx?.kind === 'paiement' && Number(tx?.amountTTC ?? 0) > 0.005);
+  const hasRefund = payments.some((tx) => tx?.kind === 'remboursement' && Number(tx?.amountTTC ?? 0) > 0.005);
+  return hasPaid && hasRefund;
 }
 
 function isTestRentalRecord(order: Record<string, unknown>): boolean {

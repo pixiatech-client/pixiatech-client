@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import gsap from 'gsap';
 import {
@@ -68,6 +68,7 @@ import {
   formatRentalCountdown,
 } from '@/lib/estimation-new/utils/calculations';
 import {
+  canTransitionToOrderStatus,
   getDisplayPrimaryRef,
   getDisplaySecondaryEstRef,
   isEstimationNewForCommercial,
@@ -1374,6 +1375,24 @@ export function Table({
     const allowPayment = canManagePayments(role) && Boolean(onOpenPayment);
     const allowTransmit = role === 'admin' || role === 'commercial';
     const allowTrash = canDeleteOrTrash(role);
+    const isTransitOrWarehouseStage =
+      est.status === 'en_livraison' ||
+      est.status === 'livre' ||
+      est.status === 'reception_confirmee' ||
+      est.status === 'livraison_client';
+    const allowTrashOnOrder = allowTrash && (!isTransitOrWarehouseStage || isAdmin);
+    const canTransmitPaid = canTransitionToOrderStatus(
+      est as unknown as Record<string, unknown>,
+      'fournisseur',
+    );
+    const canRentPaid = canTransitionToOrderStatus(
+      est as unknown as Record<string, unknown>,
+      'loue',
+    );
+    const canArchivePaid = canTransitionToOrderStatus(
+      est as unknown as Record<string, unknown>,
+      'archive',
+    );
     const permissionsAction: ActionSpec | null =
       allowTransmit && onOpenPermissions && est.mode === 'vente'
         ? {
@@ -1440,10 +1459,16 @@ export function Table({
         if (allowTransmit) {
           list.push({
             key: 'transmit',
-            label: 'Transmettre au fournisseur',
+            label: canTransmitPaid
+              ? 'Transmettre au fournisseur'
+              : 'Paiement client validé requis avant transmission',
             icon: Send,
             color: ACTION_COLORS.transmit,
-            onClick: () => onOpenTransmit(est),
+            disabled: !canTransmitPaid,
+            muted: !canTransmitPaid,
+            onClick: () => {
+              if (canTransmitPaid) onOpenTransmit(est);
+            },
           });
         } else if (canManagePayments(role)) {
           list.push({
@@ -1451,17 +1476,24 @@ export function Table({
             label: 'Transmission réservée à l’administrateur',
             icon: Send,
             color: ACTION_COLORS.transmit,
+            disabled: true,
             muted: true,
-            onClick: () => onOpenTransmit(est),
+            onClick: () => {},
           });
         }
       } else {
         list.push({
           key: 'rent',
-          label: 'Passer en Loué / Traiter',
+          label: canRentPaid
+            ? 'Passer en Loué / Traiter'
+            : 'Paiement client validé requis avant passage en Loué',
           icon: KeyRound,
           color: ACTION_COLORS.rent,
-          onClick: () => onMarkRented(est),
+          disabled: !canRentPaid,
+          muted: !canRentPaid,
+          onClick: () => {
+            if (canRentPaid) onMarkRented(est);
+          },
         });
       }
       if (allowTrash) list.push(trashAction);
@@ -1485,10 +1517,16 @@ export function Table({
       if (allowPayment) list.push(paymentAction);
       list.push({
         key: 'archive',
-        label: 'Archiver',
+        label: canArchivePaid
+          ? 'Archiver'
+          : 'Paiement client validé requis avant archivage',
         icon: Archive,
         color: ACTION_COLORS.archive,
-        onClick: () => onArchive(est),
+        disabled: !canArchivePaid,
+        muted: !canArchivePaid,
+        onClick: () => {
+          if (canArchivePaid) onArchive(est);
+        },
       });
       if (allowTrash) list.push(trashAction);
     } else if (est.status === 'retourne') {
@@ -1502,10 +1540,16 @@ export function Table({
       if (allowTransmit) {
         list.push({
           key: 'transmit',
-          label: 'Transférer à nouveau au fournisseur',
+          label: canTransmitPaid
+            ? 'Transférer à nouveau au fournisseur'
+            : 'Paiement client validé requis avant transmission',
           icon: Send,
           color: ACTION_COLORS.transmit,
-          onClick: () => onOpenTransmit(est),
+          disabled: !canTransmitPaid,
+          muted: !canTransmitPaid,
+          onClick: () => {
+            if (canTransmitPaid) onOpenTransmit(est);
+          },
         });
       } else if (canManagePayments(role)) {
         list.push({
@@ -1513,8 +1557,9 @@ export function Table({
           label: 'Transmission réservée à l’administrateur',
           icon: Send,
           color: ACTION_COLORS.transmit,
+          disabled: true,
           muted: true,
-          onClick: () => onOpenTransmit(est),
+          onClick: () => {},
         });
       }
       if (allowTrash) list.push(trashAction);
@@ -1539,10 +1584,16 @@ export function Table({
           },
           {
             key: 'archive',
-            label: 'Archiver',
+            label: canArchivePaid
+              ? 'Archiver'
+              : 'Paiement client validé requis avant archivage',
             icon: Archive,
             color: ACTION_COLORS.archive,
-            onClick: () => onArchive(est),
+            disabled: !canArchivePaid,
+            muted: !canArchivePaid,
+            onClick: () => {
+              if (canArchivePaid) onArchive(est);
+            },
           },
         );
       }
@@ -1568,8 +1619,11 @@ export function Table({
             : 'Numéro de suivi requis pour expédier',
           icon: SendHorizontal,
           color: ACTION_COLORS.ship,
+          disabled: !hasTracking,
           muted: !hasTracking,
-          onClick: () => onSendToDelivery(est),
+          onClick: () => {
+            if (hasTracking) onSendToDelivery(est);
+          },
         },
       );
       if (allowTrash) {
@@ -1610,13 +1664,19 @@ export function Table({
       if (est.status === 'reception_confirmee') {
         list.push({
           key: 'archive',
-          label: 'Archiver',
+          label: canArchivePaid
+            ? 'Archiver'
+            : 'Paiement client validé requis avant archivage',
           icon: Archive,
           color: ACTION_COLORS.archive,
-          onClick: () => onArchive(est),
+          disabled: !canArchivePaid,
+          muted: !canArchivePaid,
+          onClick: () => {
+            if (canArchivePaid) onArchive(est);
+          },
         });
       }
-      if (allowTrash) list.push(trashAction);
+      if (allowTrashOnOrder) list.push(trashAction);
     } else if (est.status === 'livraison_client') {
       if (allowPayment) list.push(paymentAction);
       list.push(
@@ -1629,13 +1689,19 @@ export function Table({
         },
         {
           key: 'archive',
-          label: 'Archiver',
+          label: canArchivePaid
+            ? 'Archiver'
+            : 'Paiement client validé requis avant archivage',
           icon: Archive,
           color: ACTION_COLORS.archive,
-          onClick: () => onArchive(est),
+          disabled: !canArchivePaid,
+          muted: !canArchivePaid,
+          onClick: () => {
+            if (canArchivePaid) onArchive(est);
+          },
         },
       );
-      if (allowTrash) list.push(trashAction);
+      if (allowTrashOnOrder) list.push(trashAction);
     } else if (est.status === 'archive') {
       if (allowTrash) {
         list.push(
@@ -1680,13 +1746,17 @@ export function Table({
             color: ACTION_COLORS.restore,
             onClick: () => onRestoreFromTrash(est),
           },
-          {
-            key: 'deletePermanent',
-            label: 'Supprimer définitivement',
-            icon: XOctagon,
-            color: ACTION_COLORS.deletePermanent,
-            onClick: () => onRequestDeletePermanent(est),
-          },
+          ...(isAdmin
+            ? [
+                {
+                  key: 'deletePermanent',
+                  label: 'Supprimer définitivement',
+                  icon: XOctagon,
+                  color: ACTION_COLORS.deletePermanent,
+                  onClick: () => onRequestDeletePermanent(est),
+                },
+              ]
+            : []),
         );
       }
     }

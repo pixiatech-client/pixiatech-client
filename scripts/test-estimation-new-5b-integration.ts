@@ -28,6 +28,9 @@ import {
   OrderForbiddenError,
   OrderValidationError,
 } from '../src/lib/estimation-new/server/order-transaction-engine';
+import { assertServerPaymentAllowsTransition } from '../src/lib/estimation-new/server/order-service';
+import { canTransitionToOrderStatus } from '../src/lib/estimation-new/shared/orderRules';
+import { canDeleteOrTrash, canManagePayments } from '../src/lib/estimation-new/utils/commerce';
 import { computeServerOrderPricing } from '../src/lib/estimation-new/server/server-pricing';
 
 function runIntegrationChecks() {
@@ -374,6 +377,64 @@ function runIntegrationChecks() {
   } as any;
   assert.equal(computePaymentSummary(legacyRental).totalTTC, 1200);
   assert.equal(isEstimationEligibleForExpiration(legacyRental, Date.parse('2026-12-27T12:00:00.000Z')), false);
+
+  // 9. Functional fidelity: payment gates on UI transitions & server API guards
+  // 9a. Unpaid sale/rental dossiers cannot transition to fournisseur, loue, or archive
+  const unpaidTraiteSale = { ...legacyNoPaymentConfig, status: 'traite', mode: 'vente' };
+  const unpaidTraiteRental = { ...legacyNoPaymentConfig, status: 'traite', mode: 'location' };
+  assert.equal(canTransitionToOrderStatus(unpaidTraiteSale, 'fournisseur'), false);
+  assert.equal(canTransitionToOrderStatus(unpaidTraiteSale, 'archive'), false);
+  assert.equal(canTransitionToOrderStatus(unpaidTraiteRental, 'loue'), false);
+  assert.equal(canTransitionToOrderStatus(unpaidTraiteSale, 'corbeille'), true);
+
+  // 9b. Insufficient partial payment (< required 30% deposit = 360€) still blocks transition
+  const insufficientPartial = {
+    ...unpaidTraiteSale,
+    paymentConfig: { planType: 'acompte', depositMode: 'percent', depositValue: 30, balanceDue: 'avant_expedition' },
+    payments: [{ id: 'tx_low', kind: 'paiement', amountTTC: 100 }],
+  };
+  assert.equal(canTransitionToOrderStatus(insufficientPartial, 'fournisseur'), false);
+  assert.throws(
+    () => assertServerPaymentAllowsTransition(insufficientPartial, 'fournisseur'),
+    OrderValidationError
+  );
+
+  // 9c. Confirmed deposit (>= 360€) or full payment unlocks fournisseur, loue, and archive
+  assert.equal(canTransitionToOrderStatus(withDepositPaid, 'fournisseur'), true);
+  assert.equal(canTransitionToOrderStatus({ ...withDepositPaid, mode: 'location' }, 'loue'), true);
+  assert.equal(canTransitionToOrderStatus(withDepositPaid, 'archive'), true);
+  assert.doesNotThrow(() => assertServerPaymentAllowsTransition(withDepositPaid, 'fournisseur'));
+  assert.doesNotThrow(() => assertServerPaymentAllowsTransition({ ...withDepositPaid, mode: 'location' }, 'loue'));
+
+  // 9d. Direct server bypass attempts without payment throw OrderValidationError
+  assert.throws(
+    () => assertServerPaymentAllowsTransition(unpaidTraiteSale, 'fournisseur'),
+    OrderValidationError
+  );
+  assert.throws(
+    () => assertServerPaymentAllowsTransition(unpaidTraiteRental, 'loue'),
+    OrderValidationError
+  );
+  assert.throws(
+    () => assertServerPaymentAllowsTransition(unpaidTraiteSale, 'archive'),
+    OrderValidationError
+  );
+  assert.doesNotThrow(() => assertServerPaymentAllowsTransition(unpaidTraiteSale, 'corbeille'));
+  assert.doesNotThrow(() => assertServerPaymentAllowsTransition(unpaidTraiteSale, 'en_attente'));
+
+  // 9e. Server paymentConfirmed flag also unlocks transition
+  assert.doesNotThrow(() =>
+    assertServerPaymentAllowsTransition({ ...unpaidTraiteSale, paymentConfirmed: true, paymentStatus: 'paye' }, 'fournisseur')
+  );
+
+  // 9f. Role permission matrix checks
+  assert.equal(canManagePayments('admin'), true);
+  assert.equal(canManagePayments('commercial'), true);
+  assert.equal(canManagePayments('fournisseur'), false);
+  assert.equal(canManagePayments('transitaire'), false);
+  assert.equal(canDeleteOrTrash('admin'), true);
+  assert.equal(canDeleteOrTrash('commercial'), true);
+  assert.equal(canDeleteOrTrash('fournisseur'), false);
 
   console.log('ALL_5B_INTEGRATION_TESTS_PASSED');
 }
