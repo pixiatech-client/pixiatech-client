@@ -367,8 +367,17 @@ export async function ensureCustomersForOrders(
         inflightByKey.set(key, promise);
       }
       const attached = await promise;
+      const verified = Boolean(attached.customer?.emailVerified);
+      const nextClient =
+        order.client && typeof order.client === 'object'
+          ? {
+              ...order.client,
+              emailVerified: Boolean(order.client.emailVerified || verified),
+            }
+          : order.client;
       return {
         ...order,
+        ...(nextClient ? { client: nextClient } : {}),
         customerId: attached.customerId,
         customerAccessStatus: attached.accessStatus,
         ...(attached.deleted ? { customerDeleted: true } : {}),

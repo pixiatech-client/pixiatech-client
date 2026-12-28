@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import {EyeOff, Info, Lightbulb, X} from 'lucide-react';
 import {
@@ -121,6 +121,7 @@ export function SectionHelpButton({
           return createPortal(
           <div
             data-surface={surfaceAttr}
+            style={{backgroundColor: 'transparent'}}
             className={`${rootClass} no-print fixed inset-0 z-[140] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px] text-[var(--ink)]`}
             onClick={(e) => {
               e.stopPropagation();

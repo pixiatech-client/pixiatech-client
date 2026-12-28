@@ -2114,7 +2114,7 @@ export function EstimationDashboard({
       const resolvedLink = hasCustomerParam
         ? res.link
         : customer.accessStatus === 'provisional' && customer.provisionalToken
-          ? `/?acces=${encodeURIComponent(customer.provisionalToken)}`
+          ? `/mon-compte?acces=${encodeURIComponent(customer.provisionalToken)}`
           : `/mon-compte?customerId=${encodeURIComponent(customer.id)}`;
       const url = resolvedLink.startsWith('http')
         ? resolvedLink

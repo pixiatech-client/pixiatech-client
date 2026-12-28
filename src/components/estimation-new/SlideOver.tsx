@@ -140,6 +140,7 @@ export function SlideOver({
   const content = (
     <div
       data-surface={surfaceAttr}
+      style={{backgroundColor: 'transparent'}}
       className={`estimation-new-root ${isDark ? 'dark' : ''} ${isNoGrain ? 'no-grain' : ''} no-print fixed inset-0 z-[80] flex justify-end overflow-hidden text-[var(--ink)]`}
       role="dialog"
       aria-modal="true"

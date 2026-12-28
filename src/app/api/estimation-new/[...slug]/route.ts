@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { randomBytes } from 'node:crypto';
 import { AuthError, requireSession, type AuthUser } from '@/lib/auth-guards';
 import { getFirebaseAdmin } from '@/lib/firebase-admin';
 import {
@@ -116,17 +117,118 @@ async function handleRequest(
   context: { params: Promise<{ slug: string[] }> }
 ) {
   try {
+    const { slug } = await context.params;
+    const path = (slug || []).join('/');
+    const method = req.method.toUpperCase();
+    const { adminDb, FieldValue } = getFirebaseAdmin();
+    if (!adminDb) return jsonError('Service unavailable.', 503);
+
+    // Public client email verification & temporary portal entry
+    if (path === 'client/verify-email' && method === 'GET') {
+      const token = req.nextUrl.searchParams.get('token')?.trim() || '';
+      const origin = resolvePublicOrigin(req);
+      if (!token) {
+        return NextResponse.redirect(`${origin}/mon-compte?error=missing_token`);
+      }
+
+      let custSnap = await adminDb
+        .collection('customers')
+        .where('verificationToken', '==', token)
+        .limit(1)
+        .get();
+      if (custSnap.empty) {
+        custSnap = await adminDb
+          .collection('customers')
+          .where('provisionalToken', '==', token)
+          .limit(1)
+          .get();
+      }
+
+      if (custSnap.empty) {
+        return NextResponse.redirect(`${origin}/mon-compte?error=invalid_token`);
+      }
+
+      const custDoc = custSnap.docs[0];
+      const custData = custDoc.data() || {};
+      const nowIso = new Date().toISOString();
+      const provisionalToken =
+        typeof custData.provisionalToken === 'string' && custData.provisionalToken
+          ? custData.provisionalToken
+          : `tok-${randomBytes(12).toString('hex')}`;
+
+      await custDoc.ref.set(
+        {
+          emailVerified: true,
+          emailVerifiedAt: nowIso,
+          provisionalToken,
+          updatedAtIso: nowIso,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      // Sync emailVerified on already-materialized estimation_new_orders for this customer
+      const ordersSnap = await adminDb
+        .collection(ESTIMATION_NEW_ORDERS_COLLECTION)
+        .where('customerId', '==', custDoc.id)
+        .limit(50)
+        .get();
+      if (!ordersSnap.empty) {
+        const batch = adminDb.batch();
+        ordersSnap.docs.forEach((d) => {
+          batch.set(
+            d.ref,
+            {
+              emailVerified: true,
+              client: { emailVerified: true },
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          );
+        });
+        await batch.commit();
+      }
+
+      const redirectPath = `/mon-compte?acces=${encodeURIComponent(provisionalToken)}&verified=1`;
+      return NextResponse.redirect(`${origin}${redirectPath}`);
+    }
+
+    if (path === 'client/by-access-token' && method === 'GET') {
+      const token = req.nextUrl.searchParams.get('token')?.trim() || '';
+      if (!token) return NextResponse.json({ customer: null }, { status: 400 });
+      const snap = await adminDb
+        .collection('customers')
+        .where('provisionalToken', '==', token)
+        .limit(1)
+        .get();
+      if (snap.empty) return NextResponse.json({ customer: null }, { status: 404 });
+      const d = snap.docs[0];
+      const c = d.data() || {};
+      return NextResponse.json({
+        customer: {
+          id: d.id,
+          name: String(c.displayName || c.name || c.companyName || c.email || d.id),
+          company: String(c.companyName || ''),
+          email: String(c.email || ''),
+          phone: String(c.phone || ''),
+          billingAddress: String(c.city || ''),
+          shippingAddress: String(c.city || ''),
+          emailVerified: Boolean(c.emailVerified),
+          accessStatus:
+            c.accessStatus === 'provisional' || c.accessStatus === 'disabled'
+              ? c.accessStatus
+              : 'active',
+          provisionalToken: String(c.provisionalToken || ''),
+        },
+      });
+    }
+
     const user = await requireSession();
     if (user.status !== 'approved') {
       return jsonError('Account not approved.', 403);
     }
 
     const role = await resolveEffectiveRole(user);
-    const { slug } = await context.params;
-    const path = (slug || []).join('/');
-    const method = req.method.toUpperCase();
-    const { adminDb, FieldValue } = getFirebaseAdmin();
-    if (!adminDb) return jsonError('Service unavailable.', 503);
 
     // Block all destructive test/reset endpoints
     if (
@@ -898,7 +1000,7 @@ async function handleRequest(
       }
       const link =
         accessStatus === 'provisional' && token
-          ? `/?acces=${encodeURIComponent(token)}`
+          ? `/mon-compte?acces=${encodeURIComponent(token)}`
           : `/mon-compte?customerId=${encodeURIComponent(customerId)}`;
       return NextResponse.json({
         customerId,
@@ -942,12 +1044,28 @@ async function handleRequest(
       }
 
       const origin = resolvePublicOrigin(req);
-      const token =
+      const provisionalToken =
         typeof existingData.provisionalToken === 'string' && existingData.provisionalToken
           ? existingData.provisionalToken
-          : '';
-      const portalPath = token ? `/?acces=${encodeURIComponent(token)}` : '/mon-compte';
-      const portalUrl = `${origin}${portalPath}`;
+          : `tok-${randomBytes(12).toString('hex')}`;
+      const verificationToken =
+        typeof existingData.verificationToken === 'string' && existingData.verificationToken
+          ? existingData.verificationToken
+          : `ver-${randomBytes(16).toString('hex')}`;
+
+      await adminDb.collection('customers').doc(customerId).set(
+        {
+          provisionalToken,
+          verificationToken,
+          verificationSentAt: nowIso,
+          ...(existingData.accessStatus ? {} : { accessStatus: 'provisional' }),
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      const verifyUrl = `${origin}/api/estimation-new/client/verify-email?token=${encodeURIComponent(verificationToken)}`;
+      const portalUrl = `${origin}/mon-compte?acces=${encodeURIComponent(provisionalToken)}`;
       const smtpConfig = await getSmtpConfig();
       let emailSent = false;
       if (smtpConfig.enabled && smtpConfig.host && smtpConfig.user) {
@@ -960,7 +1078,7 @@ async function handleRequest(
             const vars = {
               nom_client: String(existingData.displayName || body?.name || email),
               numero_dossier: String(body?.estimationNumber || 'EST-2026'),
-              lien: portalUrl,
+              lien: verifyUrl,
               nom_entreprise: 'PixiaTech',
             };
             const renderedSubject = renderEmailTemplateText(tpl.subject, vars);
@@ -973,7 +1091,7 @@ async function handleRequest(
               text: renderedBody,
               html: buildEmailHtmlFromTemplate(
                 renderedBody,
-                portalUrl,
+                verifyUrl,
                 EMAIL_TEMPLATE_MAP.email_verification.ctaLabel
               ),
             });

@@ -49,6 +49,7 @@ export function Modal({
   return createPortal(
     <div
       data-surface="amber"
+      style={{backgroundColor: 'transparent'}}
       className="estimation-new-root dark no-print fixed inset-0 z-[70] flex items-center justify-center p-4 text-[var(--ink)]"
       role="dialog"
       aria-modal="true"
