@@ -1,4 +1,4 @@
-﻿import type {
+import type {
   AuditLogEntry,
   Estimation,
   HistoryFieldChange,
@@ -117,18 +117,18 @@ export function diffEstimation(
       : next.client.billingAddress || next.client.address;
     pushText(internalChanges, 'Adresse de facturation', prevBilling, nextBilling, 120);
     pushText(internalChanges, 'Commercial assigné', prev.assignedSalesName, next.assignedSalesName);
-    if (prev.leadTime.supplierLeadDays !== next.leadTime.supplierLeadDays) {
+    if ((prev.leadTime?.supplierLeadDays ?? 0) !== (next.leadTime?.supplierLeadDays ?? 0)) {
       internalChanges.push({
         field: 'Délai fournisseur',
-        from: `${prev.leadTime.supplierLeadDays} j`,
-        to: `${next.leadTime.supplierLeadDays} j`,
+        from: `${prev.leadTime?.supplierLeadDays ?? 0} j`,
+        to: `${next.leadTime?.supplierLeadDays ?? 0} j`,
       });
     }
-    if (prev.leadTime.internalLeadDays !== next.leadTime.internalLeadDays) {
+    if ((prev.leadTime?.internalLeadDays ?? 0) !== (next.leadTime?.internalLeadDays ?? 0)) {
       internalChanges.push({
         field: 'Délai interne',
-        from: `${prev.leadTime.internalLeadDays} j`,
-        to: `${next.leadTime.internalLeadDays} j`,
+        from: `${prev.leadTime?.internalLeadDays ?? 0} j`,
+        to: `${next.leadTime?.internalLeadDays ?? 0} j`,
       });
     }
   }

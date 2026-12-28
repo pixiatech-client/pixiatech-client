@@ -376,13 +376,14 @@ export function buildEstimateVersionSnapshot(
   opts?: {sentAt?: string; note?: string},
 ): EstimateVersion {
   const totals = computeTotals(est);
-  const start = est.leadTime.startDate || toYmd(new Date(nowIso));
-  const totalDays =
-    est.leadTime.supplierLeadDays + (est.directDelivery ? 0 : est.leadTime.internalLeadDays);
+  const start = est.leadTime?.startDate || toYmd(new Date(nowIso));
+  const supDays = est.leadTime?.supplierLeadDays ?? 10;
+  const intDays = est.directDelivery ? 0 : (est.leadTime?.internalLeadDays ?? 5);
+  const totalDays = supDays + intDays;
   const announced =
-    est.leadTime.recalculatedClientDate ||
-    est.leadTime.initialPromisedDate ||
-    addDays(start, totalDays, est.leadTime.calendarMode);
+    est.leadTime?.recalculatedClientDate ||
+    est.leadTime?.initialPromisedDate ||
+    addDays(start, totalDays, est.leadTime?.calendarMode ?? 'ouvrables');
 
   return {
     version,
@@ -392,10 +393,10 @@ export function buildEstimateVersionSnapshot(
     note: opts?.note,
     totalHT: roundMoney(totals.totalHT),
     totalTTC: roundMoney(totals.totalTTC),
-    supplierLeadDays: est.leadTime.supplierLeadDays,
-    internalLeadDays: est.leadTime.internalLeadDays,
+    supplierLeadDays: supDays,
+    internalLeadDays: est.leadTime?.internalLeadDays ?? 5,
     announcedDeliveryDate: announced,
-    products: est.products.map((p) => ({...p})),
+    products: (est.products ?? []).map((p) => ({...p})),
     globalDiscountType: est.globalDiscountType,
     globalDiscountValue: est.globalDiscountValue,
     shippingFeeHT: est.shippingFeeHT,

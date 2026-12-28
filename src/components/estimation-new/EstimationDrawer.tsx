@@ -603,7 +603,31 @@ export function EstimationDrawer({
     if (isCreating) {
       setDraft(buildBlankDraft(defaultMode, nextNumber, settings, defaultAssignedSalesName));
     } else if (estimation) {
-      setDraft(structuredClone(estimation));
+      const cloned = structuredClone(estimation);
+      if (!cloned.leadTime) {
+        cloned.leadTime = {
+          startDate: (cloned.createdAt || new Date().toISOString()).slice(0, 10),
+          supplierLeadDays: settings.defaultSupplierLeadDays ?? 10,
+          internalLeadDays: settings.defaultInternalLeadDays ?? 5,
+          calendarMode: settings.calendarMode ?? 'ouvrables',
+        };
+      }
+      if (!Array.isArray(cloned.payments)) cloned.payments = [];
+      if (!Array.isArray(cloned.paymentRequests)) cloned.paymentRequests = [];
+      if (!Array.isArray(cloned.invoices)) cloned.invoices = [];
+      if (!Array.isArray(cloned.history)) cloned.history = [];
+      if (!Array.isArray(cloned.versions)) cloned.versions = [];
+      if (!Array.isArray(cloned.messages)) cloned.messages = [];
+      if (!Array.isArray(cloned.shipments)) cloned.shipments = [];
+      if (!cloned.paymentConfig) {
+        cloned.paymentConfig = {
+          planType: 'integral',
+          depositMode: 'percent',
+          depositValue: settings.defaultDepositPercent ?? 30,
+          balanceDue: 'avant_expedition',
+        };
+      }
+      setDraft(cloned);
     }
   }, [open, isCreating, estimation?.id, defaultMode, defaultAssignedSalesName, nextNumber]);
 

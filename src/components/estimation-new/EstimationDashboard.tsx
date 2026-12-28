@@ -2909,13 +2909,14 @@ export function EstimationDashboard({
 
   const handleSendVersionToClient = (saved: Estimation) => {
     const updated = updateEstimationWithAudit(saved.id, (item, nowIso) => {
-      const hasCurrent = item.versions.some((v) => v.version === item.currentVersion);
+      const versions = item.versions ?? [];
+      const hasCurrent = versions.some((v) => v.version === item.currentVersion);
       const nextVersions = hasCurrent
-        ? item.versions.map((v) =>
+        ? versions.map((v) =>
             v.version === item.currentVersion ? {...v, sentAt: nowIso} : v,
           )
         : [
-            ...item.versions,
+            ...versions,
             buildEstimateVersionSnapshot(item, item.currentVersion, currentActor.name, nowIso, {
               sentAt: nowIso,
             }),
@@ -3063,7 +3064,7 @@ export function EstimationDashboard({
       );
       return;
     }
-    if (current.paymentRequests.some((r) => r.kind === kind && r.status === 'en_attente')) {
+    if ((current.paymentRequests ?? []).some((r) => r.kind === kind && r.status === 'en_attente')) {
       pushToast('Une demande de paiement identique est déjà en attente.', 'warning');
       return;
     }
@@ -5063,15 +5064,15 @@ export function EstimationDashboard({
             label: `Date d’arrivée mise à jour : ${formatDateShort(newExpectedDate)}${reason.trim() ? ` (${reason.trim()})` : ''}`,
             authorName: currentActor.name,
           },
-          ...item.receipt.events,
+          ...(item.receipt?.events ?? []),
         ],
       };
       const nextShipments =
         dateChanged && newClientDate
-          ? item.shipments.map((s) =>
+          ? (item.shipments ?? []).map((s) =>
               s.status === 'livree' ? s : {...s, estimatedDeliveryDate: newClientDate!},
             )
-          : item.shipments;
+          : (item.shipments ?? []);
       return {
         next: {
           ...item,
@@ -5335,7 +5336,7 @@ export function EstimationDashboard({
                 ...item.leadTime,
                 actualClientDeliveryDate:
                   shipments[0]?.deliveredDate ||
-                  item.leadTime.actualClientDeliveryDate ||
+                  item.leadTime?.actualClientDeliveryDate ||
                   toYmd(new Date(nowIso)),
               }
             : item.leadTime,

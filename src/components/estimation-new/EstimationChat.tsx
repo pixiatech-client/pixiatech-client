@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import {
   AlertCircle,
@@ -146,7 +146,7 @@ export function EstimationChat({
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({behavior: 'smooth'});
-  }, [estimation?.messages.length, estimation?.id]);
+  }, [estimation?.messages?.length, estimation?.id]);
 
   const handleSend = async () => {
     if (!estimation || isSending) return;
@@ -493,7 +493,7 @@ export function EstimationChat({
             </div>
           )}
 
-          {estimation.messages.length === 0 ? (
+          {(estimation.messages ?? []).length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 text-center">
               <MessageSquare className="h-7 w-7 text-[var(--faint)]" />
               <p className="mt-3 text-sm font-medium text-[var(--ink)]">
@@ -506,7 +506,7 @@ export function EstimationChat({
             </div>
           ) : (
             <div className="space-y-3.5">
-              {estimation.messages.map((msg) => {
+              {(estimation.messages ?? []).map((msg) => {
                 const isMine = msg.senderSide === currentSide;
                 const originalText = msg.originalText ?? msg.content;
                 const hasTranslation =

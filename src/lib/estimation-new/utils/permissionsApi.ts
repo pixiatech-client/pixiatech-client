@@ -1018,7 +1018,7 @@ export function hasVisibleSection(
   // Fallback for unredacted objects (e.g. direct preview tests): default-deny (false).
   if (est.sharePermissions) {
     const perms =
-      role === 'fournisseur' ? est.sharePermissions.supplier : est.sharePermissions.forwarder;
+      role === 'fournisseur' ? est.sharePermissions?.supplier : est.sharePermissions?.forwarder;
     if (key === 'supplierInstructions') {
       return (
         Boolean(perms?.[key]) &&

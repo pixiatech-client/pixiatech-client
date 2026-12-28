@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import gsap from 'gsap';
 import {
@@ -2101,7 +2101,7 @@ function TransmitModalContent({
                   {isPermissionsMode && estimation.sharePermissions?.updatedAt && (
                     <p className="mt-1 text-[10.5px] text-[var(--muted)]">
                       Dernière mise à jour par{' '}
-                      {estimation.sharePermissions.updatedBy || 'Équipe PixiaTech'}. Les changements
+                      {estimation.sharePermissions?.updatedBy || 'Équipe PixiaTech'}. Les changements
                       s’appliquent immédiatement.
                     </p>
                   )}
@@ -2365,7 +2365,7 @@ function TransmitModalContent({
                   estimation.sharePermissions?.updatedAt && (
                     <p data-tm-row className="text-[11px] text-[var(--muted)]">
                       Dernière mise à jour par{' '}
-                      {estimation.sharePermissions.updatedBy || 'Administrateur'}. Les changements
+                      {estimation.sharePermissions?.updatedBy || 'Administrateur'}. Les changements
                       s’appliquent immédiatement.
                     </p>
                   )

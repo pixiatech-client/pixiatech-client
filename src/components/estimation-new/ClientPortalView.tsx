@@ -1522,7 +1522,7 @@ export function ClientPortalView({
                 </p>
               ) : (
                 modeInvoices.map(({estimation, invoice}) => {
-                  const pendingReq = estimation.paymentRequests.find(
+                  const pendingReq = (estimation.paymentRequests ?? []).find(
                     (r) => r.invoiceId === invoice.id && r.status === 'en_attente',
                   );
                   return (

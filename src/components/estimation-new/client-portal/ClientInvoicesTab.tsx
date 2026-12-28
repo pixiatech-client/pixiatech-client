@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import {CheckCircle2, FileText, Printer, Receipt, Send} from 'lucide-react';
 import {useEffect, useState, type FormEvent} from 'react';
@@ -134,7 +134,7 @@ export function ClientInvoicesTab({
             </div>
           ) : (
             allInvoices.map(({estimation, invoice}) => {
-              const matchingReq = estimation.paymentRequests.find(
+              const matchingReq = (estimation.paymentRequests ?? []).find(
                 (r) => r.invoiceId === invoice.id && r.status === 'en_attente',
               );
               return (

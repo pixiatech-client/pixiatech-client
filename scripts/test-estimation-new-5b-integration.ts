@@ -19,10 +19,12 @@ import {
 import { filterCatalogProducts } from '../src/lib/estimation-new/shared/catalogFilters';
 import { matchesStatusTab, getTabsForView } from '../src/lib/estimation-new/types/estimation';
 import {
+  buildEstimateVersionSnapshot,
   computePaymentSummary,
   isEstimationEligibleForExpiration,
   isPaidEnoughToProcess,
 } from '../src/lib/estimation-new/utils/commerce';
+import { getCommittedClientDate } from '../src/lib/estimation-new/utils/leadTime';
 import {
   assertCommercialCanAccessOrder,
   OrderForbiddenError,
@@ -435,6 +437,18 @@ function runIntegrationChecks() {
   assert.equal(canDeleteOrTrash('admin'), true);
   assert.equal(canDeleteOrTrash('commercial'), true);
   assert.equal(canDeleteOrTrash('fournisseur'), false);
+
+  // 10. Historical/partial estimation resilience (undefined leadTime, invoices, messages, shipments)
+  assert.equal(getCommittedClientDate(undefined), undefined);
+  assert.equal(getCommittedClientDate(null), undefined);
+  const snapshotFromPartial = buildEstimateVersionSnapshot(
+    legacyNoPaymentConfig,
+    1,
+    'Admin',
+    '2026-12-28T10:00:00.000Z'
+  );
+  assert.equal(snapshotFromPartial.version, 1);
+  assert.equal(snapshotFromPartial.totalTTC, 1200);
 
   console.log('ALL_5B_INTEGRATION_TESTS_PASSED');
 }
