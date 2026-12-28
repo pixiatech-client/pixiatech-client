@@ -56,6 +56,18 @@ export function useHelpControl(): HelpVisibilityContextValue {
  * detailing the section's role, who uses it, what happens on action, an optional tip,
  * and a quick button to disable contextual help if the user no longer needs it.
  */
+function getEstimationThemeProps() {
+  const rootEl =
+    typeof document !== 'undefined' ? document.querySelector('.estimation-new-root') : null;
+  const isDark = rootEl ? rootEl.classList.contains('dark') : true;
+  const isNoGrain = rootEl ? rootEl.classList.contains('no-grain') : false;
+  const surfaceAttr = rootEl?.getAttribute('data-surface') || undefined;
+  return {
+    surfaceAttr,
+    rootClass: `estimation-new-root ${isDark ? 'dark' : ''} ${isNoGrain ? 'no-grain' : ''}`,
+  };
+}
+
 export function SectionHelpButton({
   helpKey,
   className = '',
@@ -104,9 +116,12 @@ export function SectionHelpButton({
 
       {open &&
         typeof document !== 'undefined' &&
-        createPortal(
+        (() => {
+          const {surfaceAttr, rootClass} = getEstimationThemeProps();
+          return createPortal(
           <div
-            className="no-print fixed inset-0 z-[140] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]"
+            data-surface={surfaceAttr}
+            className={`${rootClass} no-print fixed inset-0 z-[140] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px] text-[var(--ink)]`}
             onClick={(e) => {
               e.stopPropagation();
               setOpen(false);
@@ -205,7 +220,8 @@ export function SectionHelpButton({
             </div>
           </div>,
           document.body,
-        )}
+        );
+        })()}
     </>
   );
 }
@@ -322,9 +338,12 @@ export function OptionHelpTip({
       {open &&
         coords &&
         typeof document !== 'undefined' &&
-        createPortal(
+        (() => {
+          const {surfaceAttr, rootClass} = getEstimationThemeProps();
+          return createPortal(
           <div
             role="tooltip"
+            data-surface={surfaceAttr}
             style={{
               position: 'fixed',
               top: `${coords.top}px`,
@@ -333,7 +352,7 @@ export function OptionHelpTip({
                 coords.placement === 'top' ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
               width: '264px',
             }}
-            className="no-print pointer-events-none z-[160] rounded-xl border border-[var(--line-strong)] bg-[var(--panel-top)] px-3.5 py-2.5 text-left shadow-2xl"
+            className={`${rootClass} no-print pointer-events-none z-[160] rounded-xl border border-[var(--line-strong)] bg-[var(--panel-top)] px-3.5 py-2.5 text-left text-[var(--ink)] shadow-2xl`}
           >
             {entry.title && (
               <p className="mb-1 text-[11.5px] font-semibold leading-snug text-[var(--ink)]">
@@ -345,7 +364,8 @@ export function OptionHelpTip({
             </p>
           </div>,
           document.body,
-        )}
+        );
+        })()}
     </span>
   );
 }
