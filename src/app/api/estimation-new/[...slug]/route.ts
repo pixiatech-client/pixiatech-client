@@ -19,6 +19,10 @@ import {
   assertCommercialCanAccessOrder,
   mutateOrderTransactionally,
 } from '@/lib/estimation-new/server/order-transaction-engine';
+import {
+  ensureCustomersForOrders,
+  ensureOrderMaterializedForMutation,
+} from '@/lib/estimation-new/server/customer-attachment-service';
 import { getSmtpConfig } from '@/lib/site-web/firestore';
 import { getTransporter } from '@/lib/site-web/transport';
 
@@ -206,17 +210,33 @@ async function handleRequest(
 
       const clients =
         customersSnap && isInternalCommercialOrAdmin
-          ? customersSnap.docs.map((d) => {
-              const c = d.data() || {};
-              return {
-                id: d.id,
-                name: String(c.displayName || c.name || c.companyName || c.email || d.id),
-                email: String(c.email || ''),
-                company: String(c.companyName || ''),
-                phone: String(c.phone || ''),
-                city: String(c.city || ''),
-              };
-            })
+          ? customersSnap.docs
+              .filter((d) => {
+                const c = d.data() || {};
+                return !c.deleted && !c.deletedAt && c.status !== 'deleted';
+              })
+              .map((d) => {
+                const c = d.data() || {};
+                const accessStatus =
+                  c.accessStatus === 'provisional' || c.accessStatus === 'disabled'
+                    ? c.accessStatus
+                    : 'active';
+                return {
+                  id: d.id,
+                  name: String(c.displayName || c.name || c.companyName || c.email || d.id),
+                  email: String(c.email || ''),
+                  company: String(c.companyName || ''),
+                  phone: String(c.phone || ''),
+                  city: String(c.city || ''),
+                  accessStatus,
+                  provisionalToken: String(c.provisionalToken || ''),
+                  provisionalExpiresAt:
+                    typeof c.provisionalExpiresAt === 'string' ? c.provisionalExpiresAt : undefined,
+                  emailVerified: Boolean(c.emailVerified),
+                  createdAt: typeof c.createdAtIso === 'string' ? c.createdAtIso : undefined,
+                  updatedAt: typeof c.updatedAtIso === 'string' ? c.updatedAtIso : undefined,
+                };
+              })
           : [];
 
       return NextResponse.json({
@@ -304,7 +324,12 @@ async function handleRequest(
         })
         .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
 
-      return NextResponse.json({ orders: combined });
+      const attachedOrders = await ensureCustomersForOrders(
+        adminDb,
+        combined,
+        FieldValue.serverTimestamp()
+      );
+      return NextResponse.json({ orders: attachedOrders });
     }
 
     if (path === 'orders/sync' && (method === 'POST' || method === 'PUT')) {
@@ -468,11 +493,15 @@ async function handleRequest(
         return jsonError('Accès refusé pour cette action.', 403);
       }
 
-      const snap = await adminDb.collection(ESTIMATION_NEW_ORDERS_COLLECTION).doc(orderId).get();
-      if (!snap.exists) {
+      const materialized = await ensureOrderMaterializedForMutation(
+        adminDb,
+        orderId,
+        FieldValue.serverTimestamp()
+      );
+      if (!materialized.exists || !materialized.data) {
         return jsonError('Dossier introuvable.', 404);
       }
-      const existingData = snap.data() || {};
+      const existingData = materialized.data;
       const expectedVersion = typeof existingData.version === 'number' ? existingData.version : 0;
 
       if (subAction === 'launch-delivery') {

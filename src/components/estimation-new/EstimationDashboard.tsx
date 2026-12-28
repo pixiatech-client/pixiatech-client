@@ -1564,7 +1564,7 @@ export function EstimationDashboard({
                 })),
               );
             }
-            if (Array.isArray(refRes.clients) && refRes.clients.length > 0 && !cancelled) {
+            if (Array.isArray(refRes.clients) && !cancelled) {
               const mappedClients: Customer[] = refRes.clients.map((c: any) => ({
                 id: String(c.id),
                 name: String(c.name || c.email || c.id),
@@ -1573,14 +1573,61 @@ export function EstimationDashboard({
                 phone: String(c.phone || ''),
                 billingAddress: String(c.city || ''),
                 shippingAddress: String(c.city || ''),
-                emailVerified: true,
-                accessStatus: 'active',
-                provisionalToken: '',
-                createdAt: new Date().toISOString(),
-                updatedAt: new Date().toISOString(),
+                emailVerified: Boolean(c.emailVerified),
+                accessStatus:
+                  c.accessStatus === 'provisional' || c.accessStatus === 'disabled'
+                    ? c.accessStatus
+                    : 'active',
+                provisionalToken: String(c.provisionalToken || ''),
+                provisionalExpiresAt:
+                  typeof c.provisionalExpiresAt === 'string' ? c.provisionalExpiresAt : undefined,
+                createdAt: typeof c.createdAt === 'string' ? c.createdAt : new Date().toISOString(),
+                updatedAt: typeof c.updatedAt === 'string' ? c.updatedAt : new Date().toISOString(),
               }));
-              customersRef.current = mappedClients;
-              setCustomers(mappedClients);
+              const knownIds = new Set(mappedClients.map((c) => c.id));
+              const missingFromRef = freshOrders.some(
+                (o: any) => o.customerId && !knownIds.has(String(o.customerId)),
+              );
+              if (missingFromRef) {
+                const refreshedRef = await fetch('/api/estimation-new/reference', {
+                  credentials: 'same-origin',
+                })
+                  .then((r) => (r.ok ? r.json() : null))
+                  .catch(() => null);
+                if (Array.isArray(refreshedRef?.clients) && !cancelled) {
+                  const updatedClients: Customer[] = refreshedRef.clients.map((c: any) => ({
+                    id: String(c.id),
+                    name: String(c.name || c.email || c.id),
+                    company: String(c.company || ''),
+                    email: String(c.email || ''),
+                    phone: String(c.phone || ''),
+                    billingAddress: String(c.city || ''),
+                    shippingAddress: String(c.city || ''),
+                    emailVerified: Boolean(c.emailVerified),
+                    accessStatus:
+                      c.accessStatus === 'provisional' || c.accessStatus === 'disabled'
+                        ? c.accessStatus
+                        : 'active',
+                    provisionalToken: String(c.provisionalToken || ''),
+                    provisionalExpiresAt:
+                      typeof c.provisionalExpiresAt === 'string'
+                        ? c.provisionalExpiresAt
+                        : undefined,
+                    createdAt:
+                      typeof c.createdAt === 'string' ? c.createdAt : new Date().toISOString(),
+                    updatedAt:
+                      typeof c.updatedAt === 'string' ? c.updatedAt : new Date().toISOString(),
+                  }));
+                  customersRef.current = updatedClients;
+                  setCustomers(updatedClients);
+                } else {
+                  customersRef.current = mappedClients;
+                  setCustomers(mappedClients);
+                }
+              } else {
+                customersRef.current = mappedClients;
+                setCustomers(mappedClients);
+              }
             }
           }
           if (!cancelled) mergeServerOrders(freshOrders);

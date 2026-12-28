@@ -13,6 +13,10 @@ import {
 } from './order-transaction-engine';
 import { loadAndComputeServerOrderPricing, type ServerProductLineInput } from './server-pricing';
 import { canTransitionToOrderStatus, isPostPendingOrderStatus } from '@/lib/estimation-new/shared/orderRules';
+import {
+  ensureCustomerAttachedToOrder,
+  ensureOrderMaterializedForMutation,
+} from './customer-attachment-service';
 import type { AuditActorRole } from './audit-logger';
 
 export function assertServerPaymentAllowsTransition(
@@ -122,6 +126,15 @@ async function fetchOrderDoc(
   return { id: snap.id, ...(snap.data() || {}) };
 }
 
+async function mutateOrderWithLegacySupport(
+  adminDb: FirebaseFirestore.Firestore,
+  params: Parameters<typeof mutateOrderTransactionally>[1],
+  serverTs: unknown
+) {
+  await ensureOrderMaterializedForMutation(adminDb, params.orderId, serverTs);
+  return mutateOrderTransactionally(adminDb, params, serverTs);
+}
+
 export async function createOrderOperation(user: AuthUser, role: InternalOrPartnerRole, body: Record<string, any>) {
   if (role !== 'admin' && role !== 'commercial') {
     throw new OrderForbiddenError('Seuls l’administrateur et le commercial peuvent créer un dossier.');
@@ -183,13 +196,23 @@ export async function createOrderOperation(user: AuthUser, role: InternalOrPartn
         ? body.assignedSalesName.trim()
         : '';
 
+  const attachedCustomer = await ensureCustomerAttachedToOrder(
+    adminDb,
+    {
+      client,
+      customerId: typeof body?.customerId === 'string' ? body.customerId.trim() : undefined,
+    },
+    serverTs
+  );
+
   const orderPayload: Record<string, any> = {
     mode,
     status: 'en_attente',
     paymentStatus: 'en_attente',
     client,
     notes: typeof body?.notes === 'string' ? body.notes.trim() : '',
-    ...(typeof body?.customerId === 'string' && body.customerId.trim() ? { customerId: body.customerId.trim() } : {}),
+    customerId: attachedCustomer.customerId,
+    customerAccessStatus: attachedCustomer.accessStatus,
     ...(assignedSalesUid ? { assignedSalesUid } : {}),
     ...(assignedSalesName ? { assignedSalesName } : {}),
     ...(typeof body?.rentalStart === 'string' ? { rentalStart: body.rentalStart } : {}),
@@ -261,7 +284,7 @@ export async function updateOrderOperation(
     };
   }
 
-  const res = await mutateOrderTransactionally(
+  const res = await mutateOrderWithLegacySupport(
     adminDb,
     {
       orderId,
@@ -330,7 +353,7 @@ export async function assignSupplierOperation(
   }
   const supplierName = String(supSnap.data()?.displayName || supSnap.data()?.companyName || supSnap.data()?.email || supplierId);
 
-  const res = await mutateOrderTransactionally(
+  const res = await mutateOrderWithLegacySupport(
     adminDb,
     {
       orderId,
@@ -380,7 +403,7 @@ export async function assignForwarderOperation(
   }
   const forwarderName = String(fwdData?.displayName || fwdData?.companyName || fwdData?.email || forwarderId);
 
-  const res = await mutateOrderTransactionally(
+  const res = await mutateOrderWithLegacySupport(
     adminDb,
     {
       orderId,
@@ -434,7 +457,7 @@ export async function updateSupplierStatusOperation(
     expectedVersion = typeof snap.data()?.version === 'number' ? snap.data()!.version : 0;
   }
 
-  const res = await mutateOrderTransactionally(
+  const res = await mutateOrderWithLegacySupport(
     adminDb,
     {
       orderId,
@@ -523,7 +546,7 @@ export async function updateForwarderTrackingOperation(
     expectedVersion = typeof snap.data()?.version === 'number' ? snap.data()!.version : 0;
   }
 
-  const res = await mutateOrderTransactionally(
+  const res = await mutateOrderWithLegacySupport(
     adminDb,
     {
       orderId,
@@ -586,7 +609,7 @@ export async function validateOrderPaymentOperation(
   }
 
   const { adminDb, serverTs } = getDbAndTs();
-  const res = await mutateOrderTransactionally(
+  const res = await mutateOrderWithLegacySupport(
     adminDb,
     {
       orderId,
@@ -630,7 +653,7 @@ export async function validateOrderToTraiteOperation(
   const expectedVersion = requireExpectedVersion(body);
   const { adminDb, serverTs } = getDbAndTs();
 
-  const res = await mutateOrderTransactionally(
+  const res = await mutateOrderWithLegacySupport(
     adminDb,
     {
       orderId,
@@ -694,7 +717,7 @@ export async function updateDossierStatusOperation(
   }
 
   const { adminDb, serverTs } = getDbAndTs();
-  const res = await mutateOrderTransactionally(
+  const res = await mutateOrderWithLegacySupport(
     adminDb,
     {
       orderId,
@@ -732,7 +755,7 @@ export async function clientDeclarePaidOperation(
   const expectedVersion = requireExpectedVersion(body);
   const { adminDb, serverTs } = getDbAndTs();
 
-  const res = await mutateOrderTransactionally(
+  const res = await mutateOrderWithLegacySupport(
     adminDb,
     {
       orderId,
@@ -780,7 +803,7 @@ export async function clientConfirmReceiptOperation(
   const expectedVersion = requireExpectedVersion(body);
   const { adminDb, serverTs } = getDbAndTs();
 
-  const res = await mutateOrderTransactionally(
+  const res = await mutateOrderWithLegacySupport(
     adminDb,
     {
       orderId,
