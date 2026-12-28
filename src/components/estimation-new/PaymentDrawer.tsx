@@ -287,12 +287,18 @@ export function PaymentDrawer({
 
   if (!estimation || !previewSummary) return null;
 
+  const invoicesList = Array.isArray(estimation.invoices) ? estimation.invoices : [];
+  const paymentsList = Array.isArray(estimation.payments) ? estimation.payments : [];
+  const paymentRequestsList = Array.isArray(estimation.paymentRequests)
+    ? estimation.paymentRequests
+    : [];
+
   const editable = canManagePayments(role) && !estimation.isLocked && estimation.status !== 'corbeille';
   const isConfigLocked = previewSummary.hasAnyPayment || !editable;
-  const declaredRequest = estimation.paymentRequests.find((r) => r.status === 'declare');
-  const pendingRequest = estimation.paymentRequests.find((r) => r.status === 'en_attente');
-  const latestFailedRequest = estimation.paymentRequests.find((r) => r.status === 'echec');
-  const latestFailedTx = estimation.payments.find((t) => t.kind === 'echec');
+  const declaredRequest = paymentRequestsList.find((r) => r.status === 'declare');
+  const pendingRequest = paymentRequestsList.find((r) => r.status === 'en_attente');
+  const latestFailedRequest = paymentRequestsList.find((r) => r.status === 'echec');
+  const latestFailedTx = paymentsList.find((t) => t.kind === 'echec');
   const nowMs = Date.now();
   const validity = formatValidityCountdown(estimation.expiresAt, nowMs);
   const canResetValidity =
@@ -1568,13 +1574,13 @@ export function PaymentDrawer({
         {/* Invoices ledger */}
         <section className="space-y-2.5 border-t border-[var(--line)] pt-5">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-soft)]">
-            Factures & avoirs ({estimation.invoices.length})
+            Factures & avoirs ({invoicesList.length})
           </h3>
-          {estimation.invoices.length === 0 ? (
+          {invoicesList.length === 0 ? (
             <p className="text-xs text-[var(--muted)]">Aucune facture émise pour ce dossier.</p>
           ) : (
             <div className="divide-y divide-[var(--line)]">
-              {estimation.invoices.map((inv) => (
+              {invoicesList.map((inv) => (
                 <div key={inv.id} className="flex items-center justify-between gap-3 py-2.5 text-xs">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
@@ -1634,13 +1640,13 @@ export function PaymentDrawer({
         {/* Transactions ledger */}
         <section className="space-y-2.5 border-t border-[var(--line)] pt-5">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-soft)]">
-            Journal des transactions ({estimation.payments.length})
+            Journal des transactions ({paymentsList.length})
           </h3>
-          {estimation.payments.length === 0 ? (
+          {paymentsList.length === 0 ? (
             <p className="text-xs text-[var(--muted)]">Aucune transaction enregistrée.</p>
           ) : (
             <div className="divide-y divide-[var(--line)]">
-              {estimation.payments.map((tx) => (
+              {paymentsList.map((tx) => (
                 <div key={tx.id} className="flex items-start justify-between gap-3 py-2.5 text-xs">
                   <div className="min-w-0">
                     <p className="font-medium text-[var(--ink)]">

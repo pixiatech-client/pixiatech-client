@@ -356,7 +356,7 @@ export function nextInvoiceNumber(
   const prefix = isCreditNote ? 'FAV' : 'FAC';
   let max = isCreditNote ? 0 : 100;
   for (const est of existing) {
-    for (const inv of est.invoices) {
+    for (const inv of est.invoices ?? []) {
       if (!inv.number.startsWith(prefix)) continue;
       const m = inv.number.match(/(\d+)$/);
       if (m) {

@@ -403,6 +403,7 @@ export function mapLegacyRecordToEstimation(
     },
     payments: [],
     paymentRequests: [],
+    invoices: [],
     history: [],
     versions: [],
     messages: [],
