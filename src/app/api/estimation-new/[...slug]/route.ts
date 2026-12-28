@@ -480,6 +480,119 @@ async function handleRequest(
       });
     }
 
+    // 3b-2. Send payment request + invoice + real SMTP email
+    const payReqMatch = path.match(/^orders\/([^/]+)\/payment-request$/);
+    if (payReqMatch && method === 'POST') {
+      if (role !== 'admin' && role !== 'commercial') {
+        return jsonError('Accès refusé.', 403);
+      }
+      const orderId = decodeURIComponent(payReqMatch[1]);
+      const body = await req.json().catch(() => ({}));
+      const materialized = await ensureOrderMaterializedForMutation(
+        adminDb,
+        orderId,
+        FieldValue.serverTimestamp()
+      );
+      if (!materialized.exists || !materialized.data) {
+        return jsonError('Dossier introuvable.', 404);
+      }
+      const existingData = materialized.data;
+      if (role === 'commercial') {
+        assertCommercialCanAccessOrder(existingData, {
+          uid: user.uid,
+          role: 'commercial',
+          name: user.displayName,
+        });
+      }
+      const expectedVersion = typeof existingData.version === 'number' ? existingData.version : 0;
+
+      const invoiceNumber =
+        typeof body?.invoiceNumber === 'string' && body.invoiceNumber.trim()
+          ? body.invoiceNumber.trim()
+          : '';
+      const amountTTC = Number(body?.amountTTC ?? 0);
+      const clientEmail =
+        typeof body?.clientEmail === 'string' && body.clientEmail.trim()
+          ? body.clientEmail.trim()
+          : String(existingData?.client?.email || existingData?.email || '').trim();
+      const paymentUrl =
+        typeof body?.paymentUrl === 'string' && body.paymentUrl.trim()
+          ? body.paymentUrl.trim()
+          : '/mon-compte?tab=orders';
+
+      await mutateOrderTransactionally(
+        adminDb,
+        {
+          orderId,
+          expectedVersion,
+          actor: { uid: user.uid, role, name: user.displayName },
+          action: 'update',
+          authorizeAndBuildUpdates: (current) => {
+            const updates: Record<string, any> = {
+              lastPaymentRequestAt: FieldValue.serverTimestamp(),
+              lastPaymentRequestAmountTTC: Number.isFinite(amountTTC) ? amountTTC : 0,
+              ...(body?.paymentConfig ? { paymentConfig: body.paymentConfig } : {}),
+              ...(Array.isArray(body?.invoices) ? { invoices: body.invoices } : {}),
+              ...(Array.isArray(body?.paymentRequests) ? { paymentRequests: body.paymentRequests } : {}),
+              ...(typeof body?.paymentStatus === 'string' ? { paymentStatus: body.paymentStatus } : {}),
+            };
+            return { updates, changedFields: Object.keys(updates) };
+          },
+        },
+        FieldValue.serverTimestamp()
+      );
+
+      let emailSent = false;
+      let emailError: string | null = null;
+      if (clientEmail && clientEmail.includes('@')) {
+        const smtpConfig = await getSmtpConfig();
+        if (smtpConfig.enabled && smtpConfig.host && smtpConfig.user) {
+          const transporter = getTransporter(smtpConfig);
+          if (transporter) {
+            try {
+              const refLabel = String(existingData.orderNumber || existingData.number || orderId);
+              const origin = req.nextUrl.origin || process.env.NEXT_PUBLIC_SITE_URL || '';
+              const fullLink = paymentUrl.startsWith('http')
+                ? paymentUrl
+                : `${origin}${paymentUrl.startsWith('/') ? '' : '/'}${paymentUrl}`;
+              const formattedAmount = Number.isFinite(amountTTC)
+                ? amountTTC.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                : '0,00';
+              await transporter.sendMail({
+                from: smtpConfig.fromEmail || smtpConfig.user,
+                to: clientEmail,
+                subject: `PixiaTech · Demande de paiement ${invoiceNumber || refLabel}`,
+                text: `Bonjour,\n\nVotre facture ${invoiceNumber || ''} pour le dossier ${refLabel} est disponible.\nMontant à régler : ${formattedAmount} € TTC.\n\nAccédez à votre espace client pour régler ou déclarer votre virement :\n${fullLink}\n`,
+                html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px;background:#0f172a;color:#f8fafc;border-radius:12px;">
+                  <h2 style="margin:0 0 12px;color:#38bdf8;">Demande de règlement · ${refLabel}</h2>
+                  <p style="margin:0 0 16px;color:#cbd5e1;">Votre facture <strong>${invoiceNumber || refLabel}</strong> d'un montant de <strong>${formattedAmount} € TTC</strong> est disponible sur votre espace client.</p>
+                  <a href="${fullLink}" style="display:inline-block;padding:12px 20px;background:#2563eb;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold;">Régler ou déclarer mon virement</a>
+                </div>`,
+              });
+              emailSent = true;
+            } catch (mailErr: any) {
+              emailError = mailErr?.message || 'Erreur SMTP lors de l’envoi.';
+            }
+          } else {
+            emailError = 'Transporteur SMTP indisponible.';
+          }
+        } else {
+          emailError = 'Serveur SMTP non configuré ou désactivé.';
+        }
+      } else {
+        emailError = 'Adresse e-mail client manquante.';
+      }
+
+      const updatedSnap = await adminDb.collection(ESTIMATION_NEW_ORDERS_COLLECTION).doc(orderId).get();
+      return NextResponse.json({
+        ok: true,
+        order: updatedSnap.exists ? { id: updatedSnap.id, ...(updatedSnap.data() || {}) } : null,
+        emailSent,
+        emailError,
+        sentTo: clientEmail,
+      });
+    }
+
     // 3c. Secondary unitary order actions (transactional + audit)
     const orderActionMatch = path.match(
       /^orders\/([^/]+)\/(balance-request|deliver-anyway|delivery-code\/request|delivery-code\/verify|arrival-issue|commercial-read|transmit|permissions|launch-delivery|declare-payment|payment-status|payment-not-received|transfer-request|transfer-decision|rental-extension|risk-approval\/request|risk-approval\/decide)$/

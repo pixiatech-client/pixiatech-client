@@ -781,6 +781,15 @@ export async function clientDeclarePaidOperation(
             ...(typeof body?.reference === 'string' && body.reference.trim()
               ? { paymentDeclarationReference: body.reference.trim() }
               : {}),
+            ...(body?.proof && typeof body.proof === 'object' && typeof body.proof.url === 'string'
+              ? {
+                  paymentDeclarationProof: {
+                    url: String(body.proof.url),
+                    fileName: String(body.proof.fileName || 'justificatif'),
+                    uploadedAt: String(body.proof.uploadedAt || new Date().toISOString()),
+                  },
+                }
+              : {}),
           },
           changedFields: ['paymentDeclared', 'paymentDeclarationMethod'],
         };

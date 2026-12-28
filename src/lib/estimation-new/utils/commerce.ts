@@ -243,18 +243,26 @@ export function findOrCreateCustomer(
     new Date(nowIso).getTime() + validityDays * 86400000,
   ).toISOString();
 
+  const shippingInput = (client?.address ?? (client as any)?.shippingAddress ?? '').trim();
+  const billingInput = (
+    client?.sameBillingAsShipping
+      ? shippingInput
+      : (client?.billingAddress ?? shippingInput)
+  ).trim();
+  const nameInput = (client?.name ?? '').trim();
+  const companyInput = (client?.company ?? '').trim();
+  const phoneInput = (client?.phone ?? '').trim();
+
   if (existing) {
     const keepActive = existing.accessStatus === 'active';
     const updated: Customer = {
       ...existing,
-      name: client.name.trim() || existing.name,
-      company: client.company.trim() || existing.company,
-      phone: client.phone.trim() || existing.phone,
-      shippingAddress: client.address.trim() || existing.shippingAddress,
-      billingAddress:
-        (client.sameBillingAsShipping ? client.address : client.billingAddress)?.trim() ||
-        existing.billingAddress,
-      emailVerified: keepActive ? true : (existing.emailVerified || client.emailVerified),
+      name: nameInput || existing.name,
+      company: companyInput || existing.company,
+      phone: phoneInput || existing.phone,
+      shippingAddress: shippingInput || existing.shippingAddress,
+      billingAddress: billingInput || existing.billingAddress,
+      emailVerified: keepActive ? true : (existing.emailVerified || Boolean(client?.emailVerified)),
       accessStatus: keepActive ? 'active' : existing.accessStatus,
       ...(keepActive ? {provisionalExpiresAt: undefined} : {}),
       updatedAt: nowIso,
@@ -266,20 +274,18 @@ export function findOrCreateCustomer(
     };
   }
 
-  const shipping = client.address.trim();
-  const billing = client.sameBillingAsShipping
-    ? shipping
-    : (client.billingAddress?.trim() || shipping);
+  const shipping = shippingInput;
+  const billing = billingInput || shipping;
 
   const createdCustomer: Customer = {
     id: makeId('cus'),
     email: normalized || `prospect-${Date.now().toString(36)}@client.local`,
-    name: client.name.trim() || 'Client',
-    company: client.company.trim(),
-    phone: client.phone.trim(),
+    name: nameInput || 'Client',
+    company: companyInput,
+    phone: phoneInput,
     billingAddress: billing,
     shippingAddress: shipping,
-    emailVerified: client.emailVerified,
+    emailVerified: Boolean(client?.emailVerified),
     accessStatus: 'provisional',
     provisionalToken: makeProvisionalToken(),
     provisionalExpiresAt: expiresIso,

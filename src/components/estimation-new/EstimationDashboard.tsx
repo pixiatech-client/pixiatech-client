@@ -3246,9 +3246,41 @@ export function EstimationDashboard({
       });
       pushToast(
         reusedExistingInvoice
-          ? `Nouveau lien envoyé pour la facture ${usedInvoiceNumber} (sans doublon).`
-          : `Lien de paiement et facture ${usedInvoiceNumber} envoyés au client.`,
+          ? `Nouveau lien généré pour la facture ${usedInvoiceNumber} — envoi e-mail en cours…`
+          : `Facture ${usedInvoiceNumber} générée — envoi e-mail au client en cours…`,
       );
+      const clientEmail = (updated.client?.email ?? '').trim();
+      const targetPortalUrl = `/mon-compte?tab=orders`;
+      void fetch(`/api/estimation-new/orders/${encodeURIComponent(updated.id)}/payment-request`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          invoiceNumber: usedInvoiceNumber,
+          amountTTC: cleanAmountTTC,
+          clientEmail,
+          paymentUrl: targetPortalUrl,
+          paymentConfig: updated.paymentConfig,
+          invoices: updated.invoices,
+          paymentRequests: updated.paymentRequests,
+          paymentStatus: updated.paymentStatus,
+        }),
+      })
+        .then(async (r) => {
+          const data = (await r.json().catch(() => ({}))) as {
+            emailSent?: boolean;
+            emailError?: string;
+            sentTo?: string;
+          };
+          if (r.ok && data.emailSent) {
+            pushToast(`E-mail de paiement envoyé à ${data.sentTo || clientEmail}.`, 'info');
+          } else if (data.emailError) {
+            pushToast(`Lien enregistré, mais e-mail non envoyé : ${data.emailError}`, 'warning');
+          }
+        })
+        .catch(() => {
+          pushToast('Lien enregistré localement, erreur réseau lors de l’envoi e-mail.', 'warning');
+        });
     }
   };
 

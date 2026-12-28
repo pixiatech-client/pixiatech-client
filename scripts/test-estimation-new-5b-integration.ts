@@ -22,6 +22,7 @@ import {
   buildEstimateVersionSnapshot,
   computePaymentSummary,
   doesEstimationBelongToCustomer,
+  findOrCreateCustomer,
   isEstimationEligibleForExpiration,
   isPaidEnoughToProcess,
   resolveCustomerForEstimation,
@@ -533,6 +534,25 @@ function runIntegrationChecks() {
   assert.equal(resDeleted.customer.id, 'cus_deleted_999');
   assert.equal(resDeleted.customer.company, 'Deleted Co');
   assert.equal(doesEstimationBelongToCustomer(estDeletedMember, resDeleted.customer), true);
+
+  // 12. findOrCreateCustomer handles legacy client objects with undefined address/company/phone
+  const focExisting = findOrCreateCustomer(
+    [cusMemberA],
+    { name: 'Alice A', company: 'Client Alpha', email: 'shared@test.fr', phone: undefined as any, address: undefined as any, sameBillingAsShipping: true, emailVerified: true },
+    '2026-12-28T10:00:00.000Z',
+    30
+  );
+  assert.equal(focExisting.created, false);
+  assert.equal(focExisting.customer.shippingAddress, 'Paris');
+
+  const focNew = findOrCreateCustomer(
+    [],
+    { name: 'Legacy NoAddr', company: undefined as any, email: 'noaddr@test.fr', phone: undefined as any, address: undefined as any, sameBillingAsShipping: true, emailVerified: false },
+    '2026-12-28T10:00:00.000Z',
+    30
+  );
+  assert.equal(focNew.created, true);
+  assert.equal(focNew.customer.shippingAddress, '');
 
   console.log('ALL_5B_INTEGRATION_TESTS_PASSED');
 }

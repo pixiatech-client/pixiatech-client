@@ -454,6 +454,7 @@ export function mapLegacyRecordToEstimation(
       company: clientCompany,
       email: clientEmail,
       phone: clientPhone,
+      address: clientShippingAddress,
       billingAddress: clientBillingAddress,
       shippingAddress: clientShippingAddress,
     },
