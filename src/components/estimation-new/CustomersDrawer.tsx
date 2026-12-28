@@ -19,7 +19,10 @@ import {
 } from '@/lib/estimation-new/types/estimation';
 import {canRoleAccessCustomerPortalOrLink} from '@/lib/estimation-new/shared/orderRules';
 import {formatDateShort} from '@/lib/estimation-new/utils/calculations';
-import {makeSecureClientUrl} from '@/lib/estimation-new/utils/commerce';
+import {
+  doesEstimationBelongToCustomer,
+  makeSecureClientUrl,
+} from '@/lib/estimation-new/utils/commerce';
 import {SectionHelpButton} from './HelpTooltip';
 import {SlideOver} from './SlideOver';
 import {UserAvatar} from './UserAvatar';
@@ -61,12 +64,7 @@ export function CustomersDrawer({
   const allDisplayedCustomers = useMemo(() => {
     if (
       fallbackCustomer &&
-      !customers.some(
-        (c) =>
-          c.id === fallbackCustomer.id ||
-          (fallbackCustomer.email &&
-            c.email.trim().toLowerCase() === fallbackCustomer.email.trim().toLowerCase()),
-      )
+      !customers.some((c) => c.id === fallbackCustomer.id)
     ) {
       return [fallbackCustomer, ...customers];
     }
@@ -75,12 +73,7 @@ export function CustomersDrawer({
 
   const fallbackId =
     fallbackCustomer &&
-    !customers.some(
-      (c) =>
-        c.id === fallbackCustomer.id ||
-        (fallbackCustomer.email &&
-          c.email.trim().toLowerCase() === fallbackCustomer.email.trim().toLowerCase()),
-    )
+    !customers.some((c) => c.id === fallbackCustomer.id)
       ? fallbackCustomer.id
       : null;
 
@@ -97,15 +90,20 @@ export function CustomersDrawer({
 
   const countsByCustomer = useMemo(() => {
     const map = new Map<string, {quotes: number; orders: number; active: number}>();
-    for (const est of estimations) {
-      const entry = map.get(est.customerId) ?? {quotes: 0, orders: 0, active: 0};
-      if (est.orderNumber) entry.orders += 1;
-      else entry.quotes += 1;
-      if (est.status !== 'corbeille' && est.status !== 'archive') entry.active += 1;
-      map.set(est.customerId, entry);
+    for (const cus of allDisplayedCustomers) {
+      let quotes = 0;
+      let orders = 0;
+      let active = 0;
+      for (const est of estimations) {
+        if (!doesEstimationBelongToCustomer(est, cus)) continue;
+        if (est.orderNumber) orders += 1;
+        else quotes += 1;
+        if (est.status !== 'corbeille' && est.status !== 'archive') active += 1;
+      }
+      map.set(cus.id, {quotes, orders, active});
     }
     return map;
-  }, [estimations]);
+  }, [allDisplayedCustomers, estimations]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();

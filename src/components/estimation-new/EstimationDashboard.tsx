@@ -136,6 +136,7 @@ import {
   canSeePurchasePrices,
   computePaymentSummary,
   computeResetValidityIso,
+  doesEstimationBelongToCustomer,
   findOrCreateCustomer,
   isEstimationEligibleForExpiration,
   isPaidEnoughToProcess,
@@ -143,6 +144,7 @@ import {
   nextEstimationCode,
   nextInvoiceNumber,
   receiptToTrackingMirror,
+  resolveCustomerForEstimation,
   roundMoney,
 } from '@/lib/estimation-new/utils/commerce';
 import {
@@ -2060,10 +2062,17 @@ export function EstimationDashboard({
       await ensureServerSession(currentActorRef.current);
       await syncServerCustomers(customersRef.current).catch(() => {});
       const res = await fetchCustomerLink(customer.id);
-      const url = res.link.startsWith('http')
+      const hasCustomerParam =
+        res.link.includes('acces=') || res.link.includes('customerId=');
+      const resolvedLink = hasCustomerParam
         ? res.link
-        : `${window.location.origin}${res.link}`;
-      handleCopyLink(url, 'Lien d’accès client');
+        : customer.accessStatus === 'provisional' && customer.provisionalToken
+          ? `/?acces=${encodeURIComponent(customer.provisionalToken)}`
+          : `/mon-compte?customerId=${encodeURIComponent(customer.id)}`;
+      const url = resolvedLink.startsWith('http')
+        ? resolvedLink
+        : `${window.location.origin}${resolvedLink}`;
+      handleCopyLink(url, `Lien d’accès · ${customer.company || customer.name}`);
       return true;
     } catch (err) {
       pushToast(
@@ -2142,7 +2151,7 @@ export function EstimationDashboard({
     if (isExternal) return externalOrders;
     return estimations.filter((est) => {
       if (isClient) {
-        return activeCustomer ? est.customerId === activeCustomer.id : false;
+        return doesEstimationBelongToCustomer(est, activeCustomer);
       }
       if (role === 'commercial') {
         return est.mode === mode && isOrderVisibleToCommercial(est, currentActor.name);
@@ -9202,17 +9211,15 @@ export function EstimationDashboard({
               onOpenCustomer={
                 canViewCustomers
                   ? (est) => {
-                      const email = (est.client?.email ?? '').trim().toLowerCase();
-                      const matched =
-                        customersRef.current.find((c) => c.id === est.customerId) ??
-                        (email
-                          ? customersRef.current.find(
-                              (c) => c.email.trim().toLowerCase() === email,
-                            )
-                          : undefined);
                       const isApprovedOrder =
                         Boolean(est.orderNumber) && isPostPendingOrderStatus(est.status);
-                      if (matched) {
+                      const resolved = resolveCustomerForEstimation(
+                        est,
+                        customersRef.current,
+                        isApprovedOrder,
+                      );
+                      if (!resolved.isFallback) {
+                        const matched = resolved.customer;
                         if (matched.accessStatus === 'provisional' && isApprovedOrder) {
                           const upgraded: Customer = {
                             ...matched,
@@ -9235,28 +9242,8 @@ export function EstimationDashboard({
                         setFallbackCustomerState(null);
                         setHighlightedCustomerId(matched.id);
                       } else {
-                        const fallbackId = est.customerId || `cus-dossier-${est.id}`;
-                        const fallbackCus: Customer = {
-                          id: fallbackId,
-                          name: est.client?.name || 'Client',
-                          company: est.client?.company || '',
-                          email: est.client?.email || `${fallbackId}@pixiatech.example`,
-                          phone: est.client?.phone || '',
-                          billingAddress: est.client?.billingAddress || est.client?.address || '',
-                          shippingAddress: est.client?.address || '',
-                          emailVerified: Boolean(est.client?.emailVerified),
-                          accessStatus: isApprovedOrder ? 'active' : 'provisional',
-                          activatedAt: isApprovedOrder
-                            ? est.orderCreatedAt || est.updatedAt || est.createdAt
-                            : undefined,
-                          provisionalToken: `tok-${fallbackId}`,
-                          provisionalExpiresAt: isApprovedOrder
-                            ? undefined
-                            : new Date(Date.now() + 30 * 86_400_000).toISOString(),
-                          createdAt: est.createdAt,
-                          updatedAt: est.updatedAt,
-                        };
-                        const exists = customersRef.current.some((c) => c.id === fallbackId);
+                        const fallbackCus = resolved.customer;
+                        const exists = customersRef.current.some((c) => c.id === fallbackCus.id);
                         const nextCustomers = exists
                           ? customersRef.current
                           : [fallbackCus, ...customersRef.current];
@@ -9267,7 +9254,7 @@ export function EstimationDashboard({
                           customer: fallbackCus,
                           isTest: Boolean(est.isTestData || /^LOC-TEST-/i.test(est.number)),
                         });
-                        setHighlightedCustomerId(fallbackId);
+                        setHighlightedCustomerId(fallbackCus.id);
                       }
                       setCustomersOpen(true);
                     }

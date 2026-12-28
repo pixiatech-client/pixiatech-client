@@ -293,6 +293,83 @@ export function findOrCreateCustomer(
   };
 }
 
+function normLabel(v?: string | null): string {
+  return (v ?? '').trim().toLowerCase();
+}
+
+/**
+ * Resolves the exact Customer for an estimation without collapsing distinct
+ * companies/clients that happen to share an e-mail address (or lack customerId).
+ */
+export function resolveCustomerForEstimation(
+  est: Estimation,
+  customers: Customer[],
+  isApprovedOrder = false,
+): {customer: Customer; isFallback: boolean} {
+  if (est.customerId) {
+    const byId = customers.find((c) => c.id === est.customerId);
+    if (byId) return {customer: byId, isFallback: false};
+  }
+
+  const email = normalizeEmail(est.client?.email ?? '');
+  const estCompany = normLabel(est.client?.company);
+  const estName = normLabel(est.client?.name);
+
+  if (email) {
+    const byEmailAndIdentity = customers.find((c) => {
+      if (normalizeEmail(c.email) !== email) return false;
+      const cCompany = normLabel(c.company);
+      const cName = normLabel(c.name);
+      if (estCompany && cCompany) return cCompany === estCompany;
+      if (estCompany || cCompany) return false;
+      if (estName && cName) return cName === estName;
+      return true;
+    });
+    if (byEmailAndIdentity) return {customer: byEmailAndIdentity, isFallback: false};
+  }
+
+  const fallbackId = est.customerId || `cus-dossier-${est.id}`;
+  const existingFallback = customers.find((c) => c.id === fallbackId);
+  if (existingFallback) return {customer: existingFallback, isFallback: false};
+
+  const fallbackCus: Customer = {
+    id: fallbackId,
+    name: est.client?.name || 'Client',
+    company: est.client?.company || '',
+    email: est.client?.email || `${fallbackId}@pixiatech.example`,
+    phone: est.client?.phone || '',
+    billingAddress: est.client?.billingAddress || est.client?.address || '',
+    shippingAddress: est.client?.address || est.client?.billingAddress || '',
+    emailVerified: Boolean(est.client?.emailVerified),
+    accessStatus: isApprovedOrder ? 'active' : 'provisional',
+    activatedAt: isApprovedOrder ? est.orderCreatedAt || est.updatedAt || est.createdAt : undefined,
+    provisionalToken: `tok-${fallbackId}`,
+    provisionalExpiresAt: isApprovedOrder
+      ? undefined
+      : new Date(Date.now() + 30 * 86_400_000).toISOString(),
+    createdAt: est.createdAt,
+    updatedAt: est.updatedAt,
+  };
+  return {customer: fallbackCus, isFallback: true};
+}
+
+export function doesEstimationBelongToCustomer(est: Estimation, customer: Customer | null): boolean {
+  if (!customer) return false;
+  if (est.customerId && est.customerId === customer.id) return true;
+  if (`cus-dossier-${est.id}` === customer.id) return true;
+  if (est.customerId) return false;
+
+  const estEmail = normalizeEmail(est.client?.email ?? '');
+  const cusEmail = normalizeEmail(customer.email);
+  if (!estEmail || !cusEmail || estEmail !== cusEmail) return false;
+
+  const estCompany = normLabel(est.client?.company);
+  const cusCompany = normLabel(customer.company);
+  if (estCompany && cusCompany) return estCompany === cusCompany;
+  if (estCompany || cusCompany) return false;
+  return normLabel(est.client?.name) === normLabel(customer.name);
+}
+
 export function isActiveEstimateStatus(status: EstimationStatus): boolean {
   return status !== 'corbeille' && status !== 'archive';
 }

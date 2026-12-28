@@ -678,11 +678,34 @@ async function handleRequest(
         return jsonError('Accès refusé.', 403);
       }
       const customerId = decodeURIComponent(customerRouteMatch[1]);
+      let accessStatus: 'active' | 'provisional' | 'disabled' = 'active';
+      let token = '';
+      if (!customerId.startsWith('cus-dossier-')) {
+        const custSnap = await adminDb.collection('customers').doc(customerId).get();
+        if (custSnap.exists) {
+          const cData = custSnap.data() || {};
+          if (cData.accessStatus === 'provisional' || cData.accessStatus === 'disabled') {
+            accessStatus = cData.accessStatus;
+          }
+          token = typeof cData.provisionalToken === 'string' ? cData.provisionalToken : '';
+        } else {
+          accessStatus = 'provisional';
+        }
+      } else {
+        accessStatus = 'provisional';
+      }
+      if (role === 'commercial' && accessStatus !== 'provisional') {
+        return jsonError('Accès refusé : un commercial ne peut ouvrir ou copier le lien que pour un compte provisoire.', 403);
+      }
+      const link =
+        accessStatus === 'provisional' && token
+          ? `/?acces=${encodeURIComponent(token)}`
+          : `/mon-compte?customerId=${encodeURIComponent(customerId)}`;
       return NextResponse.json({
         customerId,
-        accessStatus: 'active',
-        link: `/mon-compte`,
-        token: '',
+        accessStatus,
+        link,
+        token,
       });
     }
 

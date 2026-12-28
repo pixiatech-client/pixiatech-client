@@ -21,8 +21,10 @@ import { matchesStatusTab, getTabsForView } from '../src/lib/estimation-new/type
 import {
   buildEstimateVersionSnapshot,
   computePaymentSummary,
+  doesEstimationBelongToCustomer,
   isEstimationEligibleForExpiration,
   isPaidEnoughToProcess,
+  resolveCustomerForEstimation,
 } from '../src/lib/estimation-new/utils/commerce';
 import { getCommittedClientDate } from '../src/lib/estimation-new/utils/leadTime';
 import {
@@ -449,6 +451,88 @@ function runIntegrationChecks() {
   );
   assert.equal(snapshotFromPartial.version, 1);
   assert.equal(snapshotFromPartial.totalTTC, 1200);
+
+  // 11. Customer resolution per estimation (no email-collision lock onto a single client)
+  const cusMemberA = {
+    id: 'cus_member_a',
+    name: 'Alice A',
+    company: 'Client Alpha',
+    email: 'shared@test.fr',
+    phone: '+33600000001',
+    billingAddress: 'Paris',
+    shippingAddress: 'Paris',
+    emailVerified: true,
+    accessStatus: 'active' as const,
+    provisionalToken: '',
+    createdAt: '2026-12-01T10:00:00.000Z',
+    updatedAt: '2026-12-01T10:00:00.000Z',
+  };
+  const cusProvisionalB = {
+    id: 'cus_prov_b',
+    name: 'Bob B',
+    company: 'Client Beta',
+    email: 'beta@test.fr',
+    phone: '+33600000002',
+    billingAddress: 'Lyon',
+    shippingAddress: 'Lyon',
+    emailVerified: false,
+    accessStatus: 'provisional' as const,
+    provisionalToken: 'tok-beta',
+    createdAt: '2026-12-02T10:00:00.000Z',
+    updatedAt: '2026-12-02T10:00:00.000Z',
+  };
+  const pool = [cusMemberA, cusProvisionalB];
+
+  // 11a. Two estimations with different clients (even sharing same email!) resolve to distinct customers
+  const estAlpha = {
+    ...legacyNoPaymentConfig,
+    id: 'quotes:q_alpha',
+    client: { name: 'Alice A', company: 'Client Alpha', email: 'shared@test.fr', phone: '', address: '', sameBillingAsShipping: true, emailVerified: true },
+  };
+  const estOtherSharedEmail = {
+    ...legacyNoPaymentConfig,
+    id: 'quotes:q_gamma',
+    client: { name: 'Charles C', company: 'Client Gamma', email: 'shared@test.fr', phone: '', address: '', sameBillingAsShipping: true, emailVerified: false },
+  };
+  const resAlpha = resolveCustomerForEstimation(estAlpha, pool);
+  const resGamma = resolveCustomerForEstimation(estOtherSharedEmail, pool);
+  assert.equal(resAlpha.isFallback, false);
+  assert.equal(resAlpha.customer.id, 'cus_member_a');
+  assert.equal(resGamma.isFallback, true);
+  assert.equal(resGamma.customer.company, 'Client Gamma');
+  assert.notEqual(resGamma.customer.id, resAlpha.customer.id);
+
+  // 11b. Multiple estimations for the same client both belong to that customer
+  const estAlpha2 = { ...estAlpha, id: 'quotes:q_alpha_2' };
+  assert.equal(doesEstimationBelongToCustomer(estAlpha, resAlpha.customer), true);
+  assert.equal(doesEstimationBelongToCustomer(estAlpha2, resAlpha.customer), true);
+  assert.equal(doesEstimationBelongToCustomer(estOtherSharedEmail, resAlpha.customer), false);
+  assert.equal(doesEstimationBelongToCustomer(estOtherSharedEmail, resGamma.customer), true);
+
+  // 11c. Provisional customer match
+  const estBeta = {
+    ...legacyNoPaymentConfig,
+    id: 'quotes:q_beta',
+    customerId: 'cus_prov_b',
+    client: { name: 'Bob B', company: 'Client Beta', email: 'beta@test.fr', phone: '', address: '', sameBillingAsShipping: true, emailVerified: false },
+  };
+  const resBeta = resolveCustomerForEstimation(estBeta, pool);
+  assert.equal(resBeta.isFallback, false);
+  assert.equal(resBeta.customer.id, 'cus_prov_b');
+  assert.equal(resBeta.customer.accessStatus, 'provisional');
+
+  // 11d. Deleted member account (customerId not in pool) falls back to estimation's own client info
+  const estDeletedMember = {
+    ...legacyNoPaymentConfig,
+    id: 'quotes:q_deleted',
+    customerId: 'cus_deleted_999',
+    client: { name: 'Deleted User', company: 'Deleted Co', email: 'deleted@test.fr', phone: '+33699999999', address: 'Nice', sameBillingAsShipping: true, emailVerified: true },
+  };
+  const resDeleted = resolveCustomerForEstimation(estDeletedMember, pool);
+  assert.equal(resDeleted.isFallback, true);
+  assert.equal(resDeleted.customer.id, 'cus_deleted_999');
+  assert.equal(resDeleted.customer.company, 'Deleted Co');
+  assert.equal(doesEstimationBelongToCustomer(estDeletedMember, resDeleted.customer), true);
 
   console.log('ALL_5B_INTEGRATION_TESTS_PASSED');
 }
