@@ -967,7 +967,7 @@ export function SettingsDrawer({
         </div>
       }
       footer={
-        <div className="mx-auto flex w-full max-w-4xl items-center justify-between gap-3 text-xs text-[var(--muted)]">
+        <div className="mx-auto flex w-full max-w-[1440px] items-center justify-between gap-3 text-xs text-[var(--muted)]">
           <span className="truncate">
             {lang === 'zh'
               ? '自动保存 · 本地与服务器'
@@ -985,7 +985,7 @@ export function SettingsDrawer({
         </div>
       }
     >
-      <div className="mx-auto w-full max-w-4xl text-xs">
+      <div className="mx-auto w-full max-w-[1440px] text-xs">
         {/* TAB 1: GÉNÉRAL (Entrepôt, Délais, E-mails…) */}
         {activeTab === 'general' && (
           <div

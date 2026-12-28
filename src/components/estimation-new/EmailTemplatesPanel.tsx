@@ -310,7 +310,7 @@ export function EmailTemplatesPanel({open, companyName = 'PixiaTech'}: EmailTemp
             <textarea
               ref={bodyTextareaRef}
               id={`email-tpl-body-${selectedId}`}
-              rows={8}
+              rows={10}
               maxLength={MAX_EMAIL_BODY_CHARS}
               value={activeEntry.body}
               onFocus={() => setActiveField('body')}
