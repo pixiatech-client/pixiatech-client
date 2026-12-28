@@ -551,9 +551,10 @@ export function ClientPortalView({
 
   const openCheckout = (est: Estimation, explicitRequestId?: string) => {
     const summary = computePaymentSummary(est);
+    const paymentReqs = Array.isArray(est.paymentRequests) ? est.paymentRequests : [];
     const pending = explicitRequestId
-      ? est.paymentRequests.find((r) => r.id === explicitRequestId && r.status === 'en_attente')
-      : est.paymentRequests.find((r) => r.status === 'en_attente');
+      ? paymentReqs.find((r) => r.id === explicitRequestId && r.status === 'en_attente')
+      : paymentReqs.find((r) => r.status === 'en_attente');
     if (pending) {
       setCheckoutTarget({
         estimation: est,
@@ -923,7 +924,7 @@ export function ClientPortalView({
                   </span>
                   <span className="inline-flex items-center gap-1.5 font-medium text-[var(--ink)]">
                     <Calendar className="h-3.5 w-3.5 text-amber-500" />
-                    {est.leadTime.actualClientDeliveryDate
+                    {est.leadTime?.actualClientDeliveryDate
                       ? `Livrée le ${formatDateLongFr(est.leadTime.actualClientDeliveryDate)}`
                       : `Livraison prévue : ${formatDateLongFr(committedDate)}`}
                   </span>
