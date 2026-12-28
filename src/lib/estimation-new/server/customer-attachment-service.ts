@@ -41,6 +41,19 @@ function isCustomerDeleted(data: Record<string, any> | undefined): boolean {
   return Boolean(data.deleted === true || data.deletedAt || data.status === 'deleted');
 }
 
+export function resolveCustomerAccessStatus(
+  data: Record<string, any> | undefined
+): CustomerAttachmentResult['accessStatus'] {
+  if (!data) return 'provisional';
+  if (isCustomerDeleted(data)) return 'deleted';
+  if (data.accessStatus === 'disabled' || data.status === 'disabled') return 'disabled';
+  if (data.accessStatus === 'provisional') return 'provisional';
+  if (data.accessStatus === 'active') return 'active';
+  // Legacy customer docs without `accessStatus` are only active if they have a password/login/activation timestamp
+  if (data.passwordHash || data.activatedAt || data.lastLoginAt) return 'active';
+  return 'provisional';
+}
+
 export function extractOrderClientIdentity(order: Record<string, any>) {
   const rawClient =
     order.client && typeof order.client === 'object'
@@ -138,13 +151,7 @@ export async function ensureCustomerAttachedToOrder(
 
     if (exists && docData) {
       const deleted = isCustomerDeleted(docData);
-      const accessStatus: CustomerAttachmentResult['accessStatus'] = deleted
-        ? 'deleted'
-        : docData.accessStatus === 'disabled'
-          ? 'disabled'
-          : docData.accessStatus === 'provisional'
-            ? 'provisional'
-            : 'active';
+      const accessStatus = resolveCustomerAccessStatus(docData);
       return {
         customerId: explicitCustomerId,
         accessStatus,
@@ -167,13 +174,7 @@ export async function ensureCustomerAttachedToOrder(
       if (picked) {
         return {
           customerId: picked.id,
-          accessStatus: picked.deleted
-            ? 'deleted'
-            : picked.data.accessStatus === 'disabled'
-              ? 'disabled'
-              : picked.data.accessStatus === 'provisional'
-                ? 'provisional'
-                : 'active',
+          accessStatus: picked.deleted ? 'deleted' : resolveCustomerAccessStatus(picked.data),
           created: false,
           deleted: picked.deleted,
           provisionalToken:
@@ -197,13 +198,7 @@ export async function ensureCustomerAttachedToOrder(
       if (picked) {
         return {
           customerId: picked.id,
-          accessStatus: picked.deleted
-            ? 'deleted'
-            : picked.data.accessStatus === 'disabled'
-              ? 'disabled'
-              : picked.data.accessStatus === 'provisional'
-                ? 'provisional'
-                : 'active',
+          accessStatus: picked.deleted ? 'deleted' : resolveCustomerAccessStatus(picked.data),
           created: false,
           deleted: picked.deleted,
           provisionalToken:
@@ -226,13 +221,7 @@ export async function ensureCustomerAttachedToOrder(
     if (picked) {
       return {
         customerId: picked.id,
-        accessStatus: picked.deleted
-          ? 'deleted'
-          : picked.data.accessStatus === 'disabled'
-            ? 'disabled'
-            : picked.data.accessStatus === 'provisional'
-              ? 'provisional'
-              : 'active',
+        accessStatus: picked.deleted ? 'deleted' : resolveCustomerAccessStatus(picked.data),
         created: false,
         deleted: picked.deleted,
         provisionalToken:
@@ -258,13 +247,7 @@ export async function ensureCustomerAttachedToOrder(
         if (custSnap.exists) {
           const cData = custSnap.data() || {};
           const deleted = isCustomerDeleted(cData);
-          const accessStatus: CustomerAttachmentResult['accessStatus'] = deleted
-            ? 'deleted'
-            : cData.accessStatus === 'disabled'
-              ? 'disabled'
-              : cData.accessStatus === 'provisional'
-                ? 'provisional'
-                : 'active';
+          const accessStatus = resolveCustomerAccessStatus(cData);
           return {
             customerId: custSnap.id,
             accessStatus,

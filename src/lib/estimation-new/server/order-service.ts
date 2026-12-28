@@ -16,7 +16,16 @@ import { canTransitionToOrderStatus, isPostPendingOrderStatus } from '@/lib/esti
 import {
   ensureCustomerAttachedToOrder,
   ensureOrderMaterializedForMutation,
+  resolveCustomerAccessStatus,
 } from './customer-attachment-service';
+import {
+  EMAIL_TEMPLATE_MAP,
+  normalizeEmailTemplatesConfig,
+  renderEmailTemplateText,
+  resolveEmailTemplate,
+} from '@/lib/estimation-new/shared/emailTemplates';
+import { getSmtpConfig } from '@/lib/site-web/firestore';
+import { getTransporter } from '@/lib/site-web/transport';
 import type { AuditActorRole } from './audit-logger';
 
 export function assertServerPaymentAllowsTransition(
@@ -595,10 +604,11 @@ export async function validateOrderPaymentOperation(
   user: AuthUser,
   role: InternalOrPartnerRole,
   orderId: string,
-  body: Record<string, any>
+  body: Record<string, any>,
+  publicOrigin?: string
 ) {
-  if (role !== 'admin') {
-    throw new OrderForbiddenError('Seul l’administrateur peut valider un paiement.');
+  if (role !== 'admin' && role !== 'commercial') {
+    throw new OrderForbiddenError('Seuls l’administrateur et le commercial peuvent valider un paiement.');
   }
   const expectedVersion = requireExpectedVersion(body);
   const amountTTC = Number(body?.amountTTC);
@@ -614,9 +624,16 @@ export async function validateOrderPaymentOperation(
     {
       orderId,
       expectedVersion,
-      actor: { uid: user.uid, role },
+      actor: { uid: user.uid, role, name: user.displayName },
       action: 'payment_validated',
       authorizeAndBuildUpdates: (current) => {
+        if (role === 'commercial') {
+          assertCommercialCanAccessOrder(current, {
+            uid: user.uid,
+            role: 'commercial',
+            name: user.displayName,
+          });
+        }
         const currentPaid = typeof current.amountPaid === 'number' ? current.amountPaid : 0;
         const nextPaid = Number((currentPaid + amountTTC).toFixed(2));
         const totalDue = typeof current.totalTTC === 'number' ? current.totalTTC : Number(current.totalClient || 0);
@@ -637,8 +654,104 @@ export async function validateOrderPaymentOperation(
     serverTs
   );
 
-  const order = await fetchOrderDoc(adminDb, res.orderId);
-  return { ...res, order, paymentStatus: order?.paymentStatus };
+  let order = await fetchOrderDoc(adminDb, res.orderId);
+  let accountActivated = false;
+  let activationEmailSent = false;
+
+  if (order?.customerId) {
+    const custRef = adminDb.collection('customers').doc(String(order.customerId));
+    const custSnap = await custRef.get();
+    if (custSnap.exists) {
+      const custData = custSnap.data() || {};
+      if (resolveCustomerAccessStatus(custData) === 'provisional') {
+        const nowIso = new Date().toISOString();
+        const token =
+          typeof custData.provisionalToken === 'string' && custData.provisionalToken
+            ? custData.provisionalToken
+            : `tok-${custSnap.id}`;
+        await custRef.set(
+          {
+            accessStatus: 'active',
+            activatedAt: nowIso,
+            provisionalToken: token,
+            provisionalExpiresAt: null,
+            updatedAtIso: nowIso,
+            updatedAt: serverTs,
+          },
+          { merge: true }
+        );
+        await adminDb
+          .collection(ESTIMATION_NEW_ORDERS_COLLECTION)
+          .doc(res.orderId)
+          .set({ customerAccessStatus: 'active' }, { merge: true });
+        order = { ...order, customerAccessStatus: 'active' };
+        accountActivated = true;
+
+        const custEmail = String(custData.email || order?.client?.email || '').trim();
+        if (custEmail && custEmail.includes('@')) {
+          try {
+            const smtpConfig = await getSmtpConfig();
+            if (smtpConfig.enabled && smtpConfig.host && smtpConfig.user) {
+              const transporter = getTransporter(smtpConfig);
+              if (transporter) {
+                const origin =
+                  publicOrigin ||
+                  process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/+$/, '') ||
+                  'http://localhost:3000';
+                const activateLink = `${origin}/api/estimation-new/client/access?token=${encodeURIComponent(token)}&next=${encodeURIComponent('/mon-compte/parametres/mot-de-passe')}`;
+                const tplSnap = await adminDb
+                  .collection('estimation_new_settings')
+                  .doc('settings_email-templates')
+                  .get();
+                const rawTemplates = tplSnap.exists ? tplSnap.data() || {} : {};
+                const templatesConfig = normalizeEmailTemplatesConfig(
+                  rawTemplates?.templates ?? rawTemplates
+                );
+                const tpl = resolveEmailTemplate(templatesConfig, 'account_activated');
+                const vars = {
+                  nom_client: String(
+                    custData.displayName || order?.client?.name || custData.companyName || 'Client'
+                  ),
+                  numero_dossier: String(order?.orderNumber || order?.number || res.orderId),
+                  lien: activateLink,
+                  nom_entreprise: 'PixiaTech',
+                };
+                const renderedSubject = renderEmailTemplateText(tpl.subject, vars);
+                const renderedBody = renderEmailTemplateText(tpl.body, vars);
+                const escapedHtml = renderedBody
+                  .replace(/&/g, '&amp;')
+                  .replace(/</g, '&lt;')
+                  .replace(/>/g, '&gt;')
+                  .replace(/\n/g, '<br />');
+                await transporter.sendMail({
+                  from: smtpConfig.fromEmail || smtpConfig.user,
+                  to: custEmail,
+                  subject: renderedSubject,
+                  text: renderedBody,
+                  html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px;background:#0f172a;color:#f8fafc;border-radius:12px;border:1px solid #1e293b;">
+                    <div style="font-size:11px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;color:#10b981;margin-bottom:14px;">PIXIATECH</div>
+                    <div style="font-size:14px;line-height:1.6;color:#e2e8f0;margin-bottom:20px;">${escapedHtml}</div>
+                    <a href="${activateLink}" style="display:inline-block;padding:12px 20px;background:#10b981;color:#052e16;text-decoration:none;border-radius:8px;font-weight:700;font-size:13px;">${EMAIL_TEMPLATE_MAP.account_activated.ctaLabel}</a>
+                  </div>`,
+                });
+                activationEmailSent = true;
+              }
+            }
+          } catch {
+            activationEmailSent = false;
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    ...res,
+    order,
+    paymentStatus: order?.paymentStatus,
+    accountActivated,
+    activationEmailSent,
+  };
 }
 
 export async function validateOrderToTraiteOperation(

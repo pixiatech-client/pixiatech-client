@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomBytes } from 'node:crypto';
+import { encrypt } from '@/lib/auth';
 import { AuthError, requireSession, type AuthUser } from '@/lib/auth-guards';
 import { getFirebaseAdmin } from '@/lib/firebase-admin';
 import {
@@ -29,6 +30,7 @@ import {
 import {
   ensureCustomersForOrders,
   ensureOrderMaterializedForMutation,
+  resolveCustomerAccessStatus,
 } from '@/lib/estimation-new/server/customer-attachment-service';
 import { getSmtpConfig } from '@/lib/site-web/firestore';
 import { getTransporter } from '@/lib/site-web/transport';
@@ -155,12 +157,15 @@ async function handleRequest(
         typeof custData.provisionalToken === 'string' && custData.provisionalToken
           ? custData.provisionalToken
           : `tok-${randomBytes(12).toString('hex')}`;
+      const currentAccess = resolveCustomerAccessStatus(custData);
+      const nextAccess = currentAccess === 'active' ? 'active' : 'provisional';
 
       await custDoc.ref.set(
         {
           emailVerified: true,
           emailVerifiedAt: nowIso,
           provisionalToken,
+          accessStatus: nextAccess,
           updatedAtIso: nowIso,
           updatedAt: FieldValue.serverTimestamp(),
         },
@@ -189,8 +194,62 @@ async function handleRequest(
         await batch.commit();
       }
 
+      const custEmail = String(custData.email || '').trim().toLowerCase();
+      const sessionToken = await encrypt(
+        { customerId: custDoc.id, email: custEmail, type: 'client' },
+        '12h'
+      );
       const redirectPath = `/mon-compte?acces=${encodeURIComponent(provisionalToken)}&verified=1`;
-      return NextResponse.redirect(`${origin}${redirectPath}`);
+      const response = NextResponse.redirect(`${origin}${redirectPath}`);
+      response.cookies.set('client_session', sessionToken, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        path: '/',
+        maxAge: 60 * 60 * 12,
+      });
+      return response;
+    }
+
+    // Public passwordless temporary / activation link login -> sets client_session and redirects
+    if (path === 'client/access' && method === 'GET') {
+      const token = req.nextUrl.searchParams.get('token')?.trim() || '';
+      const nextParam = req.nextUrl.searchParams.get('next')?.trim() || '';
+      const safeNext = nextParam.startsWith('/mon-compte') ? nextParam : '/mon-compte';
+      const origin = resolvePublicOrigin(req);
+      if (!token) {
+        return NextResponse.redirect(`${origin}/mon-compte/connexion`);
+      }
+      const snap = await adminDb
+        .collection('customers')
+        .where('provisionalToken', '==', token)
+        .limit(1)
+        .get();
+      if (snap.empty) {
+        return NextResponse.redirect(`${origin}/mon-compte/connexion?error=invalid_token`);
+      }
+      const custDoc = snap.docs[0];
+      const custData = custDoc.data() || {};
+      if (custData.deleted || custData.deletedAt || custData.accessStatus === 'disabled') {
+        return NextResponse.redirect(`${origin}/mon-compte/connexion?error=disabled`);
+      }
+      const custEmail = String(custData.email || '').trim().toLowerCase();
+      const sessionToken = await encrypt(
+        { customerId: custDoc.id, email: custEmail, type: 'client' },
+        '12h'
+      );
+      const sep = safeNext.includes('?') ? '&' : '?';
+      const response = NextResponse.redirect(
+        `${origin}${safeNext}${sep}acces=${encodeURIComponent(token)}`
+      );
+      response.cookies.set('client_session', sessionToken, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        path: '/',
+        maxAge: 60 * 60 * 12,
+      });
+      return response;
     }
 
     if (path === 'client/by-access-token' && method === 'GET') {
@@ -352,10 +411,7 @@ async function handleRequest(
               })
               .map((d) => {
                 const c = d.data() || {};
-                const accessStatus =
-                  c.accessStatus === 'provisional' || c.accessStatus === 'disabled'
-                    ? c.accessStatus
-                    : 'active';
+                const accessStatus = resolveCustomerAccessStatus(c);
                 return {
                   id: d.id,
                   name: String(c.displayName || c.name || c.companyName || c.email || d.id),
@@ -1000,7 +1056,7 @@ async function handleRequest(
       }
       const link =
         accessStatus === 'provisional' && token
-          ? `/mon-compte?acces=${encodeURIComponent(token)}`
+          ? `/api/estimation-new/client/access?token=${encodeURIComponent(token)}`
           : `/mon-compte?customerId=${encodeURIComponent(customerId)}`;
       return NextResponse.json({
         customerId,
@@ -1058,7 +1114,7 @@ async function handleRequest(
           provisionalToken,
           verificationToken,
           verificationSentAt: nowIso,
-          ...(existingData.accessStatus ? {} : { accessStatus: 'provisional' }),
+          accessStatus: resolveCustomerAccessStatus(existingData) === 'active' ? 'active' : 'provisional',
           updatedAt: FieldValue.serverTimestamp(),
         },
         { merge: true }
