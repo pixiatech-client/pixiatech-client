@@ -2,6 +2,7 @@
 
 import {Maximize2, Minimize2, X} from 'lucide-react';
 import {useEffect, useState, type ReactNode} from 'react';
+import {createPortal} from 'react-dom';
 
 interface SlideOverProps {
   open: boolean;
@@ -130,9 +131,9 @@ export function SlideOver({
       ? sideOpenClasses[size]
       : SIZE_CLASSES[size];
 
-  return (
+  const content = (
     <div
-      className="no-print fixed inset-0 z-50 flex justify-end overflow-hidden"
+      className="no-print fixed inset-0 z-[80] flex justify-end overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -238,4 +239,6 @@ export function SlideOver({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
 }

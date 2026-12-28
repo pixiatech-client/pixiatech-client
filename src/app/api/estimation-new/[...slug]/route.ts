@@ -7,6 +7,12 @@ import {
 } from '@/lib/estimation-new/transitaire-service';
 import { createDefaultChecklistTemplates } from '@/lib/estimation-new/shared/checklist';
 import {
+  EMAIL_TEMPLATE_MAP,
+  normalizeEmailTemplatesConfig,
+  renderEmailTemplateText,
+  resolveEmailTemplate,
+} from '@/lib/estimation-new/shared/emailTemplates';
+import {
   deduplicateRecords,
   mapLegacyRecordToEstimation,
   mapProductToCatalog,
@@ -33,6 +39,33 @@ const DEVICES_COLLECTION = 'estimation_new_devices';
 
 function jsonError(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
+}
+
+function resolvePublicOrigin(req: NextRequest): string {
+  const fwdHost = req.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
+  const host = fwdHost || req.headers.get('host') || '';
+  if (host) {
+    const cleanHost = host.startsWith('0.0.0.0') ? host.replace('0.0.0.0', 'localhost') : host;
+    const isLocal = cleanHost.startsWith('localhost') || cleanHost.startsWith('127.0.0.1');
+    const proto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() || (isLocal ? 'http' : 'https');
+    return `${proto}://${cleanHost}`;
+  }
+  const envUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  if (envUrl && !envUrl.includes('0.0.0.0')) return envUrl.replace(/\/+$/, '');
+  return 'http://localhost:3000';
+}
+
+function buildEmailHtmlFromTemplate(bodyText: string, ctaUrl: string, ctaLabel: string): string {
+  const escaped = bodyText
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\n/g, '<br />');
+  return `<div style="font-family:Arial,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;padding:24px;background:#0f172a;color:#f8fafc;border-radius:12px;border:1px solid #1e293b;">
+    <div style="font-size:11px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;color:#f59e0b;margin-bottom:14px;">PIXIATECH</div>
+    <div style="font-size:14px;line-height:1.6;color:#e2e8f0;margin-bottom:20px;">${escaped}</div>
+    <a href="${ctaUrl}" style="display:inline-block;padding:12px 20px;background:#2563eb;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;font-size:13px;">${ctaLabel}</a>
+  </div>`;
 }
 
 async function resolveEffectiveRole(user: AuthUser): Promise<'admin' | 'commercial' | 'fournisseur' | 'transitaire'> {
@@ -551,23 +584,47 @@ async function handleRequest(
           if (transporter) {
             try {
               const refLabel = String(existingData.orderNumber || existingData.number || orderId);
-              const origin = req.nextUrl.origin || process.env.NEXT_PUBLIC_SITE_URL || '';
+              const origin = resolvePublicOrigin(req);
               const fullLink = paymentUrl.startsWith('http')
                 ? paymentUrl
                 : `${origin}${paymentUrl.startsWith('/') ? '' : '/'}${paymentUrl}`;
               const formattedAmount = Number.isFinite(amountTTC)
-                ? amountTTC.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-                : '0,00';
+                ? `${amountTTC.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} € TTC`
+                : '0,00 € TTC';
+              const clientName = String(
+                existingData?.client?.name || existingData?.client?.company || 'Client'
+              );
+              const dueDate = new Date(Date.now() + 14 * 86_400_000).toLocaleDateString('fr-FR', {
+                day: 'numeric',
+                month: 'long',
+                year: 'numeric',
+              });
+
+              const rawTemplates = await getSettingsDoc('settings_email-templates', {});
+              const templatesConfig = normalizeEmailTemplatesConfig(rawTemplates?.templates ?? rawTemplates);
+              const tpl = resolveEmailTemplate(templatesConfig, 'payment_link');
+              const vars = {
+                nom_client: clientName,
+                numero_dossier: refLabel,
+                numero_facture: invoiceNumber || refLabel,
+                montant: formattedAmount,
+                echeance: dueDate,
+                lien: fullLink,
+                nom_entreprise: 'PixiaTech',
+              };
+              const renderedSubject = renderEmailTemplateText(tpl.subject, vars);
+              const renderedBody = renderEmailTemplateText(tpl.body, vars);
+
               await transporter.sendMail({
                 from: smtpConfig.fromEmail || smtpConfig.user,
                 to: clientEmail,
-                subject: `PixiaTech · Demande de paiement ${invoiceNumber || refLabel}`,
-                text: `Bonjour,\n\nVotre facture ${invoiceNumber || ''} pour le dossier ${refLabel} est disponible.\nMontant à régler : ${formattedAmount} € TTC.\n\nAccédez à votre espace client pour régler ou déclarer votre virement :\n${fullLink}\n`,
-                html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px;background:#0f172a;color:#f8fafc;border-radius:12px;">
-                  <h2 style="margin:0 0 12px;color:#38bdf8;">Demande de règlement · ${refLabel}</h2>
-                  <p style="margin:0 0 16px;color:#cbd5e1;">Votre facture <strong>${invoiceNumber || refLabel}</strong> d'un montant de <strong>${formattedAmount} € TTC</strong> est disponible sur votre espace client.</p>
-                  <a href="${fullLink}" style="display:inline-block;padding:12px 20px;background:#2563eb;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold;">Régler ou déclarer mon virement</a>
-                </div>`,
+                subject: renderedSubject,
+                text: renderedBody,
+                html: buildEmailHtmlFromTemplate(
+                  renderedBody,
+                  fullLink,
+                  EMAIL_TEMPLATE_MAP.payment_link.ctaLabel
+                ),
               });
               emailSent = true;
             } catch (mailErr: any) {
@@ -884,18 +941,41 @@ async function handleRequest(
         customerId = createdRef.id;
       }
 
-      const portalUrl = '/mon-compte';
+      const origin = resolvePublicOrigin(req);
+      const token =
+        typeof existingData.provisionalToken === 'string' && existingData.provisionalToken
+          ? existingData.provisionalToken
+          : '';
+      const portalPath = token ? `/?acces=${encodeURIComponent(token)}` : '/mon-compte';
+      const portalUrl = `${origin}${portalPath}`;
       const smtpConfig = await getSmtpConfig();
       let emailSent = false;
       if (smtpConfig.enabled && smtpConfig.host && smtpConfig.user) {
         const transporter = getTransporter(smtpConfig);
         if (transporter) {
           try {
+            const rawTemplates = await getSettingsDoc('settings_email-templates', {});
+            const templatesConfig = normalizeEmailTemplatesConfig(rawTemplates?.templates ?? rawTemplates);
+            const tpl = resolveEmailTemplate(templatesConfig, 'email_verification');
+            const vars = {
+              nom_client: String(existingData.displayName || body?.name || email),
+              numero_dossier: String(body?.estimationNumber || 'EST-2026'),
+              lien: portalUrl,
+              nom_entreprise: 'PixiaTech',
+            };
+            const renderedSubject = renderEmailTemplateText(tpl.subject, vars);
+            const renderedBody = renderEmailTemplateText(tpl.body, vars);
+
             await transporter.sendMail({
               from: smtpConfig.fromEmail || smtpConfig.user,
               to: email,
-              subject: 'Votre accès espace client PixiaTech',
-              text: `Bonjour,\n\nVotre espace client PixiaTech est accessible à l’adresse : ${portalUrl}\n`,
+              subject: renderedSubject,
+              text: renderedBody,
+              html: buildEmailHtmlFromTemplate(
+                renderedBody,
+                portalUrl,
+                EMAIL_TEMPLATE_MAP.email_verification.ctaLabel
+              ),
             });
             emailSent = true;
           } catch {
