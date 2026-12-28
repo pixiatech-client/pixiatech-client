@@ -3088,7 +3088,7 @@ export function EstimationDashboard({
 
     const updated = updateEstimationWithAudit(estimationId, (item, nowIso) => {
       const expiresAt = new Date(Date.now() + 14 * 86400000).toISOString();
-      const reusableInvoice = item.invoices.find(
+      const reusableInvoice = (item.invoices ?? []).find(
         (inv) =>
           inv.status === 'emise' &&
           inv.type === kind &&
@@ -3102,7 +3102,7 @@ export function EstimationDashboard({
         reusedExistingInvoice = true;
         usedInvoiceNumber = reusableInvoice.number;
         invoice = {...reusableInvoice, dueAt: expiresAt};
-        nextInvoices = item.invoices.map((inv) => (inv.id === reusableInvoice.id ? invoice : inv));
+        nextInvoices = (item.invoices ?? []).map((inv) => (inv.id === reusableInvoice.id ? invoice : inv));
       } else {
         usedInvoiceNumber = fallbackInvoiceNumber;
         invoice = {
@@ -3118,7 +3118,7 @@ export function EstimationDashboard({
           label: `${INVOICE_TYPE_LABELS[kind]} — ${item.orderNumber || item.number}`,
           estimateVersion: item.currentVersion,
         };
-        const cleanedInvoices = item.invoices.map((inv) => {
+        const cleanedInvoices = (item.invoices ?? []).map((inv) => {
           if (inv.status !== 'emise' || inv.type === 'avoir') return inv;
           const hasOpenOrPaid = item.paymentRequests.some(
             (r) => r.invoiceId === inv.id && (r.status === 'en_attente' || r.status === 'paye'),
@@ -5453,7 +5453,7 @@ export function EstimationDashboard({
       const nextRequests = item.paymentRequests.map((r) =>
         r.status === 'en_attente' ? {...r, status: 'expire' as const} : r,
       );
-      const nextInvoices = item.invoices.map((i) =>
+      const nextInvoices = (item.invoices ?? []).map((i) =>
         i.status === 'emise' ? {...i, status: 'expiree' as const} : i,
       );
       const candidate: Estimation = {

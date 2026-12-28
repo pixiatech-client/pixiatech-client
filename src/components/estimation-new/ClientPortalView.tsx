@@ -448,7 +448,7 @@ export function ClientPortalView({
   const allInvoices = useMemo(() => {
     const rows: Array<{estimation: Estimation; invoice: Invoice}> = [];
     for (const est of allCustomerRecords) {
-      for (const inv of est.invoices) {
+      for (const inv of est.invoices ?? []) {
         rows.push({estimation: est, invoice: inv});
       }
     }
@@ -828,7 +828,7 @@ export function ClientPortalView({
   const renderActiveOrderCard = (est: Estimation) => {
     const summary = computePaymentSummary(est);
     const committedDate = getCommittedClientDate(est.leadTime);
-    const primaryShipment = est.shipments[0];
+    const primaryShipment = (est.shipments ?? [])[0];
     const canConfirm = primaryShipment?.status === 'livree' && !est.clientConfirmedReceiptAt;
     const pendingReq = est.paymentRequests.find((r) => r.status === 'en_attente');
     const declaredReq = est.paymentRequests.find((r) => r.status === 'declare');
@@ -1120,7 +1120,7 @@ export function ClientPortalView({
 
   const renderArchivedOrderCard = (est: Estimation) => {
     const totals = computeTotals(est);
-    const latestInvoice = est.invoices[0];
+    const latestInvoice = (est.invoices ?? [])[0];
     return (
       <article
         key={est.id}
