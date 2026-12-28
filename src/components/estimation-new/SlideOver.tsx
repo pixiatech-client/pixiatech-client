@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import {Maximize2, Minimize2, X} from 'lucide-react';
 import {useEffect, useState, type ReactNode} from 'react';
@@ -131,9 +131,16 @@ export function SlideOver({
       ? sideOpenClasses[size]
       : SIZE_CLASSES[size];
 
+  const rootEl =
+    typeof document !== 'undefined' ? document.querySelector('.estimation-new-root') : null;
+  const isDark = rootEl ? rootEl.classList.contains('dark') : true;
+  const isNoGrain = rootEl ? rootEl.classList.contains('no-grain') : false;
+  const surfaceAttr = rootEl?.getAttribute('data-surface') || undefined;
+
   const content = (
     <div
-      className="no-print fixed inset-0 z-[80] flex justify-end overflow-hidden"
+      data-surface={surfaceAttr}
+      className={`estimation-new-root ${isDark ? 'dark' : ''} ${isNoGrain ? 'no-grain' : ''} no-print fixed inset-0 z-[80] flex justify-end overflow-hidden text-[var(--ink)]`}
       role="dialog"
       aria-modal="true"
       aria-label={title}
