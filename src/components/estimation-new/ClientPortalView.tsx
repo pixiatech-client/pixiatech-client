@@ -695,8 +695,9 @@ export function ClientPortalView({
     const totals = computeTotals(est);
     const summary = computePaymentSummary(est);
     const validity = formatValidityCountdown(est.expiresAt, Date.now());
-    const pendingReq = est.paymentRequests.find((r) => r.status === 'en_attente');
-    const declaredReq = est.paymentRequests.find((r) => r.status === 'declare');
+    const paymentReqs = Array.isArray(est.paymentRequests) ? est.paymentRequests : [];
+    const pendingReq = paymentReqs.find((r) => r.status === 'en_attente');
+    const declaredReq = paymentReqs.find((r) => r.status === 'declare');
     const committedDate = getCommittedClientDate(est.leadTime);
     const primaryRef = getDisplayPrimaryRef(est);
     const secondaryEst = getDisplaySecondaryEstRef(est);
@@ -830,8 +831,9 @@ export function ClientPortalView({
     const committedDate = getCommittedClientDate(est.leadTime);
     const primaryShipment = (est.shipments ?? [])[0];
     const canConfirm = primaryShipment?.status === 'livree' && !est.clientConfirmedReceiptAt;
-    const pendingReq = est.paymentRequests.find((r) => r.status === 'en_attente');
-    const declaredReq = est.paymentRequests.find((r) => r.status === 'declare');
+    const paymentReqs = Array.isArray(est.paymentRequests) ? est.paymentRequests : [];
+    const pendingReq = paymentReqs.find((r) => r.status === 'en_attente');
+    const declaredReq = paymentReqs.find((r) => r.status === 'declare');
 
     return (
       <article

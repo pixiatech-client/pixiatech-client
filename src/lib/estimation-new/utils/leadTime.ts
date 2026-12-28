@@ -158,7 +158,8 @@ export function recalculateOnActualReceipt(
 }
 
 /** Single committed date ever exposed to the client */
-export function getCommittedClientDate(leadTime: LeadTimeInfo): string | undefined {
+export function getCommittedClientDate(leadTime?: LeadTimeInfo | null): string | undefined {
+  if (!leadTime) return undefined;
   return leadTime.actualClientDeliveryDate || leadTime.recalculatedClientDate || leadTime.initialPromisedDate;
 }
 
