@@ -187,7 +187,18 @@ export async function proxy(request: NextRequest) {
 
         // Only delete cookies on definitive auth failures ('session_mismatch', 'expired', 'user_not_found')
         // Also match Firebase error codes: auth/session-cookie-expired, auth/session-cookie-revoked
-        const invalidReasons = ['session_mismatch', 'expired', 'user_not_found', 'auth/session-cookie-expired', 'auth/session-cookie-revoked'];
+        const invalidReasons = [
+          'session_mismatch',
+          'expired',
+          'no_session',
+          'user_not_found',
+          'auth/session-cookie-expired',
+          'auth/session-cookie-revoked',
+          'auth/invalid-session-cookie',
+          'auth/argument-error',
+          'auth/id-token-expired',
+          'auth/id-token-revoked',
+        ];
         if (invalidReasons.includes(data.reason)) {
           console.log('[Proxy] session invalid (reason=' + data.reason + '), redirecting to login');
           const response = NextResponse.redirect(loginUrl);

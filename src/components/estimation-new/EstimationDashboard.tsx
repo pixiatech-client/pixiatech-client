@@ -1,6 +1,8 @@
 'use client';
 
 import gsap from 'gsap';
+import { collection, limit, onSnapshot, query } from 'firebase/firestore';
+import { useFirestore } from '@/firebase';
 import {
   AlertCircle,
   AlertTriangle,
@@ -26,6 +28,7 @@ import {
   PackageSearch,
   Plus,
   Receipt,
+  Redo2,
   RotateCcw,
   RotateCw,
   Search,
@@ -35,6 +38,7 @@ import {
   Sun,
   Trash2,
   Truck,
+  Undo2,
   Users,
   Warehouse,
   X,
@@ -50,6 +54,7 @@ import {
   getSalesRepByName,
   makeCustomerActor,
   setRealCatalogProducts,
+  setRealSalesReps,
   setRealSuppliers,
 } from '@/lib/estimation-new/catalog';
 import { setRealForwarders } from '@/lib/estimation-new/shared/forwarders';
@@ -101,6 +106,7 @@ import {
   type SupplierTranslationPref,
   type ToastMessage,
   type UserRole,
+  getPreviousStepTarget,
 } from '@/lib/estimation-new/types/estimation';
 import {
   diffEstimation,
@@ -121,13 +127,10 @@ import {
   canRoleSeeRentalEndAlert,
   computeRentalAlertSummary,
   getRentalEndTimestampMs,
-  getSimulatedNowMs,
   isTestRental,
   matchesRentalEndFilter,
 } from '@/lib/estimation-new/shared/rentalAlerts';
-import {buildRentalAlertTestOrders} from '@/lib/estimation-new/catalog';
 import {RentalEndAlertButton} from './RentalEndAlertButton';
-import {RentalTestModePanel} from './RentalTestModePanel';
 import {
   buildEstimateVersionSnapshot,
   canDeactivateProvisionalCustomer,
@@ -223,11 +226,11 @@ import {
   createEstimationOrderOnServer,
   declareOrderPaymentOnServer,
   decideOrderTransferOnServer,
-  deleteServerTestRentals,
   ensureServerSession,
   fetchCustomerLink,
   fetchCustomerPortalAccess,
   fetchDefaultSharePermissions,
+  fetchGeneralSettingsFromServer,
   fetchOrderCounts,
   fetchPartnerLanguagesFromServer,
   fetchServerAuditLogs,
@@ -238,14 +241,13 @@ import {
   isExternalPartnerRole,
   markPaymentNotReceivedOnServer,
   markServerOrderCommercialRead,
-  regenerateServerTestRentals,
   requestOrderTransferOnServer,
-  resetServerOrders,
   runForwarderAction,
   runSupplierAction,
   runSupplierActionWithMeta,
   safeComputeTotals,
   saveDefaultSharePermissions,
+  saveGeneralSettingsOnServer,
   savePartnerLanguageOnServer,
   serverAuditToEntry,
   switchServerSession,
@@ -560,15 +562,22 @@ export interface EstimationDashboardProps {
   initialRole?: UserRole;
   initialUserId?: string;
   initialUserName?: string;
+  initialOrders?: Estimation[];
 }
 
 export function EstimationDashboard({
   initialRole,
   initialUserId,
   initialUserName,
+  initialOrders,
 }: EstimationDashboardProps = {}) {
   const [initialBundle] = useState<InitialBundle>(loadInitialBundle);
-  const [estimations, setEstimations] = useState<Estimation[]>(initialBundle.estimations);
+  const firestore = useFirestore();
+  const [estimations, setEstimations] = useState<Estimation[]>(() =>
+    Array.isArray(initialOrders) && initialOrders.length > 0
+      ? initialOrders
+      : initialBundle.estimations,
+  );
   const [customers, setCustomers] = useState<Customer[]>(initialBundle.customers);
   const [catalogVersion, setCatalogVersion] = useState(0);
   const [notifications, setNotifications] = useState<AppNotification[]>(initialBundle.notifications);
@@ -597,7 +606,7 @@ export function EstimationDashboard({
           translationEnabled: pref ? pref.translationEnabled : Boolean(sup.translationEnabled),
         };
       }),
-    [translationPrefs.suppliers],
+    [translationPrefs.suppliers, catalogVersion],
   );
 
   const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme);
@@ -662,7 +671,78 @@ export function EstimationDashboard({
   const [externalOrders, setExternalOrders] = useState<Estimation[]>([]);
   const externalOrdersRef = useRef<Estimation[]>(externalOrders);
   externalOrdersRef.current = externalOrders;
+  const externalOrdersCacheRef = useRef<Record<string, Estimation[]>>({});
+  const hasLoadedInitialOrdersRef = useRef<boolean>(false);
   const [serverAuditEntries, setServerAuditEntries] = useState<ServerAuditRecord[]>([]);
+  const [undoStack, setUndoStack] = useState<
+    Array<{
+      id: string;
+      number: string;
+      actionLabel: string;
+      before: Estimation;
+      after: Estimation;
+    }>
+  >([]);
+  const [redoStack, setRedoStack] = useState<
+    Array<{
+      id: string;
+      number: string;
+      actionLabel: string;
+      before: Estimation;
+      after: Estimation;
+    }>
+  >([]);
+  const suppressUndoRecordRef = useRef(false);
+  const undoLoadedRef = useRef(false);
+
+  const persistUndoHistory = useCallback(
+    (
+      nextUndo: Array<{
+        id: string;
+        number: string;
+        actionLabel: string;
+        before: Estimation;
+        after: Estimation;
+      }>,
+      nextRedo: Array<{
+        id: string;
+        number: string;
+        actionLabel: string;
+        before: Estimation;
+        after: Estimation;
+      }>,
+    ) => {
+      if ((initialRole ?? 'admin') !== 'admin' && (initialRole ?? 'admin') !== 'commercial') return;
+      void fetch('/api/estimation-new/settings/undo-history', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        credentials: 'same-origin',
+        body: JSON.stringify({undoStack: nextUndo, redoStack: nextRedo}),
+      }).catch(() => {
+        // Ignore transient undo persistence error
+      });
+    },
+    [initialRole],
+  );
+
+  useEffect(() => {
+    if ((initialRole ?? 'admin') !== 'admin' && (initialRole ?? 'admin') !== 'commercial') return;
+    let active = true;
+    void fetch('/api/estimation-new/settings/undo-history', {credentials: 'same-origin'})
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        undoLoadedRef.current = true;
+        if (Array.isArray(data.undoStack)) setUndoStack(data.undoStack);
+        if (Array.isArray(data.redoStack)) setRedoStack(data.redoStack);
+      })
+      .catch(() => {
+        // Ignore undo load error
+      });
+    return () => {
+      active = false;
+    };
+  }, [initialRole]);
   const [isTransmitting, setIsTransmitting] = useState(false);
   const hasInitialSyncRef = useRef(false);
   const suppressNextSyncRef = useRef(false);
@@ -792,30 +872,7 @@ export function EstimationDashboard({
   } | null>(null);
   const [pdfPreviewOpen, setPdfPreviewOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
-  const SIM_CLOCK_STORAGE_KEY = 'pixiatech_sim_clock_offset_ms';
-  const [clockOffsetMs, setClockOffsetMs] = useState<number>(() => {
-    try {
-      const saved = Number(window.localStorage.getItem(SIM_CLOCK_STORAGE_KEY) || '0');
-      return Number.isFinite(saved) && saved >= 0 ? saved : 0;
-    } catch {
-      return 0;
-    }
-  });
-  const clockOffsetMsRef = useRef<number>(clockOffsetMs);
-  useEffect(() => {
-    clockOffsetMsRef.current = clockOffsetMs;
-    try {
-      if (clockOffsetMs > 0) {
-        window.localStorage.setItem(SIM_CLOCK_STORAGE_KEY, String(clockOffsetMs));
-      } else {
-        window.localStorage.removeItem(SIM_CLOCK_STORAGE_KEY);
-      }
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [clockOffsetMs]);
-  const [testModeBusy, setTestModeBusy] = useState(false);
-  const [nowMs, setNowMs] = useState(() => getSimulatedNowMs(Date.now(), clockOffsetMs));
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [calls, setCalls] = useState<CallLogEntry[]>([]);
   const [callModalEstimationId, setCallModalEstimationId] = useState<string | null>(null);
   const [callHistoryEstimationId, setCallHistoryEstimationId] = useState<string | null>(null);
@@ -962,8 +1019,7 @@ export function EstimationDashboard({
   // Refresh rental & validity countdowns every 60s + auto-archive orders past 14-day retraction
   useEffect(() => {
     const tick = () => {
-      const realNow = Date.now();
-      const now = getSimulatedNowMs(realNow, clockOffsetMsRef.current);
+      const now = Date.now();
       setNowMs(now);
       const expiredDelivered = estimationsRef.current.filter(
         (e) =>
@@ -1351,15 +1407,23 @@ export function EstimationDashboard({
   }, [pushToast]);
 
   const mergeServerOrders = useCallback((serverOrders: Estimation[]) => {
-    if (!Array.isArray(serverOrders) || serverOrders.length === 0) return;
+    if (!Array.isArray(serverOrders)) return;
     const serverMap = new Map<string, Estimation>();
     for (const order of serverOrders) {
       if (order && typeof order.id === 'string' && !order.redacted) {
         serverMap.set(order.id, order);
       }
     }
-    if (serverMap.size === 0) return;
     const current = estimationsRef.current;
+    if (serverMap.size === 0) {
+      if (current.length === 0) return;
+      suppressNextSyncRef.current = true;
+      estimationsRef.current = [];
+      setEstimations([]);
+      setNotifications([]);
+      setAuditLog([]);
+      return;
+    }
     let changed = false;
     const localIds = new Set<string>();
     const nextList: Estimation[] = [];
@@ -1367,12 +1431,8 @@ export function EstimationDashboard({
       localIds.add(local.id);
       const remote = serverMap.get(local.id);
       if (!remote) {
-        // Drop local TEST orders that were deleted on the server.
-        if (isTestRental(local)) {
-          changed = true;
-          continue;
-        }
-        nextList.push(local);
+        // Drop local cached orders that were deleted on the server.
+        changed = true;
         continue;
       }
       const sameSnapshot =
@@ -1389,6 +1449,13 @@ export function EstimationDashboard({
         local.rentalPeriod?.endAtIso === remote.rentalPeriod?.endAtIso &&
         (local.messages?.length ?? 0) === (remote.messages?.length ?? 0) &&
         (local.history?.length ?? 0) === (remote.history?.length ?? 0) &&
+        (local.products?.[0]?.imageUrl ?? '') === (remote.products?.[0]?.imageUrl ?? '') &&
+        (local.attachment?.url ?? '') === (remote.attachment?.url ?? '') &&
+        (local.paymentRequests?.length ?? 0) === (remote.paymentRequests?.length ?? 0) &&
+        (local.paymentRequests?.[0]?.sendCount ?? 0) === (remote.paymentRequests?.[0]?.sendCount ?? 0) &&
+        (local.paymentRequests?.[0]?.lastResentAt ?? '') === (remote.paymentRequests?.[0]?.lastResentAt ?? '') &&
+        JSON.stringify(local.deliveryProof ?? null) ===
+          JSON.stringify(remote.deliveryProof ?? null) &&
         JSON.stringify(local.sharePermissions ?? null) ===
           JSON.stringify(remote.sharePermissions ?? null);
       if (sameSnapshot) {
@@ -1426,6 +1493,7 @@ export function EstimationDashboard({
         : [updatedOrder, ...current];
     suppressNextSyncRef.current = true;
     estimationsRef.current = nextList;
+    externalOrdersCacheRef.current = {};
     setEstimations(nextList);
   }, []);
 
@@ -1436,8 +1504,22 @@ export function EstimationDashboard({
       ? current.map((item) => (item.id === updatedOrder.id ? updatedOrder : item))
       : [updatedOrder, ...current];
     externalOrdersRef.current = nextList;
+    const actor = currentActorRef.current;
+    if (isExternalPartnerRole(actor.role)) {
+      externalOrdersCacheRef.current[`${actor.role}:${actor.id}`] = nextList;
+    }
     setExternalOrders(nextList);
-  }, []);
+    if (!updatedOrder.redacted && (initialRole ?? 'admin') === 'admin') {
+      const internalCurrent = estimationsRef.current;
+      const internalExists = internalCurrent.some((item) => item.id === updatedOrder.id);
+      const nextInternal = internalExists
+        ? internalCurrent.map((item) => (item.id === updatedOrder.id ? updatedOrder : item))
+        : [updatedOrder, ...internalCurrent];
+      suppressNextSyncRef.current = true;
+      estimationsRef.current = nextInternal;
+      setEstimations(nextInternal);
+    }
+  }, [initialRole]);
 
   const flushInternalSync = useCallback(async () => {
     if (syncTimerRef.current !== null) {
@@ -1457,7 +1539,7 @@ export function EstimationDashboard({
   }, [mergeServerOrders]);
 
   const syncRoleWithServer = useCallback(
-    async (nextActor: ActorProfile, _prevActor?: ActorProfile) => {
+    async (nextActor: ActorProfile, _prevActor?: ActorProfile, forceFetch = false) => {
       const seq = ++sessionReqSeqRef.current;
       if (syncTimerRef.current !== null) {
         window.clearTimeout(syncTimerRef.current);
@@ -1468,8 +1550,16 @@ export function EstimationDashboard({
         await switchServerSession(nextActor);
         if (seq !== sessionReqSeqRef.current) return;
         if (isExternalPartnerRole(nextActor.role)) {
+          const cacheKey = `${nextActor.role}:${nextActor.id}`;
+          const cached = !forceFetch ? externalOrdersCacheRef.current[cacheKey] : undefined;
+          if (cached) {
+            externalOrdersRef.current = cached;
+            setExternalOrders(cached);
+            return;
+          }
           const filtered = await fetchServerOrders();
           if (seq !== sessionReqSeqRef.current) return;
+          externalOrdersCacheRef.current[cacheKey] = filtered;
           externalOrdersRef.current = filtered;
           setExternalOrders(filtered);
         } else if (
@@ -1477,8 +1567,12 @@ export function EstimationDashboard({
           nextActor.role === 'commercial' ||
           nextActor.role === 'entrepot'
         ) {
+          if (!forceFetch && hasLoadedInitialOrdersRef.current) {
+            return;
+          }
           const fresh = await fetchServerOrders();
           if (seq !== sessionReqSeqRef.current) return;
+          hasLoadedInitialOrdersRef.current = true;
           mergeServerOrders(fresh);
         }
       } catch (err) {
@@ -1509,12 +1603,62 @@ export function EstimationDashboard({
           actor.role === 'commercial' ||
           actor.role === 'entrepot'
         ) {
-          const [freshOrders, refRes] = await Promise.all([
-            fetchServerOrders(),
-            fetch('/api/estimation-new/reference', { credentials: 'same-origin' })
-              .then((r) => (r.ok ? r.json() : null))
-              .catch(() => null),
-          ]);
+          // Warm-load cached actors (commercials/suppliers/forwarders) immediately on reload
+          try {
+            const rawRefCache = window.localStorage.getItem('pixiatech-ref-cache-v1');
+            if (rawRefCache) {
+              const cachedRef = JSON.parse(rawRefCache);
+              if (Array.isArray(cachedRef?.suppliers) && cachedRef.suppliers.length > 0) {
+                setRealSuppliers(cachedRef.suppliers);
+              }
+              if (Array.isArray(cachedRef?.forwarders) && cachedRef.forwarders.length > 0) {
+                setRealForwarders(cachedRef.forwarders);
+              }
+              if (Array.isArray(cachedRef?.commercials) && cachedRef.commercials.length > 0) {
+                setRealSalesReps(cachedRef.commercials);
+                setActiveSalesName((prev) =>
+                  prev && prev !== 'Commercial' && cachedRef.commercials.some((r: any) => r.name === prev)
+                    ? prev
+                    : cachedRef.commercials[0].name,
+                );
+              }
+              setCatalogVersion((v) => v + 1);
+            }
+          } catch {
+            // Ignore cache read error
+          }
+
+          // 1. Load orders independently and render immediately without waiting for reference data
+          const ordersPromise = fetchServerOrders()
+            .then((freshOrders) => {
+              if (!cancelled) {
+                hasLoadedInitialOrdersRef.current = true;
+                mergeServerOrders(freshOrders);
+              }
+              return freshOrders;
+            })
+            .catch((err) => {
+              if (!cancelled) {
+                pushToast(
+                  err instanceof Error
+                    ? `Impossible de charger les dossiers serveur : ${err.message}`
+                    : 'Impossible de charger les dossiers serveur.',
+                );
+              }
+              return [] as Estimation[];
+            });
+
+          // 2. Load catalog/reference in parallel
+          const refRes = await fetch('/api/estimation-new/reference', { credentials: 'same-origin' })
+            .then((r) => {
+              if (r.status === 401 && typeof window !== 'undefined') {
+                window.location.replace('/admin/login?reason=session_expired');
+                return null;
+              }
+              return r.ok ? r.json() : null;
+            })
+            .catch(() => null);
+
           if (refRes) {
             const specsMap: Record<string, Array<{ label: string; value: string; unit?: string }>> =
               refRes.productSpecs && typeof refRes.productSpecs === 'object' ? refRes.productSpecs : {};
@@ -1535,6 +1679,18 @@ export function EstimationDashboard({
               });
               setRealCatalogProducts(hydratedProducts);
               setCatalogVersion((v) => v + 1);
+            try {
+              window.localStorage.setItem(
+                'pixiatech-ref-cache-v1',
+                JSON.stringify({
+                  suppliers: SUPPLIERS,
+                  forwarders: FORWARDERS,
+                  commercials: SALES_REP_PROFILES,
+                }),
+              );
+            } catch {
+              // Ignore storage quota error
+            }
             }
             if (Array.isArray(refRes.suppliers)) {
               setRealSuppliers(
@@ -1547,7 +1703,13 @@ export function EstimationDashboard({
                   city: String(s.city || ''),
                   country: 'France',
                   leadTimeDays: 5,
+                  ...(s.avatarUrl ? {avatarUrl: String(s.avatarUrl)} : {}),
                 })),
+              );
+              setActiveSupplierId((prev) =>
+                prev && refRes.suppliers.some((s: any) => String(s.id) === prev)
+                  ? prev
+                  : String(refRes.suppliers[0]?.id || ''),
               );
             }
             if (Array.isArray(refRes.forwarders)) {
@@ -1561,8 +1723,55 @@ export function EstimationDashboard({
                   email: String(f.email || ''),
                   phone: '',
                   specialties: 'Transport LED',
+                  ...(f.avatarUrl ? {avatarUrl: String(f.avatarUrl)} : {}),
                 })),
               );
+              setActiveForwarderId((prev) =>
+                prev && refRes.forwarders.some((f: any) => String(f.id) === prev)
+                  ? prev
+                  : String(refRes.forwarders[0]?.id || ''),
+              );
+            }
+            if (Array.isArray(refRes.commercials)) {
+              const mappedReps: ActorProfile[] = refRes.commercials.map((c: any) => {
+                const name = String(c.name || c.email || c.id);
+                const initials =
+                  name
+                    .split(/\s+/)
+                    .map((p) => p[0] || '')
+                    .join('')
+                    .slice(0, 2)
+                    .toUpperCase() || 'CO';
+                return {
+                  id: String(c.id),
+                  name,
+                  role: 'commercial',
+                  roleLabel: 'Commercial',
+                  phone: '',
+                  email: String(c.email || ''),
+                  initials,
+                  ...(c.avatarUrl ? {avatarUrl: String(c.avatarUrl)} : {}),
+                };
+              });
+              setRealSalesReps(mappedReps);
+              setActiveSalesName((prev) =>
+                prev && prev !== 'Commercial' && mappedReps.some((r) => r.name === prev)
+                  ? prev
+                  : (mappedReps[0]?.name ?? 'Commercial'),
+              );
+            }
+            setCatalogVersion((v) => v + 1);
+            try {
+              window.localStorage.setItem(
+                'pixiatech-ref-cache-v1',
+                JSON.stringify({
+                  suppliers: SUPPLIERS,
+                  forwarders: FORWARDERS,
+                  commercials: SALES_REP_PROFILES,
+                }),
+              );
+            } catch {
+              // Ignore storage quota error
             }
             if (Array.isArray(refRes.clients) && !cancelled) {
               const mappedClients: Customer[] = refRes.clients.map((c: any) => ({
@@ -1584,11 +1793,17 @@ export function EstimationDashboard({
                 createdAt: typeof c.createdAt === 'string' ? c.createdAt : new Date().toISOString(),
                 updatedAt: typeof c.updatedAt === 'string' ? c.updatedAt : new Date().toISOString(),
               }));
-              const knownIds = new Set(mappedClients.map((c) => c.id));
-              const missingFromRef = freshOrders.some(
-                (o: any) => o.customerId && !knownIds.has(String(o.customerId)),
-              );
-              if (missingFromRef) {
+              customersRef.current = mappedClients;
+              setCustomers(mappedClients);
+
+              // Refresh clients in background if an order introduced a brand-new customer
+              void ordersPromise.then(async (freshOrders) => {
+                if (cancelled) return;
+                const knownIds = new Set(mappedClients.map((c) => c.id));
+                const missingFromRef = freshOrders.some(
+                  (o: any) => o.customerId && !knownIds.has(String(o.customerId)),
+                );
+                if (!missingFromRef) return;
                 const refreshedRef = await fetch('/api/estimation-new/reference', {
                   credentials: 'same-origin',
                 })
@@ -1620,17 +1835,11 @@ export function EstimationDashboard({
                   }));
                   customersRef.current = updatedClients;
                   setCustomers(updatedClients);
-                } else {
-                  customersRef.current = mappedClients;
-                  setCustomers(mappedClients);
                 }
-              } else {
-                customersRef.current = mappedClients;
-                setCustomers(mappedClients);
-              }
+              });
             }
           }
-          if (!cancelled) mergeServerOrders(freshOrders);
+          await ordersPromise;
         } else if (isExternalPartnerRole(actor.role)) {
           const filtered = await fetchServerOrders();
           if (!cancelled) {
@@ -1655,6 +1864,69 @@ export function EstimationDashboard({
       cancelled = true;
     };
   }, [mergeServerOrders]);
+
+  // Real-time Firestore listener (same reactivity as legacy quote-requests) across all views
+  useEffect(() => {
+    if (!firestore) return;
+    let active = true;
+    let debounceTimer: number | null = null;
+    const collections = ['quotes', 'sale_orders', 'rental_orders', 'estimation_new_orders'] as const;
+    const initialSeen = new Set<string>();
+
+    const triggerRefresh = () => {
+      if (!active) return;
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        if (!active) return;
+        externalOrdersCacheRef.current = {};
+        void fetchServerOrders()
+          .then((fresh) => {
+            if (!active) return;
+            if (isExternalPartnerRole(roleRef.current)) {
+              const actor = currentActorRef.current;
+              externalOrdersCacheRef.current[`${actor.role}:${actor.id}`] = fresh;
+              externalOrdersRef.current = fresh;
+              setExternalOrders(fresh);
+            } else {
+              hasLoadedInitialOrdersRef.current = true;
+              mergeServerOrders(fresh);
+            }
+          })
+          .catch(() => {
+            // Ignore transient refresh failure on real-time signal
+          });
+      }, 300);
+    };
+
+    const unsubs = collections.map((colName) => {
+      const q = query(collection(firestore, colName), limit(50));
+      return onSnapshot(
+        q,
+        () => {
+          if (!initialSeen.has(colName)) {
+            initialSeen.add(colName);
+            return;
+          }
+          triggerRefresh();
+        },
+        () => {
+          // Ignore permission errors during role transitions / logout
+        },
+      );
+    });
+
+    return () => {
+      active = false;
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      unsubs.forEach((unsub) => {
+        try {
+          unsub();
+        } catch {
+          // Ignore cleanup errors
+        }
+      });
+    };
+  }, [firestore, mergeServerOrders]);
 
   // Auto-sync bulk effect removed in Phase 5B-3: mutations use unitary endpoints directly.
 
@@ -1901,9 +2173,12 @@ export function EstimationDashboard({
         .then((orders) => {
           if (seq !== sessionReqSeqRef.current) return;
           if (isExternalPartnerRole(roleRef.current)) {
+            const actor = currentActorRef.current;
+            externalOrdersCacheRef.current[`${actor.role}:${actor.id}`] = orders;
             externalOrdersRef.current = orders;
             setExternalOrders(orders);
           } else if (isInternalRef.current) {
+            hasLoadedInitialOrdersRef.current = true;
             mergeServerOrders(orders);
           }
         })
@@ -1956,9 +2231,10 @@ export function EstimationDashboard({
       return;
     }
     if (nextRole === 'fournisseur' || nextRole === 'transitaire') {
-      // Clear immediately so unfiltered or previous-partner data is never shown.
-      externalOrdersRef.current = [];
-      setExternalOrders([]);
+      // Restore cached partner orders if available, otherwise clear so previous-partner data is never shown.
+      const cached = externalOrdersCacheRef.current[`${nextActor.role}:${nextActor.id}`] ?? [];
+      externalOrdersRef.current = cached;
+      setExternalOrders(cached);
       setAuditOpen(false);
       setCustomersOpen(false);
       setHighlightedCustomerId(null);
@@ -1989,7 +2265,6 @@ export function EstimationDashboard({
       setTransmitModalState(null);
     }
     void syncRoleWithServer(nextActor, prevActor);
-    triggerWave(0.32, false);
   };
 
   const handleOpenClientPortal = async (customerId: string) => {
@@ -2185,7 +2460,7 @@ export function EstimationDashboard({
     setRentalEndFilterActive(true);
     setSelectedIds(new Set());
     setPage(1);
-    setNowMs(getSimulatedNowMs(Date.now(), clockOffsetMsRef.current));
+    setNowMs(Date.now());
     if (wasDifferentMode) {
       triggerWave(0.28, false);
     } else {
@@ -2200,12 +2475,9 @@ export function EstimationDashboard({
       if (isClient) {
         return doesEstimationBelongToCustomer(est, activeCustomer);
       }
-      if (role === 'commercial') {
-        return est.mode === mode && isOrderVisibleToCommercial(est, currentActor.name);
-      }
       return est.mode === mode;
     });
-  }, [estimations, externalOrders, isExternal, isClient, activeCustomer, mode, role, currentActor.name]);
+  }, [estimations, externalOrders, isExternal, isClient, activeCustomer, mode]);
 
   // Tab counts (single-stage rule: every order appears in exactly one tab per view)
   const tabCounts = useMemo(() => {
@@ -2731,6 +3003,31 @@ export function EstimationDashboard({
     estimationsRef.current = nextList;
     setEstimations(nextList);
 
+    if (
+      !suppressUndoRecordRef.current &&
+      (result.next.status !== existing.status ||
+        result.next.supplierReadyAt !== existing.supplierReadyAt)
+    ) {
+      const actionLabel =
+        result.entry?.actionLabel ||
+        `${STATUS_LABELS[existing.status] ?? existing.status} → ${STATUS_LABELS[result.next.status] ?? result.next.status}`;
+      setUndoStack((prev) => {
+        const nextUndo = [
+          {
+            id: existing.id,
+            number: existing.orderNumber || existing.number,
+            actionLabel,
+            before: existing,
+            after: updated,
+          },
+          ...prev,
+        ].slice(0, 20);
+        persistUndoHistory(nextUndo, []);
+        return nextUndo;
+      });
+      setRedoStack([]);
+    }
+
     if (newEntries.length > 0) {
       commitAuditEntries(newEntries.map((entry) => toAuditEntry(updated, entry)));
     }
@@ -3197,6 +3494,16 @@ export function EstimationDashboard({
         status: 'en_attente',
         paymentUrl: makePaymentUrl(invoice.number),
         sentAt: nowIso,
+        sendCount: 1,
+        sentByName: currentActor.name,
+        lastResentByName: currentActor.name,
+        sendHistory: [
+          {
+            sentAt: nowIso,
+            sentByName: currentActor.name,
+            ...(item.client?.email ? {sentTo: item.client.email} : {}),
+          },
+        ],
         expiresAt,
         idempotencyKey: makeId('idk'),
       };
@@ -3428,35 +3735,57 @@ export function EstimationDashboard({
   };
 
   const handleResendPaymentRequest = (estimationId: string, requestId: string) => {
-    let resentInv = '';
+    let resentReq: PaymentRequest | null = null;
     const updated = updateEstimationWithAudit(estimationId, (item, nowIso) => {
       const target = item.paymentRequests.find((r) => r.id === requestId);
       if (!target) return null;
-      resentInv = target.invoiceNumber;
       const minExp = Date.now() + 7 * 86400000;
       const nextExp = new Date(
         Math.max(new Date(target.expiresAt).getTime() || 0, minExp),
       ).toISOString();
+      const prevCount = target.sendCount ?? 1;
+      const nextCount = prevCount + 1;
+      const prevHistory = Array.isArray(target.sendHistory) && target.sendHistory.length > 0
+        ? target.sendHistory
+        : [{sentAt: target.sentAt, sentByName: target.sentByName || currentActor.name}];
+      const updatedReq: PaymentRequest = {
+        ...target,
+        lastResentAt: nowIso,
+        sendCount: nextCount,
+        sentByName: target.sentByName || currentActor.name,
+        lastResentByName: currentActor.name,
+        sendHistory: [
+          {
+            sentAt: nowIso,
+            sentByName: currentActor.name,
+            ...(item.client?.email ? {sentTo: item.client.email} : {}),
+          },
+          ...prevHistory,
+        ],
+        expiresAt: nextExp,
+      };
+      resentReq = updatedReq;
       return {
         next: {
           ...item,
           paymentRequests: item.paymentRequests.map((r) =>
-            r.id === requestId ? {...r, lastResentAt: nowIso, expiresAt: nextExp} : r,
+            r.id === requestId ? updatedReq : r,
           ),
           updatedAt: nowIso,
         },
         entry: createHistoryEntry(item.status, nowIso, {
           action: 'facture',
-          actionLabel: 'Lien de paiement renvoyé',
+          actionLabel: `Lien de paiement renvoyé (envoi #${nextCount})`,
           toStatus: item.status,
-          details: `Relance envoyée pour ${target.invoiceNumber} (${formatCurrency(target.amountTTC)} TTC).`,
+          details: `Relance #${nextCount} envoyée par ${currentActor.name} pour ${target.invoiceNumber} (${formatCurrency(target.amountTTC)} TTC).`,
           internalOnly: true,
         }),
       };
     });
-    if (updated && resentInv) {
+    if (updated && resentReq) {
+      const reqSnapshot = resentReq as PaymentRequest;
       pushNotification('paiement_demande', {
-        title: `Rappel — facture ${resentInv}`,
+        title: `Rappel — facture ${reqSnapshot.invoiceNumber}`,
         body: `Votre lien sécurisé de règlement est disponible dans votre espace client.`,
         targetRoles: ['client'],
         targetCustomerId: updated.customerId,
@@ -3464,7 +3793,41 @@ export function EstimationDashboard({
         estimationNumber: updated.number,
         orderNumber: getNotificationOrderNumber(updated),
       });
-      pushToast(`Lien de paiement renvoyé (${resentInv}).`, 'info');
+      pushToast(`Renvoi de l’e-mail en cours (${reqSnapshot.invoiceNumber})…`, 'info');
+      const clientEmail = (updated.client?.email ?? '').trim();
+      void fetch(`/api/estimation-new/orders/${encodeURIComponent(updated.id)}/payment-request`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          invoiceNumber: reqSnapshot.invoiceNumber,
+          amountTTC: reqSnapshot.amountTTC,
+          clientEmail,
+          paymentUrl: '/mon-compte?tab=orders',
+          paymentConfig: updated.paymentConfig,
+          invoices: updated.invoices,
+          paymentRequests: updated.paymentRequests,
+          paymentStatus: updated.paymentStatus,
+        }),
+      })
+        .then(async (r) => {
+          const data = (await r.json().catch(() => ({}))) as {
+            emailSent?: boolean;
+            emailError?: string;
+            sentTo?: string;
+          };
+          if (r.ok && data.emailSent) {
+            pushToast(
+              `E-mail renvoyé (#${reqSnapshot.sendCount ?? 2}) à ${data.sentTo || clientEmail}.`,
+              'info',
+            );
+          } else if (data.emailError) {
+            pushToast(`Relance enregistrée, mais e-mail non envoyé : ${data.emailError}`, 'warning');
+          }
+        })
+        .catch(() => {
+          pushToast('Relance enregistrée localement, erreur réseau lors de l’envoi e-mail.', 'warning');
+        });
     }
   };
 
@@ -3474,6 +3837,37 @@ export function EstimationDashboard({
     note?: string,
     proof?: PaymentProofAttachment,
   ): Promise<void> => {
+    const previousList = estimationsRef.current;
+    const nowIso = new Date().toISOString();
+    // Optimistic update so Client and Admin views reflect the declaration immediately
+    const optimisticList = previousList.map((e) => {
+      if (e.id !== estimationId) return e;
+      let matched = false;
+      const nextReqs = (e.paymentRequests ?? []).map((r) => {
+        const isTarget = requestId ? r.id === requestId : !matched && r.status === 'en_attente';
+        if (!isTarget) return r;
+        matched = true;
+        return {
+          ...r,
+          status: 'declare' as const,
+          declaredAt: nowIso,
+          declaredBy: e.client?.name || e.client?.company || 'Client',
+          ...(note ? {declaredNote: note} : {}),
+          ...(proof ? {declaredProof: proof} : {}),
+        };
+      });
+      return {
+        ...e,
+        paymentDeclared: true,
+        paymentStatus: 'paiement_declare' as const,
+        paymentRequests: nextReqs,
+        updatedAt: nowIso,
+      };
+    });
+    suppressNextSyncRef.current = true;
+    estimationsRef.current = optimisticList;
+    setEstimations(optimisticList);
+
     try {
       await ensureServerSession(currentActorRef.current);
       const res = await declareOrderPaymentOnServer(estimationId, {requestId, note, proof});
@@ -3500,6 +3894,9 @@ export function EstimationDashboard({
         'info',
       );
     } catch (err) {
+      suppressNextSyncRef.current = true;
+      estimationsRef.current = previousList;
+      setEstimations(previousList);
       pushToast(
         err instanceof Error
           ? err.message
@@ -3967,22 +4364,37 @@ export function EstimationDashboard({
     };
   }, [role, mode, activeSupplierId, activeForwarderId, orderCountsSignature, externalOrders.length]);
 
-  // Load authoritative margin risk settings from server for admin only (never called by commercial)
+  // Load authoritative settings (general + alertes + marginRisk) from Firestore on mount
   useEffect(() => {
-    if (role !== 'admin') return;
     let active = true;
     void (async () => {
       try {
         await ensureServerSession(currentActorRef.current);
-        const serverMargin = await fetchServerMarginSettings();
-        if (!active || !serverMargin) return;
-        setSettings((prev) => {
-          const next = {...prev, marginRisk: serverMargin};
-          settingsRef.current = next;
-          return next;
-        });
+        const [serverGeneral, serverMargin] = await Promise.all([
+          fetchGeneralSettingsFromServer().catch(() => null),
+          role === 'admin' ? fetchServerMarginSettings().catch(() => null) : Promise.resolve(null),
+        ]);
+        if (!active) return;
+        if (serverGeneral || serverMargin) {
+          setSettings((prev) => {
+            const sg = (serverGeneral ?? {}) as Partial<PixiaTechSettings>;
+            const next: PixiaTechSettings = {
+              ...DEFAULT_SETTINGS,
+              ...prev,
+              ...sg,
+              channelsByEvent: {
+                ...DEFAULT_SETTINGS.channelsByEvent,
+                ...(prev.channelsByEvent ?? {}),
+                ...(sg.channelsByEvent ?? {}),
+              },
+              ...(serverMargin ? {marginRisk: serverMargin} : {}),
+            };
+            settingsRef.current = next;
+            return next;
+          });
+        }
       } catch {
-        // Keep local marginRisk settings when offline/unseeded
+        // Keep local settings when offline
       }
     })();
     return () => {
@@ -3990,25 +4402,44 @@ export function EstimationDashboard({
     };
   }, [role]);
 
+  const generalSettingsSaveTimerRef = useRef<number | null>(null);
   const handleSettingsChange = useCallback(
     (next: PixiaTechSettings) => {
       const prevMargin = settingsRef.current.marginRisk;
       settingsRef.current = next;
       setSettings(next);
-      if (
-        roleRef.current === 'admin' &&
-        next.marginRisk &&
-        JSON.stringify(prevMargin) !== JSON.stringify(next.marginRisk)
-      ) {
-        void (async () => {
-          try {
-            if (!next.marginRisk) return;
-            await ensureServerSession(currentActorRef.current);
-            await saveServerMarginSettings(next.marginRisk);
-          } catch {
-            // Keep local copy; server sync will retry on next change
-          }
-        })();
+      if (roleRef.current === 'admin') {
+        if (generalSettingsSaveTimerRef.current !== null) {
+          window.clearTimeout(generalSettingsSaveTimerRef.current);
+        }
+        generalSettingsSaveTimerRef.current = window.setTimeout(() => {
+          generalSettingsSaveTimerRef.current = null;
+          void (async () => {
+            try {
+              await ensureServerSession(currentActorRef.current);
+              await saveGeneralSettingsOnServer(
+                settingsRef.current as unknown as Record<string, unknown>,
+              );
+            } catch {
+              // Keep local copy; server sync will retry on next change
+            }
+          })();
+        }, 250);
+
+        if (
+          next.marginRisk &&
+          JSON.stringify(prevMargin) !== JSON.stringify(next.marginRisk)
+        ) {
+          void (async () => {
+            try {
+              if (!next.marginRisk) return;
+              await ensureServerSession(currentActorRef.current);
+              await saveServerMarginSettings(next.marginRisk);
+            } catch {
+              // Keep local copy; server sync will retry on next change
+            }
+          })();
+        }
       }
     },
     [],
@@ -4028,6 +4459,23 @@ export function EstimationDashboard({
         await ensureServerSession(currentActorRef.current);
         const saved = await saveDefaultSharePermissions(next);
         setDefaultSharePerms(saved);
+        if (saved.applyToAll) {
+          const nextList = estimationsRef.current.map((e) => {
+            if (e.sharePermissions?.isException === true) return e;
+            return {
+              ...e,
+              sharePermissions: {
+                ...(e.sharePermissions ?? {destination: 'warehouse'}),
+                supplier: saved.supplier,
+                forwarder: saved.forwarder,
+                isException: false,
+              },
+            };
+          });
+          suppressNextSyncRef.current = true;
+          estimationsRef.current = nextList;
+          setEstimations(nextList);
+        }
         pushToast(
           saved.applyToAll
             ? 'Réglages par défaut activés et enregistrés pour les nouvelles commandes.'
@@ -5285,28 +5733,53 @@ export function EstimationDashboard({
         }),
       };
     });
-    if (updated && updated.mode === 'vente') {
-      const pay = computePaymentSummary(updated, settings.requireFullPaymentBeforeShipment);
-      if (shouldAutoSendBalanceOnArrival(updated, pay)) {
-        void (async () => {
-          try {
-            const {sendBalanceRequestOnServer} = await import('@/lib/estimation-new/utils/permissionsApi');
-            const res = await sendBalanceRequestOnServer(updated.id, {automatic: true});
-            setEstimations((prev) =>
-              prev.map((e) => (e.id === res.order.id ? res.order : e)),
-            );
-            pushToast('Demande de paiement du solde envoyée automatiquement à la réception.');
-          } catch (err) {
-            pushToast(
-              err instanceof Error
-                ? err.message
-                : 'Envoi automatique du solde impossible (vérifiez les canaux client).',
-            );
-          }
-        })();
-      }
-    }
     if (updated) {
+      void (async () => {
+        try {
+          await ensureServerSession(currentActorRef.current);
+          const res = await updateOrderDossierStatusOnServer(updated.id, {
+            expectedVersion: (updated as Estimation & {version?: number}).version ?? 1,
+            targetStatus: updated.status,
+            enabled: true,
+            reason: 'Réception confirmée à l’entrepôt',
+            actualReceiptDate: actualReceiptDate.slice(0, 10),
+            receipt: updated.receipt as unknown as Record<string, unknown>,
+            leadTime: updated.leadTime as unknown as Record<string, unknown>,
+            shipments: updated.shipments,
+          });
+          if (res?.order) {
+            replaceServerOrder(res.order);
+          }
+        } catch (err) {
+          pushToast(
+            err instanceof Error
+              ? err.message
+              : 'Impossible d’enregistrer la réception à l’entrepôt sur le serveur.',
+            'error',
+          );
+        }
+      })();
+      if (updated.mode === 'vente') {
+        const pay = computePaymentSummary(updated, settings.requireFullPaymentBeforeShipment);
+        if (shouldAutoSendBalanceOnArrival(updated, pay)) {
+          void (async () => {
+            try {
+              const {sendBalanceRequestOnServer} = await import('@/lib/estimation-new/utils/permissionsApi');
+              const res = await sendBalanceRequestOnServer(updated.id, {automatic: true});
+              setEstimations((prev) =>
+                prev.map((e) => (e.id === res.order.id ? res.order : e)),
+              );
+              pushToast('Demande de paiement du solde envoyée automatiquement à la réception.');
+            } catch (err) {
+              pushToast(
+                err instanceof Error
+                  ? err.message
+                  : 'Envoi automatique du solde impossible (vérifiez les canaux client).',
+              );
+            }
+          })();
+        }
+      }
       pushNotification('reception_entrepot', {
         title: `Réception confirmée — ${updated.orderNumber || updated.number}`,
         body: `La commande a bien été réceptionnée à l’entrepôt PixiaTech.`,
@@ -5349,7 +5822,7 @@ export function EstimationDashboard({
     estimationId: string,
     shipments: CustomerShipment[],
     summaryNote?: string,
-  ) => {
+  ): Promise<boolean> => {
     const prevItem = estimationsRef.current.find((e) => e.id === estimationId);
     for (const s of shipments) {
       if (s.trackingNumber?.trim()) {
@@ -5363,7 +5836,7 @@ export function EstimationDashboard({
             `Ce numéro de suivi est déjà utilisé sur la commande ${dup.orderRef}.`,
             'error',
           );
-          return;
+          return false;
         }
       }
     }
@@ -5385,7 +5858,7 @@ export function EstimationDashboard({
             'Solde à encaisser : impossible de lancer la livraison client avant confirmation du paiement.',
             'error',
           );
-          return;
+          return false;
         }
         // Strict server-side verification BEFORE applying the delivery transition.
         try {
@@ -5398,7 +5871,7 @@ export function EstimationDashboard({
               : 'Solde à encaisser avant de lancer la livraison client.',
             'error',
           );
-          return;
+          return false;
         }
       }
     }
@@ -5477,8 +5950,35 @@ export function EstimationDashboard({
           orderNumber: updated.orderNumber,
         });
       }
+      try {
+        await ensureServerSession(currentActorRef.current);
+        const res = await updateOrderDossierStatusOnServer(updated.id, {
+          expectedVersion: (updated as Estimation & {version?: number}).version ?? 1,
+          targetStatus: updated.status,
+          enabled: true,
+          reason: summaryNote?.trim() || 'Expédition client enregistrée',
+          revertStep: true,
+          extraUpdates: {
+            shipments: updated.shipments,
+            leadTime: updated.leadTime ?? null,
+          },
+        });
+        if (res?.order) {
+          replaceServerOrder(res.order);
+        }
+      } catch (err) {
+        pushToast(
+          err instanceof Error
+            ? err.message
+            : 'Impossible d’enregistrer l’expédition sur le serveur.',
+          'error',
+        );
+        return false;
+      }
       pushToast('Expédition client enregistrée.');
+      return true;
     }
+    return false;
   };
 
   const handleClientConfirmReceipt = (estimationId: string, note: string) => {
@@ -5510,6 +6010,30 @@ export function EstimationDashboard({
       ),
     }));
     if (updated) {
+      void (async () => {
+        try {
+          await ensureServerSession(currentActorRef.current);
+          const res = await updateOrderDossierStatusOnServer(updated.id, {
+            expectedVersion: (updated as Estimation & {version?: number}).version ?? 1,
+            targetStatus: updated.status,
+            enabled: true,
+            reason: 'Réception confirmée par le client',
+            revertStep: true,
+            extraUpdates: {
+              clientConfirmedReceiptAt: updated.clientConfirmedReceiptAt,
+              ...(updated.clientConfirmedReceiptNote
+                ? {clientConfirmedReceiptNote: updated.clientConfirmedReceiptNote}
+                : {}),
+              leadTime: updated.leadTime,
+            },
+          });
+          if (res?.order) {
+            replaceServerOrder(res.order);
+          }
+        } catch {
+          // Ignore transient sync error
+        }
+      })();
       pushNotification('reception_client_confirmee', {
         title: `Réception confirmée — ${updated.orderNumber || updated.number}`,
         body: `${updated.client.company || updated.client.name} a confirmé la réception.`,
@@ -6090,6 +6614,190 @@ export function EstimationDashboard({
     pushToast(`${est.number} restauré en En attente.`);
   };
 
+  const handleRevertLastStep = (est: Estimation) => {
+    if (est.isLocked) return;
+    const plan = getPreviousStepTarget(est);
+    if (!plan) return;
+    const updated = updateEstimationWithAudit(est.id, (item, nowIso) => ({
+      next: {
+        ...item,
+        ...(plan.extraUpdates as Partial<Estimation>),
+        status: plan.targetStatus,
+        updatedAt: nowIso,
+      },
+      entry: createHistoryEntry(item.status, nowIso, {
+        action: 'restauration',
+        actionLabel: 'Retour à l’étape précédente',
+        toStatus: plan.targetStatus,
+        details: `${plan.actionLabel} (depuis ${STATUS_LABELS[item.status] ?? item.status}).`,
+      }),
+    }));
+    if (updated) {
+      void (async () => {
+        try {
+          await ensureServerSession(currentActorRef.current);
+          const res = await updateOrderDossierStatusOnServer(updated.id, {
+            expectedVersion: (updated as Estimation & {version?: number}).version ?? 1,
+            targetStatus: plan.targetStatus,
+            enabled: true,
+            reason: plan.actionLabel,
+            revertStep: true,
+            extraUpdates: plan.extraUpdates,
+          });
+          if (res?.order) {
+            replaceServerOrder(res.order);
+          }
+        } catch (err) {
+          pushToast(
+            err instanceof Error
+              ? err.message
+              : 'Impossible d’enregistrer le retour en arrière sur le serveur.',
+            'error',
+          );
+        }
+      })();
+      focusOrderInTab(
+        updated.id,
+        plan.targetStatus === 'en_livraison'
+          ? 'transitaire'
+          : plan.targetStatus === 'livre' ||
+              plan.targetStatus === 'reception_confirmee' ||
+              plan.targetStatus === 'livraison_client'
+            ? 'entrepot'
+            : (plan.targetStatus as StatusTabId),
+      );
+      pushToast(`${updated.orderNumber || updated.number} : ${plan.actionLabel}.`);
+    }
+  };
+
+  const singleSelectedRevertible = useMemo(() => {
+    if (selectedIds.size === 1) {
+      const onlyId = Array.from(selectedIds)[0];
+      const found = estimations.find((e) => e.id === onlyId);
+      if (!found) return null;
+      return getPreviousStepTarget(found) ? found : null;
+    }
+    if (selectedIds.size === 0 && activeTabItems.length === 1) {
+      const sole = activeTabItems[0];
+      return getPreviousStepTarget(sole) ? sole : null;
+    }
+    return null;
+  }, [selectedIds, estimations, activeTabItems]);
+
+  const applySnapshotWithServerSync = (
+    targetSnapshot: Estimation,
+    auditLabel: string,
+    auditDetails: string,
+  ) => {
+    suppressUndoRecordRef.current = true;
+    try {
+      updateEstimationWithAudit(targetSnapshot.id, (item, nowIso) => ({
+        next: {
+          ...targetSnapshot,
+          history: item.history,
+          updatedAt: nowIso,
+        },
+        entry: createHistoryEntry(item.status, nowIso, {
+          action: 'restauration',
+          actionLabel: auditLabel,
+          toStatus: targetSnapshot.status,
+          details: auditDetails,
+        }),
+      }));
+    } finally {
+      suppressUndoRecordRef.current = false;
+    }
+    void (async () => {
+      try {
+        await ensureServerSession(currentActorRef.current);
+        const res = await updateOrderDossierStatusOnServer(targetSnapshot.id, {
+          expectedVersion: (targetSnapshot as Estimation & {version?: number}).version ?? 1,
+          targetStatus: targetSnapshot.status,
+          enabled: true,
+          reason: auditLabel,
+          revertStep: true,
+          extraUpdates: {
+            previousStatus: targetSnapshot.previousStatus ?? null,
+            deliveredAt: targetSnapshot.deliveredAt ?? null,
+            pickedUpAt: targetSnapshot.pickedUpAt ?? null,
+            supplierReadyAt: targetSnapshot.supplierReadyAt ?? null,
+            supplierReadyForDelivery: Boolean(targetSnapshot.supplierReadyAt),
+            forwarderStatus:
+              targetSnapshot.status === 'livre'
+                ? 'livre_entrepot'
+                : targetSnapshot.status === 'en_livraison'
+                  ? 'en_cours'
+                  : null,
+            receiptConfirmed: targetSnapshot.status === 'reception_confirmee',
+            receipt: targetSnapshot.receipt,
+            shipments: targetSnapshot.shipments,
+            deliveryProof: targetSnapshot.deliveryProof ?? null,
+            leadTime: targetSnapshot.leadTime ?? null,
+          },
+        });
+        if (res?.order) {
+          replaceServerOrder(res.order);
+        }
+      } catch (err) {
+        pushToast(
+          err instanceof Error
+            ? err.message
+            : 'Impossible de synchroniser cette action avec le serveur.',
+          'error',
+        );
+      }
+    })();
+    focusOrderInTab(
+      targetSnapshot.id,
+      targetSnapshot.status === 'en_livraison'
+        ? 'transitaire'
+        : targetSnapshot.status === 'livre' ||
+            targetSnapshot.status === 'reception_confirmee' ||
+            targetSnapshot.status === 'livraison_client'
+          ? 'entrepot'
+          : (targetSnapshot.status as StatusTabId),
+    );
+  };
+
+  const handleUndoLastAction = () => {
+    if (!(isAdmin || role === 'commercial')) return;
+    const top = undoStack[0];
+    if (top) {
+      const nextUndo = undoStack.slice(1);
+      const nextRedo = [top, ...redoStack].slice(0, 20);
+      setUndoStack(nextUndo);
+      setRedoStack(nextRedo);
+      persistUndoHistory(nextUndo, nextRedo);
+      applySnapshotWithServerSync(
+        top.before,
+        'Annulation de la dernière action',
+        `Annulé : ${top.actionLabel} (retour à ${STATUS_LABELS[top.before.status] ?? top.before.status}).`,
+      );
+      pushToast(`${top.number} : action « ${top.actionLabel} » annulée.`);
+      return;
+    }
+    if (singleSelectedRevertible) {
+      handleRevertLastStep(singleSelectedRevertible);
+    }
+  };
+
+  const handleRedoLastAction = () => {
+    if (!(isAdmin || role === 'commercial')) return;
+    const top = redoStack[0];
+    if (!top) return;
+    const nextRedo = redoStack.slice(1);
+    const nextUndo = [top, ...undoStack].slice(0, 20);
+    setRedoStack(nextRedo);
+    setUndoStack(nextUndo);
+    persistUndoHistory(nextUndo, nextRedo);
+    applySnapshotWithServerSync(
+      top.after,
+      'Rétablissement de l’action',
+      `Rétabli : ${top.actionLabel} (vers ${STATUS_LABELS[top.after.status] ?? top.after.status}).`,
+    );
+    pushToast(`${top.number} : action « ${top.actionLabel} » rétablie.`);
+  };
+
   const handleRestoreFromTrash = (est: Estimation) => {
     const rawTarget: EstimationStatus =
       est.previousStatus && est.previousStatus !== 'corbeille' ? est.previousStatus : 'en_attente';
@@ -6252,6 +6960,12 @@ export function EstimationDashboard({
     if (!isAdmin) return;
     let changed = false;
     let dossierLabel = '';
+    const rep = nextSalesName ? getSalesRepByName(nextSalesName) : undefined;
+    const nextSalesUid = rep?.id ?? '';
+    const currentTarget = estimationsRef.current.find((e) => e.id === estimationId);
+    const expectedVersion =
+      typeof (currentTarget as any)?.version === 'number' ? (currentTarget as any).version : 0;
+
     updateEstimationWithAudit(estimationId, (item, nowIso) => {
       if (item.assignedSalesName === nextSalesName) return null;
       changed = true;
@@ -6262,6 +6976,7 @@ export function EstimationDashboard({
         next: {
           ...item,
           assignedSalesName: nextSalesName,
+          assignedSalesUid: nextSalesUid || undefined,
           // Reset read state so the newly assigned commercial sees the estimation in green as new.
           commercialReadAt: undefined,
           updatedAt: nowIso,
@@ -6283,6 +6998,22 @@ export function EstimationDashboard({
           : `${dossierLabel} passé en non assigné (visible par l’admin uniquement).`,
         'info',
       );
+      void updateEstimationOrderOnServer(estimationId, {
+        expectedVersion,
+        assignedSalesName: nextSalesName,
+        assignedSalesUid: nextSalesUid,
+      })
+        .then(({ order }) => {
+          if (order) replaceServerOrder(order);
+        })
+        .catch((err) => {
+          pushToast(
+            err instanceof Error
+              ? `Échec de sauvegarde de l’assignation : ${err.message}`
+              : 'Échec de sauvegarde de l’assignation.',
+            'error',
+          );
+        });
     }
   };
 
@@ -6465,21 +7196,21 @@ export function EstimationDashboard({
         ? translationFields.translatedText
         : content;
 
+    const nowIsoMsg = new Date().toISOString();
+    const newMsg: ChatMessage = {
+      id: makeId('m'),
+      timestamp: nowIsoMsg,
+      senderSide,
+      sender: senderActor,
+      content,
+      ...translationFields,
+    };
+
     updateEstimationWithAudit(estimationId, (item, nowIso) => ({
       next: {
         ...item,
         updatedAt: nowIso,
-        messages: [
-          ...item.messages,
-          {
-            id: makeId('m'),
-            timestamp: nowIso,
-            senderSide,
-            sender: senderActor,
-            content,
-            ...translationFields,
-          },
-        ],
+        messages: [...item.messages, newMsg],
         unreadForInternal: item.unreadForInternal,
         unreadForSupplier: item.unreadForSupplier + 1,
       },
@@ -6495,6 +7226,19 @@ export function EstimationDashboard({
         senderActor,
       ),
     }));
+
+    try {
+      await ensureServerSession(senderActor);
+      const updated = await runSupplierAction(estimationId, 'message', {
+        message: newMsg,
+      });
+      if (updated) replaceServerOrder(updated);
+    } catch (err) {
+      pushToast(
+        err instanceof Error ? err.message : 'Message non enregistré sur le serveur.',
+        'warning',
+      );
+    }
   };
 
 
@@ -6690,157 +7434,6 @@ export function EstimationDashboard({
     }
     setPrintTarget({estimation: snapshot, invoice: invoice ?? null});
     setPdfPreviewOpen(true);
-  };
-
-  const applyClockOffset = (nextOffsetMs: number) => {
-    const safeOffset = Math.max(0, Math.min(48 * 3_600_000, Math.round(nextOffsetMs)));
-    clockOffsetMsRef.current = safeOffset;
-    setClockOffsetMs(safeOffset);
-    setNowMs(getSimulatedNowMs(Date.now(), safeOffset));
-  };
-
-  const handleAdvanceSimulatedClock = (deltaMs: number) => {
-    if (!isAdmin) return;
-    const next = clockOffsetMsRef.current + deltaMs;
-    applyClockOffset(next);
-    const hours = Math.round(next / 3_600_000);
-    pushToast(`Horloge simulée avancée (+${hours} h).`);
-  };
-
-  const handleResetSimulatedClock = () => {
-    if (!isAdmin) return;
-    applyClockOffset(0);
-    pushToast('Horloge revenue à l’heure réelle.');
-  };
-
-  const handleRegenerateTestRentals = async () => {
-    if (!isAdmin || testModeBusy) return;
-    setTestModeBusy(true);
-    try {
-      // Reset clock offset so "Fin dans 2 minutes" starts from real right now.
-      applyClockOffset(0);
-      const baseNowMs = Date.now();
-      const freshTestOrders = buildRentalAlertTestOrders(baseNowMs, {
-        warehouseName: settingsRef.current.warehouseName,
-      });
-      if (syncTimerRef.current !== null) {
-        window.clearTimeout(syncTimerRef.current);
-        syncTimerRef.current = null;
-      }
-      await regenerateServerTestRentals(freshTestOrders);
-      const withoutOldTest = estimationsRef.current.filter((e) => !isTestRental(e));
-      const merged = [...freshTestOrders, ...withoutOldTest];
-      suppressNextSyncRef.current = true;
-      estimationsRef.current = merged;
-      setEstimations(merged);
-      setMode('location');
-      setActiveTab('loue');
-      setActiveStatusCard(null);
-      setSearchQuery('');
-      setFilters(DEFAULT_FILTERS);
-      setRentalEndFilterActive(false);
-      setSelectedIds(new Set());
-      setPage(1);
-      pushToast('7 locations de test régénérées (CMD-LOC-TEST-001 à 007).');
-    } catch (err) {
-      pushToast(
-        err instanceof Error ? err.message : 'Impossible de régénérer les données de test.',
-        'error',
-      );
-    } finally {
-      setTestModeBusy(false);
-    }
-  };
-
-  const handleDeleteTestRentals = async () => {
-    if (!isAdmin || testModeBusy) return;
-    setTestModeBusy(true);
-    try {
-      if (syncTimerRef.current !== null) {
-        window.clearTimeout(syncTimerRef.current);
-        syncTimerRef.current = null;
-      }
-      const deleted = await deleteServerTestRentals();
-      const remaining = estimationsRef.current.filter((e) => !isTestRental(e));
-      const removedIds = new Set(
-        estimationsRef.current.filter((e) => isTestRental(e)).map((e) => e.id),
-      );
-      suppressNextSyncRef.current = true;
-      estimationsRef.current = remaining;
-      setEstimations(remaining);
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
-        for (const id of Array.from(removedIds)) next.delete(id);
-        return next;
-      });
-      const count = Math.max(deleted, removedIds.size);
-      pushToast(
-        count > 0
-          ? `${count} location${count > 1 ? 's' : ''} de test supprimée${count > 1 ? 's' : ''}.`
-          : 'Aucune donnée de test à supprimer.',
-      );
-    } catch (err) {
-      pushToast(
-        err instanceof Error ? err.message : 'Impossible de supprimer les données de test.',
-        'error',
-      );
-    } finally {
-      setTestModeBusy(false);
-    }
-  };
-
-  const handleResetDemo = () => {
-    if (!isAdmin) return;
-    window.localStorage.removeItem(STORAGE_KEY);
-    window.localStorage.removeItem(SIM_CLOCK_STORAGE_KEY);
-    applyClockOffset(0);
-    window.localStorage.removeItem(CUSTOMERS_STORAGE_KEY);
-    window.localStorage.removeItem(AUDIT_STORAGE_KEY);
-    window.localStorage.removeItem(NOTIFICATIONS_STORAGE_KEY);
-    window.localStorage.removeItem(SETTINGS_STORAGE_KEY);
-    window.localStorage.removeItem(SUPPLIER_PREFS_STORAGE_KEY);
-    void resetServerTranslationConfig();
-    const fresh = createInitialPixiaTechData();
-    if (syncTimerRef.current !== null) {
-      window.clearTimeout(syncTimerRef.current);
-      syncTimerRef.current = null;
-    }
-    suppressNextSyncRef.current = true;
-    estimationsRef.current = fresh.estimations;
-    customersRef.current = fresh.customers;
-    settingsRef.current = DEFAULT_SETTINGS;
-    externalOrdersRef.current = [];
-    setEstimations(fresh.estimations);
-    setExternalOrders([]);
-    setCustomers(fresh.customers);
-    setNotifications(fresh.notifications);
-    setSettings(DEFAULT_SETTINGS);
-    setTranslationPrefs({
-      availableLanguageCodes: [...DEFAULT_SUPPLIER_LANGUAGE_CODES],
-      suppliers: {},
-    });
-    setAuditLog(seedAuditLogFromEstimations(fresh.estimations));
-    setServerAuditEntries([]);
-    setCalls([]);
-    setCallModalEstimationId(null);
-    setCallHistoryEstimationId(null);
-    alertedReminderIdsRef.current.clear();
-    setDefaultSharePerms(createDefaultSharePermissionsConfig());
-    setTransmitModalState(null);
-    setActiveCustomerId(fresh.customers[0]?.id ?? '');
-    setSelectedIds(new Set());
-    setSearchQuery('');
-    setFilters(DEFAULT_FILTERS);
-    setReceiptSubFilter('all');
-    setShipmentSubFilter('all');
-    setPage(1);
-    void ensureServerSession(ACTORS.admin)
-      .then(() => resetServerOrders())
-      .catch(() => {
-        // Server reset intentionally blocked in 403 on real data
-      });
-    if (!isClient) triggerWave(0.6, true);
-    pushToast('Données PixiaTech réinitialisées.', 'info');
   };
 
   const allAuditEntries = useMemo(() => {
@@ -7202,47 +7795,49 @@ export function EstimationDashboard({
               PixiaTech
             </span>
 
-            <nav
-              aria-label={appDict.roleSwitcherAria}
-              className="obs-well no-scrollbar relative flex max-w-full items-center overflow-x-auto rounded-full p-1"
-            >
-              <span
-                ref={roleIndicatorRef}
-                aria-hidden="true"
-                className="obs-thumb pointer-events-none absolute bottom-1 left-0 top-1 rounded-full opacity-0"
-              />
-              {(
-                [
-                  'admin',
-                  'commercial',
-                  'fournisseur',
-                  'transitaire',
-                  'client',
-                ] as const
-              ).map(
-                (r) => {
-                  const active = role === r;
-                  return (
-                    <button
-                      key={r}
-                      ref={(el) => {
-                        roleBtnRefs.current[r] = el;
-                      }}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => handleRoleChange(r)}
-                      className={`relative z-10 rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 sm:px-3.5 ${
-                        active
-                          ? 'text-[var(--ink)]'
-                          : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                      }`}
-                    >
-                      {translateRoleLabel(r, appLang)}
-                    </button>
-                  );
-                },
-              )}
-            </nav>
+            {(initialRole ?? 'admin') === 'admin' && (
+              <nav
+                aria-label={appDict.roleSwitcherAria}
+                className="obs-well no-scrollbar relative flex max-w-full items-center overflow-x-auto rounded-full p-1"
+              >
+                <span
+                  ref={roleIndicatorRef}
+                  aria-hidden="true"
+                  className="obs-thumb pointer-events-none absolute bottom-1 left-0 top-1 rounded-full opacity-0"
+                />
+                {(
+                  [
+                    'admin',
+                    'commercial',
+                    'fournisseur',
+                    'transitaire',
+                    'client',
+                  ] as const
+                ).map(
+                  (r) => {
+                    const active = role === r;
+                    return (
+                      <button
+                        key={r}
+                        ref={(el) => {
+                          roleBtnRefs.current[r] = el;
+                        }}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => handleRoleChange(r)}
+                        className={`relative z-10 rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 sm:px-3.5 ${
+                          active
+                            ? 'text-[var(--ink)]'
+                            : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                        }`}
+                      >
+                        {translateRoleLabel(r, appLang)}
+                      </button>
+                    );
+                  },
+                )}
+              </nav>
+            )}
 
             <div className="flex shrink-0 items-center gap-2">
               <div
@@ -7274,9 +7869,11 @@ export function EstimationDashboard({
                 <button
                   type="button"
                   onClick={() => setDetailsState({open: true, isCreating: true, id: null})}
-                  className="obs-btn-primary h-8.5 rounded-full px-3 text-xs font-semibold whitespace-nowrap shrink-0 sm:px-3.5"
+                  className="obs-well inline-flex h-12 items-center justify-center gap-2.5 rounded-full border border-[var(--accent)]/55 px-4 text-[13.5px] font-semibold text-[var(--ink)] transition-all hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] active:scale-[0.98] whitespace-nowrap shrink-0 sm:pl-2.5 sm:pr-5"
                 >
-                  <Plus className="h-3.5 w-3.5" strokeWidth={2.2} />
+                  <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-black text-[var(--accent)] ring-1 ring-white/15">
+                    <Plus className="h-4 w-4" strokeWidth={2.5} />
+                  </span>
                   <span className="hidden sm:inline">{appDict.newQuote}</span>
                 </button>
               ) : isSupplier ? (
@@ -7581,8 +8178,9 @@ export function EstimationDashboard({
                       activeSalesName,
                       activeCustomer,
                     );
-                    externalOrdersRef.current = [];
-                    setExternalOrders([]);
+                    const cached = externalOrdersCacheRef.current[`${nextActor.role}:${nextActor.id}`] ?? [];
+                    externalOrdersRef.current = cached;
+                    setExternalOrders(cached);
                     setActiveSupplierId(nextId);
                     setPage(1);
                     setDetailsState({open: false, isCreating: false, id: null});
@@ -7592,7 +8190,6 @@ export function EstimationDashboard({
                     setReturnId(null);
                     setPhotoPreview(null);
                     void syncRoleWithServer(nextActor);
-                    triggerWave(0.32, false);
                   }}
                   searchable
                   searchPlaceholder="Rechercher un fournisseur…"
@@ -7630,8 +8227,9 @@ export function EstimationDashboard({
                       activeSalesName,
                       activeCustomer,
                     );
-                    externalOrdersRef.current = [];
-                    setExternalOrders([]);
+                    const cached = externalOrdersCacheRef.current[`${nextActor.role}:${nextActor.id}`] ?? [];
+                    externalOrdersRef.current = cached;
+                    setExternalOrders(cached);
                     setActiveForwarderId(nextId);
                     setPage(1);
                     setDetailsState({open: false, isCreating: false, id: null});
@@ -7641,7 +8239,6 @@ export function EstimationDashboard({
                     setReturnId(null);
                     setPhotoPreview(null);
                     void syncRoleWithServer(nextActor);
-                    triggerWave(0.32, false);
                   }}
                   searchable
                   searchPlaceholder="Rechercher un transitaire…"
@@ -7703,7 +8300,7 @@ export function EstimationDashboard({
               {canRoleSeeRentalEndAlert(role) && (
                 <RentalEndAlertButton
                   estimations={estimations}
-                  clockOffsetMs={clockOffsetMs}
+                  clockOffsetMs={0}
                   onClick={handleOpenRentalEndAlert}
                   onBoundaryTick={(tickMs) => setNowMs(tickMs)}
                 />
@@ -7910,29 +8507,6 @@ export function EstimationDashboard({
                   )}
                 </div>
               </div>
-
-              {isAdmin && (
-                <RentalTestModePanel
-                  estimations={estimations}
-                  clockOffsetMs={clockOffsetMs}
-                  busy={testModeBusy}
-                  onAdvanceClock={handleAdvanceSimulatedClock}
-                  onSetClockOffset={applyClockOffset}
-                  onResetClock={handleResetSimulatedClock}
-                  onRegenerateTestData={() => void handleRegenerateTestRentals()}
-                  onDeleteTestData={() => void handleDeleteTestRentals()}
-                />
-              )}
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={handleResetDemo}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-[var(--muted)] transition-colors hover:bg-slate-900/[0.05] hover:text-[var(--ink)] dark:hover:bg-white/[0.05] whitespace-nowrap shrink-0"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span className="hidden md:inline">{appDict.reset}</span>
-                </button>
-              )}
             </div>
           </div>
 
@@ -7945,9 +8519,7 @@ export function EstimationDashboard({
                 onDeclarePaid={handleDeclarePayment}
                 onConfirmReceipt={handleClientConfirmReceipt}
                 onOrderUpdated={(updatedOrder) => {
-                  setEstimations((prev) =>
-                    prev.map((e) => (e.id === updatedOrder.id ? updatedOrder : e)),
-                  );
+                  replaceServerOrder(updatedOrder);
                   setExternalOrders((prev) =>
                     prev.map((e) => (e.id === updatedOrder.id ? updatedOrder : e)),
                   );
@@ -8862,6 +9434,71 @@ export function EstimationDashboard({
               activeId={currentTabDef.id}
               pulsedTabId={pulsedTabId}
               ariaLabel="Statuts des estimations"
+              rightSlot={
+                isAdmin || role === 'commercial' ? (
+                  <div
+                    className="flex items-center gap-1.5"
+                    data-tab-accent={(() => {
+                      switch (currentTabDef.id) {
+                        case 'en_attente':
+                        case 'a_preparer':
+                          return 'orange';
+                        case 'traite':
+                        case 'en_cours':
+                          return 'blue';
+                        case 'retourne':
+                          return 'pink';
+                        case 'fournisseur':
+                        case 'prete':
+                          return 'green';
+                        case 'transitaire':
+                        case 'a_recuperer':
+                          return 'yellow';
+                        case 'entrepot':
+                        case 'livre_entrepot':
+                          return 'cyan';
+                        case 'loue':
+                          return 'purple';
+                        case 'corbeille':
+                          return 'red';
+                        default:
+                          return 'neutral';
+                      }
+                    })()}
+                  >
+                    <button
+                      type="button"
+                      disabled={undoStack.length === 0 && singleSelectedRevertible === null}
+                      onClick={handleUndoLastAction}
+                      title={
+                        undoStack[0]
+                          ? `Annuler : ${undoStack[0].number} (${undoStack[0].actionLabel})`
+                          : singleSelectedRevertible
+                            ? `Revenir à l’étape précédente : ${singleSelectedRevertible.orderNumber || singleSelectedRevertible.number}`
+                            : 'Aucune action récente à annuler'
+                      }
+                      aria-label="Annuler la dernière action"
+                      className="cst-v2-undo-btn"
+                    >
+                      <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={redoStack.length === 0}
+                      onClick={handleRedoLastAction}
+                      title={
+                        redoStack[0]
+                          ? `Rétablir : ${redoStack[0].number} (${redoStack[0].actionLabel})`
+                          : 'Aucune action à rétablir'
+                      }
+                      aria-label="Rétablir l’action annulée"
+                      className="cst-v2-undo-btn"
+                    >
+                      <Redo2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                ) : undefined
+              }
               onSelect={(tabId, direction) => handleTabChange(tabId, direction)}
             />
 
@@ -9420,6 +10057,7 @@ export function EstimationDashboard({
               onArchive={handleArchive}
               onToggleLock={handleToggleLock}
               onRestoreToPending={handleRestoreToPending}
+              onRevertLastStep={handleRevertLastStep}
               onRestoreFromTrash={handleRestoreFromTrash}
               onRecreateCustomerSpace={handleRecreateCustomerSpace}
               onAdminApproveRisk={handleAdminApproveRisk}
@@ -9802,14 +10440,11 @@ export function EstimationDashboard({
           warehouseName={settings.warehouseName}
           warehouseAddress={settings.warehouseAddress}
           onUpdateWarehouse={({warehouseName, warehouseAddress}) => {
-            setSettings((prev) => {
-              const next = {
-                ...prev,
-                warehouseName: warehouseName.trim() || prev.warehouseName,
-                warehouseAddress: warehouseAddress.trim() || prev.warehouseAddress,
-              };
-              settingsRef.current = next;
-              return next;
+            const cur = settingsRef.current;
+            handleSettingsChange({
+              ...cur,
+              warehouseName: warehouseName.trim() || cur.warehouseName,
+              warehouseAddress: warehouseAddress.trim() || cur.warehouseAddress,
             });
           }}
           isSubmitting={isTransmitting}

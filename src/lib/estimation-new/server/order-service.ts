@@ -18,6 +18,12 @@ import {
   ensureOrderMaterializedForMutation,
   resolveCustomerAccessStatus,
 } from './customer-attachment-service';
+import { normalizeOrderMode } from '@/lib/estimation-new/real-data-adapter';
+import {
+  collectOrderProofUrls,
+  deletePaymentProofsFromStorage,
+  normalizeAndPersistPaymentProof,
+} from './payment-proof-storage';
 import {
   EMAIL_TEMPLATE_MAP,
   normalizeEmailTemplatesConfig,
@@ -132,7 +138,8 @@ async function fetchOrderDoc(
 ): Promise<Record<string, any> | null> {
   const snap = await adminDb.collection(ESTIMATION_NEW_ORDERS_COLLECTION).doc(orderId).get();
   if (!snap.exists) return null;
-  return { id: snap.id, ...(snap.data() || {}) };
+  const data = snap.data() || {};
+  return { id: snap.id, ...data, mode: normalizeOrderMode(data.mode) };
 }
 
 async function mutateOrderWithLegacySupport(
@@ -371,14 +378,31 @@ export async function assignSupplierOperation(
       action: 'assign_supplier',
       authorizeAndBuildUpdates: (current) => {
         assertServerPaymentAllowsTransition(current, 'fournisseur');
+        const currentStatus = String(current.status || '').toLowerCase();
+        const shouldAdvanceToSupplier =
+          currentStatus === 'en_attente' || currentStatus === 'traite' || !currentStatus;
+        const nowIso = new Date().toISOString();
+        const existingOrderNum = typeof current.orderNumber === 'string' ? current.orderNumber.trim() : '';
+        const derivedOrderNumber = existingOrderNum
+          ? existingOrderNum
+          : `CMD-${String(current.number || orderId).replace(/^EST-/i, '')}`;
         return {
           updates: {
+            ...(shouldAdvanceToSupplier ? { status: 'fournisseur' } : {}),
+            supplierStatus: current.supplierStatus || 'a_preparer',
+            orderNumber: derivedOrderNumber,
+            orderCreatedAt: current.orderCreatedAt || nowIso,
             supplierId,
             supplierName,
             supplierAssignedAt: serverTs,
-            ...(typeof body?.note === 'string' ? { supplierAssignmentNote: body.note.trim() } : {}),
+            ...(typeof body?.note === 'string' && body.note.trim()
+              ? {
+                  supplierAssignmentNote: body.note.trim(),
+                  supplierInstructions: body.note.trim(),
+                }
+              : {}),
           },
-          changedFields: ['supplierId', 'supplierName'],
+          changedFields: ['status', 'supplierStatus', 'supplierId', 'supplierName'],
         };
       },
     },
@@ -447,8 +471,8 @@ export async function updateSupplierStatusOperation(
   orderId: string,
   body: Record<string, any>
 ) {
-  if (role !== 'fournisseur' && role !== 'admin') {
-    throw new OrderForbiddenError('Seul le fournisseur attribué ou l’administrateur peut mettre à jour ce statut.');
+  if (role !== 'fournisseur' && role !== 'admin' && role !== 'commercial') {
+    throw new OrderForbiddenError('Seul le fournisseur attribué ou l’équipe interne peut mettre à jour ce statut.');
   }
   const { adminDb, serverTs } = getDbAndTs();
   const action = typeof body?.action === 'string' ? body.action : undefined;
@@ -477,17 +501,27 @@ export async function updateSupplierStatusOperation(
         if (role === 'fournisseur' && current.supplierId !== user.uid) {
           throw new OrderForbiddenError('Ce dossier ne vous est pas attribué.');
         }
+        const nowIso = new Date().toISOString();
         const updates: Record<string, any> = {};
+        if (action === 'message' && payload?.message && typeof payload.message === 'object') {
+          const existingMsgs = Array.isArray(current.messages) ? [...current.messages] : [];
+          updates.messages = [...existingMsgs, payload.message];
+          if (role === 'fournisseur') {
+            updates.unreadForInternal = (Number(current.unreadForInternal) || 0) + 1;
+          } else {
+            updates.unreadForSupplier = (Number(current.unreadForSupplier) || 0) + 1;
+          }
+        }
         if (action === 'ready' || typeof payload?.supplierReadyForDelivery === 'boolean') {
           const isReady = action === 'ready' ? true : Boolean(payload.supplierReadyForDelivery);
           updates.supplierReadyForDelivery = isReady;
           if (isReady) {
-            updates.supplierReadyAt = serverTs;
+            updates.supplierReadyAt = nowIso;
             updates.supplierStatus = 'prete';
           }
         }
         if (action === 'mark_read' || action === 'read') {
-          updates.supplierReadAt = serverTs;
+          updates.supplierReadAt = current.supplierReadAt || nowIso;
         }
         if (action === 'return') {
           updates.status = 'retourne';
@@ -498,11 +532,18 @@ export async function updateSupplierStatusOperation(
         if (typeof payload?.supplierStatus === 'string') {
           updates.supplierStatus = payload.supplierStatus.trim();
         }
-        if (typeof payload?.supplierPrepDays === 'number' && Number.isFinite(payload.supplierPrepDays) && payload.supplierPrepDays >= 0) {
-          updates.supplierPrepDays = Math.floor(payload.supplierPrepDays);
-        }
-        if (typeof payload?.prepDays === 'number' && Number.isFinite(payload.prepDays) && payload.prepDays >= 0) {
-          updates.supplierPrepDays = Math.floor(payload.prepDays);
+        const rawDays =
+          payload?.days ?? payload?.supplierExpectedDays ?? payload?.supplierPrepDays ?? payload?.prepDays;
+        if (typeof rawDays === 'number' && Number.isFinite(rawDays) && rawDays >= 1) {
+          const safeDays = Math.max(1, Math.min(180, Math.floor(rawDays)));
+          const expectedReadyIso = new Date(Date.now() + safeDays * 86_400_000).toISOString();
+          updates.supplierExpectedDays = safeDays;
+          updates.supplierPrepDays = safeDays;
+          updates.supplierExpectedReadyDate = expectedReadyIso;
+          updates.supplierReadAt = current.supplierReadAt || nowIso;
+          if (typeof payload?.delayReason === 'string' && payload.delayReason.trim()) {
+            updates.supplierDelayReason = payload.delayReason.trim();
+          }
         }
         if (typeof payload?.supplierNote === 'string') {
           updates.supplierNote = payload.supplierNote.trim();
@@ -536,9 +577,11 @@ export async function updateForwarderTrackingOperation(
   const trackingNumber =
     typeof payload?.trackingNumber === 'string'
       ? payload.trackingNumber.trim()
-      : typeof body?.trackingNumber === 'string'
-        ? body.trackingNumber.trim()
-        : '';
+      : typeof payload?.receipt?.trackingNumber === 'string'
+        ? payload.receipt.trackingNumber.trim()
+        : typeof body?.trackingNumber === 'string'
+          ? body.trackingNumber.trim()
+          : '';
 
   if (!action && (!trackingNumber || trackingNumber.length > 120)) {
     throw new OrderValidationError('Numéro de suivi invalide (1 à 120 caractères).');
@@ -573,16 +616,62 @@ export async function updateForwarderTrackingOperation(
             );
           }
         }
+        const nowIso = new Date().toISOString();
+        const receiptInput =
+          payload?.receipt && typeof payload.receipt === 'object' ? payload.receipt : null;
+        const resolvedCarrier =
+          typeof payload?.carrier === 'string' && payload.carrier.trim()
+            ? payload.carrier.trim()
+            : typeof receiptInput?.carrier === 'string' && receiptInput.carrier.trim()
+              ? receiptInput.carrier.trim()
+              : '';
+        const resolvedEta =
+          typeof payload?.estimatedDeliveryDate === 'string' && payload.estimatedDeliveryDate.trim()
+            ? payload.estimatedDeliveryDate.trim()
+            : typeof receiptInput?.estimatedDeliveryDate === 'string' &&
+                receiptInput.estimatedDeliveryDate.trim()
+              ? receiptInput.estimatedDeliveryDate.trim()
+              : '';
+
         const updates: Record<string, any> = {
           trackingUpdatedAt: serverTs,
           trackingUpdatedByUid: user.uid,
           ...(trackingNumber ? { trackingNumber } : {}),
-          ...(typeof payload?.carrier === 'string' && payload.carrier.trim() ? { carrier: payload.carrier.trim() } : {}),
+          ...(resolvedCarrier ? { carrier: resolvedCarrier } : {}),
+          ...(resolvedEta ? { forwarderExpectedArrivalDate: resolvedEta } : {}),
+          ...(receiptInput
+            ? {
+                receipt: {
+                  ...(current.receipt || {}),
+                  ...(resolvedCarrier ? { carrier: resolvedCarrier } : {}),
+                  ...(trackingNumber ? { trackingNumber } : {}),
+                  ...(typeof receiptInput.destination === 'string'
+                    ? { destination: receiptInput.destination }
+                    : {}),
+                  ...(typeof receiptInput.shippedDate === 'string'
+                    ? { shippedDate: receiptInput.shippedDate }
+                    : {}),
+                  ...(resolvedEta ? { estimatedDeliveryDate: resolvedEta } : {}),
+                },
+              }
+            : {}),
           ...(typeof payload?.forwarderStatus === 'string' && payload.forwarderStatus.trim()
             ? { forwarderStatus: payload.forwarderStatus.trim() }
             : {}),
-          ...(action === 'pickup' ? { forwarderStatus: 'en_cours', status: 'transitaire' } : {}),
-          ...(action === 'deliver' ? { forwarderStatus: 'livre_entrepot', status: 'en_livraison' } : {}),
+          ...(action === 'pickup'
+            ? {
+                forwarderStatus: 'en_cours',
+                status: 'en_livraison',
+                pickedUpAt: current.pickedUpAt || nowIso,
+              }
+            : {}),
+          ...(action === 'deliver'
+            ? {
+                forwarderStatus: 'livre_entrepot',
+                status: 'livre',
+                deliveredAt: nowIso,
+              }
+            : {}),
         };
         return { updates, changedFields: Object.keys(updates) };
       },
@@ -634,19 +723,95 @@ export async function validateOrderPaymentOperation(
             name: user.displayName,
           });
         }
+        const nowIso = new Date().toISOString();
         const currentPaid = typeof current.amountPaid === 'number' ? current.amountPaid : 0;
         const nextPaid = Number((currentPaid + amountTTC).toFixed(2));
         const totalDue = typeof current.totalTTC === 'number' ? current.totalTTC : Number(current.totalClient || 0);
-        const paymentStatus = totalDue > 0 && nextPaid >= totalDue ? 'paye' : 'acompte_paye';
+        const paymentStatus = totalDue > 0 && nextPaid >= totalDue ? 'paye' : 'partiellement_paye';
+
+        const existingPayments = Array.isArray(current.payments) ? [...current.payments] : [];
+        const existingReqs = Array.isArray(current.paymentRequests) ? [...current.paymentRequests] : [];
+        const existingInvoices = Array.isArray(current.invoices) ? [...current.invoices] : [];
+
+        const targetReqId = typeof body?.requestId === 'string' ? body.requestId.trim() : '';
+        let matchedReq: Record<string, any> | undefined;
+        const nextReqs = existingReqs.map((r: any) => {
+          const isTarget = targetReqId
+            ? r?.id === targetReqId
+            : !matchedReq && (r?.status === 'declare' || r?.status === 'en_attente');
+          if (!isTarget) return r;
+          matchedReq = r;
+          return {
+            ...r,
+            status: 'paye',
+            paidAt: nowIso,
+          };
+        });
+
+        const nextInvoices = existingInvoices.map((inv: any) => {
+          if (
+            (matchedReq?.invoiceId && inv?.id === matchedReq.invoiceId) ||
+            (paymentStatus === 'paye' && inv?.status === 'emise')
+          ) {
+            return {
+              ...inv,
+              status: 'payee',
+              paidAt: inv?.paidAt || nowIso,
+            };
+          }
+          return inv;
+        });
+
+        const proofUrl =
+          typeof body?.receiptPhoto === 'string' && body.receiptPhoto.trim()
+            ? body.receiptPhoto.trim()
+            : typeof matchedReq?.declaredProof?.dataUrl === 'string'
+              ? matchedReq.declaredProof.dataUrl
+              : '';
+        const proofName =
+          typeof body?.receiptPhotoName === 'string' && body.receiptPhotoName.trim()
+            ? body.receiptPhotoName.trim()
+            : typeof matchedReq?.declaredProof?.fileName === 'string'
+              ? matchedReq.declaredProof.fileName
+              : '';
+
+        const txEntry: Record<string, any> = {
+          id: `pay-${Date.now().toString(36)}`,
+          webhookEventId: `manual-${Date.now().toString(36)}`,
+          ...(matchedReq?.id ? { paymentRequestId: matchedReq.id } : {}),
+          ...(matchedReq?.invoiceId ? { invoiceId: matchedReq.invoiceId } : {}),
+          ...(matchedReq?.invoiceNumber ? { invoiceNumber: matchedReq.invoiceNumber } : {}),
+          kind: 'paiement',
+          amountTTC: Number(amountTTC.toFixed(2)),
+          method: method === 'carte' || method === 'lien_securise' ? method : 'virement',
+          status: 'succes',
+          reference,
+          payerName: String(current?.client?.name || current?.client?.company || 'Client'),
+          validatedByName: user.displayName || 'Administrateur',
+          ...(proofUrl
+            ? {
+                receiptPhoto: {
+                  url: proofUrl,
+                  fileName: proofName || 'justificatif',
+                  uploadedAt: nowIso,
+                },
+              }
+            : {}),
+          createdAt: nowIso,
+        };
 
         const updates: Record<string, any> = {
           amountPaid: nextPaid,
           paymentStatus,
           paymentConfirmed: true,
-          paymentValidatedAt: serverTs,
+          paymentDeclared: false,
+          paymentValidatedAt: nowIso,
           paymentValidatedByUid: user.uid,
           lastPaymentReference: reference,
           lastPaymentMethod: method,
+          payments: [txEntry, ...existingPayments],
+          paymentRequests: nextReqs,
+          invoices: nextInvoices,
         };
         return { updates, changedFields: Object.keys(updates) };
       },
@@ -657,6 +822,7 @@ export async function validateOrderPaymentOperation(
   let order = await fetchOrderDoc(adminDb, res.orderId);
   let accountActivated = false;
   let activationEmailSent = false;
+  let activatedCustomer: Record<string, any> | null = null;
 
   if (order?.customerId) {
     const custRef = adminDb.collection('customers').doc(String(order.customerId));
@@ -686,6 +852,15 @@ export async function validateOrderPaymentOperation(
           .set({ customerAccessStatus: 'active' }, { merge: true });
         order = { ...order, customerAccessStatus: 'active' };
         accountActivated = true;
+        activatedCustomer = {
+          id: custSnap.id,
+          name: String(custData.displayName || custData.name || custData.email || custSnap.id),
+          company: String(custData.companyName || ''),
+          email: String(custData.email || ''),
+          phone: String(custData.phone || ''),
+          accessStatus: 'active',
+          provisionalToken: token,
+        };
 
         const custEmail = String(custData.email || order?.client?.email || '').trim();
         if (custEmail && custEmail.includes('@')) {
@@ -698,7 +873,7 @@ export async function validateOrderPaymentOperation(
                   publicOrigin ||
                   process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/+$/, '') ||
                   'http://localhost:3000';
-                const activateLink = `${origin}/api/estimation-new/client/access?token=${encodeURIComponent(token)}&next=${encodeURIComponent('/mon-compte/parametres/mot-de-passe')}`;
+                const activateLink = `${origin}/api/estimation-new/client/access?token=${encodeURIComponent(token)}&next=${encodeURIComponent('/mon-compte')}`;
                 const tplSnap = await adminDb
                   .collection('estimation_new_settings')
                   .doc('settings_email-templates')
@@ -750,6 +925,7 @@ export async function validateOrderPaymentOperation(
     order,
     paymentStatus: order?.paymentStatus,
     accountActivated,
+    activatedCustomer,
     activationEmailSent,
   };
 }
@@ -774,17 +950,24 @@ export async function validateOrderToTraiteOperation(
       actor: { uid: user.uid, role },
       action: 'update',
       authorizeAndBuildUpdates: (current) => {
-        if (!current.paymentConfirmed && current.paymentStatus !== 'paye' && current.paymentStatus !== 'acompte_paye') {
+        if (!current.paymentConfirmed && current.paymentStatus !== 'paye' && current.paymentStatus !== 'partiellement_paye' && current.paymentStatus !== 'acompte_paye') {
           throw new OrderValidationError('Paiement client validé requis avant de passer en Traité.');
         }
+        const nowIso = new Date().toISOString();
+        const existingOrderNum = typeof current.orderNumber === 'string' ? current.orderNumber.trim() : '';
+        const derivedOrderNumber = existingOrderNum
+          ? existingOrderNum
+          : `CMD-${String(current.number || orderId).replace(/^EST-/i, '')}`;
         return {
           updates: {
             status: 'traite',
+            orderNumber: derivedOrderNumber,
+            orderCreatedAt: current.orderCreatedAt || nowIso,
             adminValidated: true,
             adminValidatedAt: serverTs,
             adminValidatedByUid: user.uid,
           },
-          changedFields: ['status', 'adminValidated'],
+          changedFields: ['status', 'orderNumber', 'adminValidated'],
         };
       },
     },
@@ -795,7 +978,14 @@ export async function validateOrderToTraiteOperation(
   return { ...res, order, orderNumber: order?.reference || order?.number || orderId };
 }
 
-const ALLOWED_COMMERCIAL_STATUSES = new Set(['en_attente', 'retourne', 'archive', 'corbeille']);
+const ALLOWED_COMMERCIAL_STATUSES = new Set([
+  'en_attente',
+  'retourne',
+  'reception_confirmee',
+  'livraison_client',
+  'archive',
+  'corbeille',
+]);
 const ALLOWED_ADMIN_STATUSES = new Set([
   'en_attente',
   'traite',
@@ -803,6 +993,8 @@ const ALLOWED_ADMIN_STATUSES = new Set([
   'transitaire',
   'en_livraison',
   'livre',
+  'reception_confirmee',
+  'livraison_client',
   'retourne',
   'loue',
   'termine',
@@ -842,14 +1034,27 @@ export async function updateDossierStatusOperation(
           assertCommercialCanAccessOrder(current, { uid: user.uid, role: 'commercial', name: user.displayName });
         }
         assertServerPaymentAllowsTransition(current, targetStatus);
+        const extra =
+          body?.extraUpdates && typeof body.extraUpdates === 'object'
+            ? (body.extraUpdates as Record<string, unknown>)
+            : {};
+        const updates: Record<string, any> = {
+          status: targetStatus,
+          ...(typeof body?.reason === 'string' && body.reason.trim()
+            ? { statusChangeReason: body.reason.trim() }
+            : {}),
+          ...(typeof body?.actualReceiptDate === 'string' && body.actualReceiptDate.trim()
+            ? { deliveredAt: current.deliveredAt || body.actualReceiptDate.trim() }
+            : {}),
+          ...(body?.receipt && typeof body.receipt === 'object' ? { receipt: body.receipt } : {}),
+          ...(body?.leadTime && typeof body.leadTime === 'object' ? { leadTime: body.leadTime } : {}),
+          ...(Array.isArray(body?.shipments) ? { shipments: body.shipments } : {}),
+          ...(targetStatus === 'reception_confirmee' ? { receiptConfirmed: true } : {}),
+          ...extra,
+        };
         return {
-          updates: {
-            status: targetStatus,
-            ...(typeof body?.reason === 'string' && body.reason.trim()
-              ? { statusChangeReason: body.reason.trim() }
-              : {}),
-          },
-          changedFields: ['status'],
+          updates,
+          changedFields: Object.keys(updates),
         };
       },
     },
@@ -867,6 +1072,9 @@ export async function clientDeclarePaidOperation(
 ) {
   const expectedVersion = requireExpectedVersion(body);
   const { adminDb, serverTs } = getDbAndTs();
+  const prevOrder = await fetchOrderDoc(adminDb, orderId);
+  const previousProofUrls = collectOrderProofUrls(prevOrder);
+  const persistedProof = await normalizeAndPersistPaymentProof(orderId, body?.proof);
 
   const res = await mutateOrderWithLegacySupport(
     adminDb,
@@ -882,29 +1090,46 @@ export async function clientDeclarePaidOperation(
         if (current.paymentConfirmed || current.paymentStatus === 'paye') {
           throw new OrderValidationError('Ce dossier est déjà marqué comme payé.');
         }
+        const nowIso = new Date().toISOString();
+        const reqId = typeof body?.requestId === 'string' ? body.requestId.trim() : '';
+        const note = typeof body?.note === 'string' ? body.note.trim() : '';
+        const proof = persistedProof;
+        const existingReqs = Array.isArray(current.paymentRequests)
+          ? [...current.paymentRequests]
+          : [];
+        let matched = false;
+        const nextReqs = existingReqs.map((r: any) => {
+          const isTarget = reqId
+            ? r?.id === reqId
+            : !matched && r?.status === 'en_attente';
+          if (!isTarget) return r;
+          matched = true;
+          return {
+            ...r,
+            status: 'declare',
+            declaredAt: nowIso,
+            declaredBy: String(
+              current?.client?.name || current?.client?.company || 'Client'
+            ),
+            ...(note ? { declaredNote: note } : {}),
+            ...(proof ? { declaredProof: proof } : {}),
+          };
+        });
         return {
           updates: {
             paymentDeclared: true,
-            paymentDeclaredAt: serverTs,
+            paymentDeclaredAt: nowIso,
+            paymentStatus: 'paiement_declare',
+            paymentRequests: nextReqs,
             paymentDeclarationMethod:
               typeof body?.method === 'string' && body.method.trim() ? body.method.trim() : 'virement',
-            ...(typeof body?.note === 'string' && body.note.trim()
-              ? { paymentDeclarationNote: body.note.trim() }
-              : {}),
+            ...(note ? { paymentDeclarationNote: note } : {}),
             ...(typeof body?.reference === 'string' && body.reference.trim()
               ? { paymentDeclarationReference: body.reference.trim() }
               : {}),
-            ...(body?.proof && typeof body.proof === 'object' && typeof body.proof.url === 'string'
-              ? {
-                  paymentDeclarationProof: {
-                    url: String(body.proof.url),
-                    fileName: String(body.proof.fileName || 'justificatif'),
-                    uploadedAt: String(body.proof.uploadedAt || new Date().toISOString()),
-                  },
-                }
-              : {}),
+            ...(proof ? { paymentDeclarationProof: proof } : {}),
           },
-          changedFields: ['paymentDeclared', 'paymentDeclarationMethod'],
+          changedFields: ['paymentDeclared', 'paymentStatus', 'paymentRequests', 'paymentDeclarationMethod'],
         };
       },
     },
@@ -912,6 +1137,11 @@ export async function clientDeclarePaidOperation(
   );
 
   const order = await fetchOrderDoc(adminDb, res.orderId);
+  const currentProofUrls = collectOrderProofUrls(order);
+  const orphaned = Array.from(previousProofUrls).filter((u) => !currentProofUrls.has(u));
+  if (orphaned.length > 0) {
+    void deletePaymentProofsFromStorage(orphaned);
+  }
   return { ...res, order };
 }
 

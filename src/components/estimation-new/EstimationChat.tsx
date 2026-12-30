@@ -493,7 +493,15 @@ export function EstimationChat({
             </div>
           )}
 
-          {(estimation.messages ?? []).length === 0 ? (
+          {(() => {
+            const chatMessages = (estimation.messages ?? []).filter((msg) => {
+              const rawMsg = msg as any;
+              const txt = String(
+                msg.originalText ?? msg.content ?? rawMsg.body ?? rawMsg.text ?? '',
+              );
+              return !txt.startsWith('Paiement non confirmé :');
+            });
+            return chatMessages.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 text-center">
               <MessageSquare className="h-7 w-7 text-[var(--faint)]" />
               <p className="mt-3 text-sm font-medium text-[var(--ink)]">
@@ -506,9 +514,33 @@ export function EstimationChat({
             </div>
           ) : (
             <div className="space-y-3.5">
-              {(estimation.messages ?? []).map((msg) => {
-                const isMine = msg.senderSide === currentSide;
-                const originalText = msg.originalText ?? msg.content;
+              {chatMessages.map((msg) => {
+                const rawMsg = msg as any;
+                const senderName =
+                  msg.sender?.name || rawMsg.senderName || 'Équipe PixiaTech';
+                const senderRoleLabel =
+                  msg.sender?.roleLabel ||
+                  (rawMsg.senderRole === 'admin'
+                    ? 'Administrateur'
+                    : rawMsg.senderRole === 'commercial'
+                      ? 'Commercial'
+                      : 'Système');
+                const senderAvatar = msg.sender?.avatarUrl;
+                const senderInitials =
+                  msg.sender?.initials ||
+                  senderName
+                    .split(/\s+/)
+                    .map((p: string) => p[0] || '')
+                    .join('')
+                    .slice(0, 2)
+                    .toUpperCase() ||
+                  'PX';
+                const msgTimestamp = msg.timestamp || rawMsg.createdAt || new Date().toISOString();
+                const isMine = msg.senderSide
+                  ? msg.senderSide === currentSide
+                  : currentSide === 'internal' &&
+                    (rawMsg.senderRole === 'admin' || rawMsg.senderRole === 'commercial');
+                const originalText = msg.originalText ?? msg.content ?? rawMsg.body ?? rawMsg.text ?? '';
                 const hasTranslation =
                   msg.translationStatus === 'translated' &&
                   Boolean(msg.translatedText && msg.translatedText.trim());
@@ -539,14 +571,14 @@ export function EstimationChat({
                   >
                     <div className="mb-1 flex items-center gap-1.5 text-[11px] text-[var(--muted)]">
                       <UserAvatar
-                        name={msg.sender.name}
-                        src={msg.sender.avatarUrl}
-                        initials={msg.sender.initials}
+                        name={senderName}
+                        src={senderAvatar}
+                        initials={senderInitials}
                         size="xs"
                       />
-                      <span className="font-medium text-[var(--ink-soft)]">{msg.sender.name}</span>
+                      <span className="font-medium text-[var(--ink-soft)]">{senderName}</span>
                       <span aria-hidden="true">·</span>
-                      <span className="tabular-nums">{formatDateTime(msg.timestamp)}</span>
+                      <span className="tabular-nums">{formatDateTime(msgTimestamp)}</span>
                     </div>
                     <div
                       className={`max-w-[85%] rounded-xl px-3.5 py-2.5 text-sm leading-relaxed ${
@@ -578,7 +610,7 @@ export function EstimationChat({
                         isMine ? 'justify-end' : 'justify-start'
                       }`}
                     >
-                      <span>{msg.sender.roleLabel}</span>
+                      <span>{senderRoleLabel}</span>
                       {hasTranslation && (
                         <>
                           <span aria-hidden="true">·</span>
@@ -616,7 +648,8 @@ export function EstimationChat({
                 );
               })}
             </div>
-          )}
+          );
+          })()}
           <div ref={bottomRef} />
         </div>
       )}

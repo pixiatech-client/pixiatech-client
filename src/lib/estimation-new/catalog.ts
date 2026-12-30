@@ -39,6 +39,64 @@ export function setRealCatalogProducts(products: CatalogProduct[]): void {
 export function setRealSuppliers(suppliers: Supplier[]): void {
   SUPPLIERS.splice(0, SUPPLIERS.length, ...suppliers);
 }
+
+/**
+ * Resolves a product image dynamically from the live `PRODUCT_CATALOG`
+ * (populated asynchronously after mount via `setRealCatalogProducts`).
+ */
+export function findCatalogProductImage(line: {
+  id?: string;
+  reference?: string;
+  name?: string;
+}): string | undefined {
+  const ref = String(line.reference || '').trim();
+  const id = String(line.id || '').trim();
+  const name = String(line.name || '').trim().toLowerCase();
+  const match = PRODUCT_CATALOG.find(
+    (item) =>
+      (ref && item.reference === ref) ||
+      (id && item.reference === id) ||
+      (name && item.name.trim().toLowerCase() === name),
+  );
+  return match?.imageUrl;
+}
+
+const NEXT_IMAGE_ALLOWED_HOSTS = new Set([
+  'firebasestorage.googleapis.com',
+  'storage.googleapis.com',
+  'pixiatech.com',
+  'i.postimg.cc',
+  'images.unsplash.com',
+]);
+
+/**
+ * Returns lightweight thumbnail and full-size preview URLs using Next.js image optimization
+ * for supported local/remote hosts, falling back to the raw URL otherwise.
+ */
+export function getProductImageVariants(rawUrl?: string | null): {
+  thumbUrl: string;
+  fullUrl: string;
+} | null {
+  const clean = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!clean) return null;
+  if (clean.startsWith('data:') || clean.startsWith('blob:') || clean.startsWith('/_next/image')) {
+    return { thumbUrl: clean, fullUrl: clean };
+  }
+  let optimizable = clean.startsWith('/') && !clean.startsWith('//');
+  if (!optimizable && clean.startsWith('https://')) {
+    try {
+      const host = new URL(clean).hostname.toLowerCase();
+      optimizable = NEXT_IMAGE_ALLOWED_HOSTS.has(host);
+    } catch {
+      optimizable = false;
+    }
+  }
+  if (!optimizable) return { thumbUrl: clean, fullUrl: clean };
+  return {
+    thumbUrl: `/_next/image?url=${encodeURIComponent(clean)}&w=128&q=75`,
+    fullUrl: `/_next/image?url=${encodeURIComponent(clean)}&w=1200&q=75`,
+  };
+}
 export const ACTORS: Record<string, ActorProfile> = {
   admin: {
     id: 'admin',
@@ -52,8 +110,19 @@ export const ACTORS: Record<string, ActorProfile> = {
 };
 export const SALES_REP_PROFILES: ActorProfile[] = [];
 
-export function getSalesRepByName(_name?: string | null): ActorProfile | undefined {
-  return undefined;
+export function setRealSalesReps(reps: ActorProfile[]): void {
+  SALES_REP_PROFILES.splice(0, SALES_REP_PROFILES.length, ...reps);
+}
+
+export function getSalesRepByName(name?: string | null): ActorProfile | undefined {
+  const clean = typeof name === 'string' ? name.trim().toLowerCase() : '';
+  if (!clean) return undefined;
+  return SALES_REP_PROFILES.find(
+    (rep) =>
+      rep.name.trim().toLowerCase() === clean ||
+      rep.email.trim().toLowerCase() === clean ||
+      rep.id === name,
+  );
 }
 
 export function makeCustomerActor(customer: Customer): ActorProfile {

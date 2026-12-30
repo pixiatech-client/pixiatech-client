@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { encrypt } from '@/lib/auth';
 import { AuthError, requireSession, type AuthUser } from '@/lib/auth-guards';
 import { getFirebaseAdmin } from '@/lib/firebase-admin';
@@ -8,6 +8,7 @@ import {
   isTransitaireRole,
 } from '@/lib/estimation-new/transitaire-service';
 import { createDefaultChecklistTemplates } from '@/lib/estimation-new/shared/checklist';
+import { createDefaultSharePermissionsConfig } from '@/lib/estimation-new/shared/permissions';
 import {
   EMAIL_TEMPLATE_MAP,
   normalizeEmailTemplatesConfig,
@@ -18,6 +19,7 @@ import {
   deduplicateRecords,
   mapLegacyRecordToEstimation,
   mapProductToCatalog,
+  normalizeOrderMode,
   sanitizeCatalogProductForRole,
   sanitizeRecordForPartner,
 } from '@/lib/estimation-new/real-data-adapter';
@@ -28,10 +30,21 @@ import {
   mutateOrderTransactionally,
 } from '@/lib/estimation-new/server/order-transaction-engine';
 import {
+  requestDeliveryCodeOnDb,
+  resetDeliveryCodeOnDb,
+  verifyDeliveryCodeOnDb,
+} from '@/lib/estimation-new/server/delivery-code-service';
+import {
   ensureCustomersForOrders,
   ensureOrderMaterializedForMutation,
   resolveCustomerAccessStatus,
 } from '@/lib/estimation-new/server/customer-attachment-service';
+import { loadDashboardOrders } from '@/lib/estimation-new/server/orders-loader';
+import {
+  collectOrderProofUrls,
+  deletePaymentProofsFromStorage,
+  normalizeAndPersistPaymentProof,
+} from '@/lib/estimation-new/server/payment-proof-storage';
 import { getSmtpConfig } from '@/lib/site-web/firestore';
 import { getTransporter } from '@/lib/site-web/transport';
 
@@ -113,6 +126,19 @@ function sanitizeOrderForSupplier(id: string, raw: Record<string, any>) {
   delete copy.totalQuote;
   return copy;
 }
+
+const PRODUCT_IMG_CACHE_TTL_MS = 60_000;
+let _productImgCache: { map: Map<string, string>; ts: number } | null = null;
+const REF_CACHE_TTL_MS = 20_000;
+let _refStaticCache: {
+  suppliers: Array<{ id: string; name: string; city: string; email?: string; avatarUrl?: string }>;
+  forwarders: Array<{ id: string; name: string; city: string; email?: string; avatarUrl?: string }>;
+  commercials: Array<{ id: string; name: string; email?: string; avatarUrl?: string }>;
+  products: any[];
+  productSpecs: Record<string, Array<{ label: string; value: string; unit?: string }>>;
+  pricingSettings: any;
+  ts: number;
+} | null = null;
 
 async function handleRequest(
   req: NextRequest,
@@ -339,68 +365,109 @@ async function handleRequest(
     // 1. Reference data (strictly read-only from users, products, product_specs, settings/main, and customers collections)
     if (path === 'reference' && method === 'GET') {
       const isInternalCommercialOrAdmin = role === 'admin' || role === 'commercial';
+      const hasFreshStatic =
+        isInternalCommercialOrAdmin &&
+        _refStaticCache &&
+        Date.now() - _refStaticCache.ts < REF_CACHE_TTL_MS;
+
       const [usersSnap, productsSnap, customersSnap, specsSnap, settingsMainSnap] = await Promise.all([
-        adminDb.collection('users').where('status', '==', 'approved').get(),
-        adminDb.collection('products').limit(200).get(),
+        hasFreshStatic
+          ? Promise.resolve(null)
+          : adminDb.collection('users').where('status', '==', 'approved').get(),
+        hasFreshStatic ? Promise.resolve(null) : adminDb.collection('products').limit(200).get(),
         isInternalCommercialOrAdmin
           ? adminDb.collection('customers').limit(300).get()
           : Promise.resolve(null),
-        adminDb.collection('product_specs').limit(300).get(),
-        isInternalCommercialOrAdmin
-          ? adminDb.collection('settings').doc('main').get()
-          : Promise.resolve(null),
+        hasFreshStatic
+          ? Promise.resolve(null)
+          : adminDb.collection('product_specs').limit(300).get(),
+        hasFreshStatic || !isInternalCommercialOrAdmin
+          ? Promise.resolve(null)
+          : adminDb.collection('settings').doc('main').get(),
       ]);
 
-      const suppliers: Array<{ id: string; name: string; city: string; email?: string }> = [];
-      const forwarders: Array<{ id: string; name: string; city: string; email?: string }> = [];
+      let suppliers = hasFreshStatic ? _refStaticCache!.suppliers : [];
+      let forwarders = hasFreshStatic ? _refStaticCache!.forwarders : [];
+      let commercials = hasFreshStatic ? _refStaticCache!.commercials : [];
+      let products = hasFreshStatic ? _refStaticCache!.products : [];
+      let productSpecs = hasFreshStatic ? _refStaticCache!.productSpecs : {};
+      let pricingSettings = hasFreshStatic ? _refStaticCache!.pricingSettings : null;
 
-      usersSnap.docs.forEach((d) => {
-        const u = d.data() || {};
-        if (u.role === 'fournisseur') {
-          suppliers.push({
-            id: d.id,
-            name: String(u.displayName || u.email || d.id),
-            city: String(u.city || ''),
-            ...(role === 'admin' || role === 'commercial' ? { email: String(u.email || '') } : {}),
-          });
-        } else if (u.role === 'transitaire') {
-          forwarders.push({
-            id: d.id,
-            name: String(u.displayName || u.email || d.id),
-            city: String(u.city || ''),
-            ...(role === 'admin' || role === 'commercial' ? { email: String(u.email || '') } : {}),
-          });
-        }
-      });
+      if (!hasFreshStatic && usersSnap && productsSnap && specsSnap) {
+        suppliers = [];
+        forwarders = [];
+        commercials = [];
 
-      const products = productsSnap.docs
-        .filter((d) => !d.data()?.isHidden)
-        .map((d) => sanitizeCatalogProductForRole(mapProductToCatalog(d.id, d.data() || {}), role));
-
-      const productSpecs: Record<string, Array<{ label: string; value: string; unit?: string }>> = {};
-      specsSnap.docs.forEach((d) => {
-        const data = d.data() || {};
-        if (Array.isArray(data.specs)) {
-          productSpecs[d.id] = data.specs.map((s: any) => ({
-            label: String(s?.label || ''),
-            value: String(s?.value || ''),
-            ...(s?.unit ? { unit: String(s.unit) } : {}),
-          }));
-        }
-      });
-
-      const settingsMain = settingsMainSnap?.exists ? settingsMainSnap.data() || {} : {};
-      const pricingSettings = isInternalCommercialOrAdmin
-        ? {
-            taxRate:
-              typeof settingsMain?.estimationFlow?.taxRate === 'number' &&
-              Number.isFinite(settingsMain.estimationFlow.taxRate)
-                ? settingsMain.estimationFlow.taxRate
-                : 20,
-            delivery: settingsMain?.delivery ?? null,
-            labor: settingsMain?.labor ?? null,
+        usersSnap.docs.forEach((d) => {
+          const u = d.data() || {};
+          const avatarUrl = typeof u.photoURL === 'string' ? u.photoURL : '';
+          if (u.role === 'fournisseur') {
+            suppliers.push({
+              id: d.id,
+              name: String(u.displayName || u.email || d.id),
+              city: String(u.city || ''),
+              ...(avatarUrl ? { avatarUrl } : {}),
+              ...(role === 'admin' || role === 'commercial' ? { email: String(u.email || '') } : {}),
+            });
+          } else if (u.role === 'transitaire') {
+            forwarders.push({
+              id: d.id,
+              name: String(u.displayName || u.email || d.id),
+              city: String(u.city || ''),
+              ...(avatarUrl ? { avatarUrl } : {}),
+              ...(role === 'admin' || role === 'commercial' ? { email: String(u.email || '') } : {}),
+            });
+          } else if (u.role === 'commercial') {
+            commercials.push({
+              id: d.id,
+              name: String(u.displayName || u.email || d.id),
+              ...(avatarUrl ? { avatarUrl } : {}),
+              ...(role === 'admin' || role === 'commercial' ? { email: String(u.email || '') } : {}),
+            });
           }
-        : null;
+        });
+
+        products = productsSnap.docs
+          .filter((d) => !d.data()?.isHidden)
+          .map((d) => sanitizeCatalogProductForRole(mapProductToCatalog(d.id, d.data() || {}), role));
+
+        productSpecs = {};
+        specsSnap.docs.forEach((d) => {
+          const data = d.data() || {};
+          if (Array.isArray(data.specs)) {
+            productSpecs[d.id] = data.specs.map((s: any) => ({
+              label: String(s?.label || ''),
+              value: String(s?.value || ''),
+              ...(s?.unit ? { unit: String(s.unit) } : {}),
+            }));
+          }
+        });
+
+        const settingsMain = settingsMainSnap?.exists ? settingsMainSnap.data() || {} : {};
+        pricingSettings = isInternalCommercialOrAdmin
+          ? {
+              taxRate:
+                typeof settingsMain?.estimationFlow?.taxRate === 'number' &&
+                Number.isFinite(settingsMain.estimationFlow.taxRate)
+                  ? settingsMain.estimationFlow.taxRate
+                  : 20,
+              delivery: settingsMain?.delivery ?? null,
+              labor: settingsMain?.labor ?? null,
+            }
+          : null;
+
+        if (isInternalCommercialOrAdmin) {
+          _refStaticCache = {
+            suppliers,
+            forwarders,
+            commercials,
+            products,
+            productSpecs,
+            pricingSettings,
+            ts: Date.now(),
+          };
+        }
+      }
 
       const clients =
         customersSnap && isInternalCommercialOrAdmin
@@ -433,6 +500,7 @@ async function handleRequest(
       return NextResponse.json({
         suppliers: isInternalCommercialOrAdmin ? suppliers : [],
         forwarders: isInternalCommercialOrAdmin ? forwarders : [],
+        commercials: isInternalCommercialOrAdmin ? commercials : [],
         products,
         productSpecs,
         pricingSettings,
@@ -442,85 +510,8 @@ async function handleRequest(
 
     // 2. Orders list (read-only across estimation_new_orders + quotes + sale_orders + rental_orders)
     if (path === 'orders' && method === 'GET') {
-      const newCol = adminDb.collection(ESTIMATION_NEW_ORDERS_COLLECTION);
-
-      if (role === 'transitaire') {
-        const [newSnap, saleSnap, rentalSnap, quotesSnap] = await Promise.all([
-          newCol.where('forwarderId', '==', user.uid).limit(100).get(),
-          adminDb.collection('sale_orders').where('forwarderId', '==', user.uid).limit(100).get(),
-          adminDb.collection('rental_orders').where('forwarderId', '==', user.uid).limit(100).get(),
-          adminDb.collection('quotes').where('forwarderId', '==', user.uid).limit(100).get(),
-        ]);
-        const combined = deduplicateRecords([
-          ...newSnap.docs.map((d) => ({
-            id: d.id,
-            sourceCollection: ESTIMATION_NEW_ORDERS_COLLECTION,
-            ...(d.data() || {}),
-          })),
-          ...saleSnap.docs.map((d) => mapLegacyRecordToEstimation('sale_orders', d.id, d.data() || {})),
-          ...rentalSnap.docs.map((d) => mapLegacyRecordToEstimation('rental_orders', d.id, d.data() || {})),
-          ...quotesSnap.docs.map((d) => mapLegacyRecordToEstimation('quotes', d.id, d.data() || {})),
-        ]).filter((r) => Boolean(r.forwarderId) && r.forwarderId === user.uid);
-        return NextResponse.json({
-          orders: combined.map((r) => sanitizeRecordForPartner(r, 'transitaire')),
-        });
-      }
-
-      if (role === 'fournisseur') {
-        const [newSnap, saleSnap, rentalSnap, quotesSnap] = await Promise.all([
-          newCol.where('supplierId', '==', user.uid).limit(100).get(),
-          adminDb.collection('sale_orders').where('supplierId', '==', user.uid).limit(100).get(),
-          adminDb.collection('rental_orders').where('supplierId', '==', user.uid).limit(100).get(),
-          adminDb.collection('quotes').where('supplierId', '==', user.uid).limit(100).get(),
-        ]);
-        const combined = deduplicateRecords([
-          ...newSnap.docs.map((d) => ({
-            id: d.id,
-            sourceCollection: ESTIMATION_NEW_ORDERS_COLLECTION,
-            ...(d.data() || {}),
-          })),
-          ...saleSnap.docs.map((d) => mapLegacyRecordToEstimation('sale_orders', d.id, d.data() || {})),
-          ...rentalSnap.docs.map((d) => mapLegacyRecordToEstimation('rental_orders', d.id, d.data() || {})),
-          ...quotesSnap.docs.map((d) => mapLegacyRecordToEstimation('quotes', d.id, d.data() || {})),
-        ]).filter((r) => Boolean(r.supplierId) && r.supplierId === user.uid);
-        return NextResponse.json({
-          orders: combined.map((r) => sanitizeRecordForPartner(r, 'fournisseur')),
-        });
-      }
-
-      // Admin & Commercial: read all real collections in read-only mode
-      const [newSnap, quotesSnap, saleSnap, rentalSnap] = await Promise.all([
-        newCol.limit(200).get(),
-        adminDb.collection('quotes').limit(200).get(),
-        adminDb.collection('sale_orders').limit(200).get(),
-        adminDb.collection('rental_orders').limit(200).get(),
-      ]);
-
-      const combined = deduplicateRecords([
-        ...newSnap.docs.map((d) => ({
-          id: d.id,
-          sourceCollection: ESTIMATION_NEW_ORDERS_COLLECTION,
-          ...(d.data() || {}),
-        })),
-        ...saleSnap.docs.map((d) => mapLegacyRecordToEstimation('sale_orders', d.id, d.data() || {})),
-        ...rentalSnap.docs.map((d) => mapLegacyRecordToEstimation('rental_orders', d.id, d.data() || {})),
-        ...quotesSnap.docs.map((d) => mapLegacyRecordToEstimation('quotes', d.id, d.data() || {})),
-      ])
-        .filter((r) => {
-          if (role !== 'commercial') return true;
-          return (
-            (typeof r.assignedSalesUid === 'string' && r.assignedSalesUid === user.uid) ||
-            isOrderVisibleToCommercial(r, user.displayName)
-          );
-        })
-        .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
-
-      const attachedOrders = await ensureCustomersForOrders(
-        adminDb,
-        combined,
-        FieldValue.serverTimestamp()
-      );
-      return NextResponse.json({ orders: attachedOrders });
+      const orders = await loadDashboardOrders(user, role);
+      return NextResponse.json({ orders });
     }
 
     if (path === 'orders/sync' && (method === 'POST' || method === 'PUT')) {
@@ -574,6 +565,36 @@ async function handleRequest(
       }
       const snap = await newCol.limit(200).get();
       return NextResponse.json({ role, total: snap.size });
+    }
+
+    if (path === 'settings/undo-history') {
+      if (role !== 'admin' && role !== 'commercial') {
+        return jsonError('Accès refusé.', 403);
+      }
+      const docRef = adminDb.collection('estimation_new_settings').doc('undo_history');
+      if (method === 'GET') {
+        const snap = await docRef.get();
+        const data = snap.exists ? snap.data() || {} : {};
+        return NextResponse.json({
+          undoStack: Array.isArray(data.undoStack) ? data.undoStack : [],
+          redoStack: Array.isArray(data.redoStack) ? data.redoStack : [],
+        });
+      }
+      if (method === 'POST') {
+        const body = await req.json().catch(() => ({}));
+        const undoStack = Array.isArray(body?.undoStack) ? body.undoStack.slice(0, 20) : [];
+        const redoStack = Array.isArray(body?.redoStack) ? body.redoStack.slice(0, 20) : [];
+        await docRef.set(
+          {
+            undoStack,
+            redoStack,
+            updatedAt: FieldValue.serverTimestamp(),
+            updatedBy: user.uid,
+          },
+          { merge: true }
+        );
+        return NextResponse.json({ ok: true });
+      }
     }
 
     const historyMatch = path.match(/^orders\/([^/]+)\/history$/);
@@ -743,9 +764,38 @@ async function handleRequest(
             try {
               const refLabel = String(existingData.orderNumber || existingData.number || orderId);
               const origin = resolvePublicOrigin(req);
-              const fullLink = paymentUrl.startsWith('http')
+              let customerToken =
+                typeof existingData.customerProvisionalToken === 'string'
+                  ? existingData.customerProvisionalToken.trim()
+                  : '';
+              if (!customerToken && existingData.customerId) {
+                const custRef = adminDb.collection('customers').doc(String(existingData.customerId));
+                const custSnap = await custRef.get();
+                if (custSnap.exists) {
+                  const cData = custSnap.data() || {};
+                  customerToken =
+                    typeof cData.provisionalToken === 'string' ? cData.provisionalToken.trim() : '';
+                  if (!customerToken) {
+                    customerToken = `tok-${randomBytes(12).toString('hex')}`;
+                    await custRef.set(
+                      {
+                        provisionalToken: customerToken,
+                        updatedAtIso: new Date().toISOString(),
+                        updatedAt: FieldValue.serverTimestamp(),
+                      },
+                      { merge: true }
+                    );
+                  }
+                }
+              }
+              const nextTarget = paymentUrl.startsWith('/mon-compte')
                 ? paymentUrl
-                : `${origin}${paymentUrl.startsWith('/') ? '' : '/'}${paymentUrl}`;
+                : '/mon-compte?tab=orders';
+              const fullLink = customerToken
+                ? `${origin}/api/estimation-new/client/access?token=${encodeURIComponent(customerToken)}&next=${encodeURIComponent(nextTarget)}`
+                : paymentUrl.startsWith('http')
+                  ? paymentUrl
+                  : `${origin}${paymentUrl.startsWith('/') ? '' : '/'}${paymentUrl}`;
               const formattedAmount = Number.isFinite(amountTTC)
                 ? `${amountTTC.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} € TTC`
                 : '0,00 € TTC';
@@ -810,7 +860,7 @@ async function handleRequest(
 
     // 3c. Secondary unitary order actions (transactional + audit)
     const orderActionMatch = path.match(
-      /^orders\/([^/]+)\/(balance-request|deliver-anyway|delivery-code\/request|delivery-code\/verify|arrival-issue|commercial-read|transmit|permissions|launch-delivery|declare-payment|payment-status|payment-not-received|transfer-request|transfer-decision|rental-extension|risk-approval\/request|risk-approval\/decide)$/
+      /^orders\/([^/]+)\/(balance-request|deliver-anyway|delivery-code\/request|delivery-code\/verify|delivery-code\/reset|arrival-issue|commercial-read|transmit|permissions|launch-delivery|declare-payment|payment-status|payment-not-received|transfer-request|transfer-decision|rental-extension|risk-approval\/request|risk-approval\/decide)$/
     );
     if (orderActionMatch && (method === 'POST' || method === 'PATCH')) {
       const orderId = decodeURIComponent(orderActionMatch[1]);
@@ -841,6 +891,145 @@ async function handleRequest(
         }
         return NextResponse.json({ ok: true });
       }
+
+      if (subAction === 'delivery-code/request') {
+        const { order, otpCode } = await requestDeliveryCodeOnDb({
+          adminDb,
+          serverTs: FieldValue.serverTimestamp(),
+          orderId,
+          actor: { uid: user.uid, role, name: user.displayName },
+        });
+
+        let recipientEmail = String(order.client?.email || order.customerEmail || '').trim();
+        let clientName = String(order.client?.name || order.client?.company || 'Client').trim();
+        let provisionalToken = '';
+        if (order.customerId) {
+          try {
+            const custSnap = await adminDb.collection('customers').doc(String(order.customerId)).get();
+            if (custSnap.exists) {
+              const cd = custSnap.data() || {};
+              if (!recipientEmail && typeof cd.email === 'string') recipientEmail = cd.email.trim();
+              if ((!clientName || clientName === 'Client') && typeof cd.displayName === 'string') {
+                clientName = cd.displayName.trim();
+              }
+              if (typeof cd.provisionalToken === 'string') provisionalToken = cd.provisionalToken;
+            }
+          } catch {
+            // Ignore customer lookup fallback failure
+          }
+        }
+        let emailSent = false;
+        if (recipientEmail && otpCode) {
+          try {
+            const smtpConfig = await getSmtpConfig();
+            if (smtpConfig.enabled && smtpConfig.host && smtpConfig.user) {
+              const transporter = getTransporter(smtpConfig);
+              if (transporter) {
+                const orderRef = String(order.orderNumber || order.number || order.id);
+                const origin = resolvePublicOrigin(req);
+                const portalUrl = provisionalToken
+                  ? `${origin}/mon-compte?acces=${encodeURIComponent(provisionalToken)}`
+                  : `${origin}/mon-compte`;
+                const textBody = [
+                  `Bonjour ${clientName},`,
+                  '',
+                  `Voici votre code personnel à 6 chiffres pour confirmer la livraison de votre commande ${orderRef} (valable 15 minutes) :`,
+                  '',
+                  `Code de confirmation : ${otpCode}`,
+                  '',
+                  `Ce code est strictement personnel et invalide tout code précédent. Saisissez-le dans votre espace client pour valider la réception de votre commande.`,
+                  '',
+                  `Accéder à mon espace client : ${portalUrl}`,
+                ].join('\n');
+                const otpHtml = `
+                  <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:#09090b; color:#f4f4f5; padding:32px 20px;">
+                    <div style="max-width:520px; margin:0 auto; background:#111216; border:1px solid rgba(255,255,255,0.1); border-radius:18px; padding:28px;">
+                      <p style="margin:0 0 8px; font-size:12px; letter-spacing:0.08em; text-transform:uppercase; color:#fb923c; font-weight:700;">PixiaTech · Confirmation de livraison</p>
+                      <h2 style="margin:0 0 14px; font-size:20px; color:#ffffff;">Bonjour ${clientName},</h2>
+                      <p style="margin:0 0 20px; font-size:14px; line-height:1.6; color:#d4d4d8;">
+                        Voici votre code personnel à 6 chiffres pour confirmer la livraison de votre commande <strong>${orderRef}</strong> (valable <strong>15 minutes</strong>) :
+                      </p>
+                      <div style="text-align:center; margin:24px 0;">
+                        <div style="display:inline-block; padding:18px 30px; border-radius:14px; border:2px solid #f59e0b; background:#18181b; font-family:'Courier New', Courier, monospace; font-size:32px; font-weight:700; letter-spacing:10px; color:#ffffff; user-select:all; -webkit-user-select:all;">
+                          ${otpCode}
+                        </div>
+                        <p style="margin:10px 0 0; font-size:12px; color:#a1a1aa;">Sélectionnez ou double-cliquez sur le code ci-dessus pour le copier. Tout code précédent est immédiatement annulé.</p>
+                      </div>
+                      <p style="margin:0 0 22px; font-size:13px; line-height:1.5; color:#a1a1aa;">
+                        Ce code est strictement personnel et n’est jamais visible par nos équipes avant validation.
+                      </p>
+                      <div style="text-align:center;">
+                        <a href="${portalUrl}" style="display:inline-block; padding:12px 24px; border-radius:9999px; background:#f59e0b; color:#09090b; font-weight:700; font-size:13px; text-decoration:none;">Confirmer ma livraison</a>
+                      </div>
+                    </div>
+                  </div>
+                `;
+                await transporter.sendMail({
+                  from: smtpConfig.fromEmail || smtpConfig.user,
+                  to: recipientEmail,
+                  subject: `Code de confirmation de livraison (${otpCode}) — ${orderRef}`,
+                  text: textBody,
+                  html: otpHtml,
+                });
+                emailSent = true;
+              }
+            }
+          } catch {
+            emailSent = false;
+          }
+        }
+        const safeOrder = { ...order };
+        delete safeOrder.deliveryCode;
+        delete safeOrder.deliveryCodeHash;
+        return NextResponse.json({
+          order: safeOrder,
+          sentChannels: emailSent ? ['email', 'sms', 'app'] : ['sms', 'app'],
+          emailSent,
+          sentAt: new Date().toISOString(),
+        });
+      }
+
+      if (subAction === 'delivery-code/verify') {
+        const code = typeof body?.code === 'string' ? body.code.replace(/\D/g, '').slice(0, 6) : '';
+        const method = body?.method === 'offline_code' ? 'offline_code' : 'client_code';
+        const result = await verifyDeliveryCodeOnDb({
+          adminDb,
+          serverTs: FieldValue.serverTimestamp(),
+          orderId,
+          code,
+          method,
+          actor: { uid: user.uid, role, name: user.displayName },
+        });
+        const safeOrder = { ...result.order };
+        delete safeOrder.deliveryCode;
+        delete safeOrder.deliveryCodeHash;
+        return NextResponse.json({
+          ok: result.ok,
+          order: safeOrder,
+          status: result.status,
+          attemptsRemaining: result.attemptsRemaining,
+          ...(result.error ? { error: result.error } : {}),
+        });
+      }
+
+      if (subAction === 'delivery-code/reset') {
+        const { order } = await resetDeliveryCodeOnDb({
+          adminDb,
+          serverTs: FieldValue.serverTimestamp(),
+          orderId,
+          actor: { uid: user.uid, role, name: user.displayName },
+        });
+        const safeOrder = { ...order };
+        delete safeOrder.deliveryCode;
+        delete safeOrder.deliveryCodeHash;
+        return NextResponse.json({ ok: true, order: safeOrder });
+      }
+
+      const persistedProof =
+        subAction === 'declare-payment'
+          ? await normalizeAndPersistPaymentProof(orderId, body?.proof)
+          : undefined;
+      const previousProofUrls = collectOrderProofUrls(existingData);
 
       const result = await mutateOrderTransactionally(
         adminDb,
@@ -877,21 +1066,95 @@ async function handleRequest(
               };
             }
             if (subAction === 'delivery-code/request') {
-              const code = String(Math.floor(100000 + Math.random() * 900000));
+              if (current.deliveryProof?.verified || current.deliveryProof?.status === 'confirmed') {
+                throw new AuthError('Le code de livraison a déjà été validé pour cette commande.', 400);
+              }
+              const code = String(randomInt(100000, 1000000));
+              const nowIso = new Date().toISOString();
               return {
-                updates: { deliveryCode: code, deliveryCodeSentAt: FieldValue.serverTimestamp(), deliveryCodeAttempts: 0 },
-                changedFields: ['deliveryCodeSentAt'],
+                updates: {
+                  ...(current.status === 'archive' ? { status: 'livraison_client' } : {}),
+                  deliveryCode: code,
+                  deliveryCodeSentAt: FieldValue.serverTimestamp(),
+                  deliveryCodeAttempts: 0,
+                  deliveryProof: {
+                    ...(current.deliveryProof || {}),
+                    status: 'to_verify',
+                    verified: false,
+                    codeSentAt: nowIso,
+                    sentChannels: ['email', 'app'],
+                    attempts: 0,
+                    maxAttempts: 3,
+                    locked: false,
+                  },
+                },
+                changedFields: [
+                  ...(current.status === 'archive' ? ['status'] : []),
+                  'deliveryCodeSentAt',
+                  'deliveryProof',
+                ],
               };
             }
             if (subAction === 'delivery-code/verify') {
               const code = typeof body?.code === 'string' ? body.code.replace(/\D/g, '').slice(0, 6) : '';
               if (code.length !== 6) throw new AuthError('Code à 6 chiffres requis.', 400);
               const matched = Boolean(current.deliveryCode && code === String(current.deliveryCode));
+              const nowIso = new Date().toISOString();
+              const nextAttempts = (Number(current.deliveryCodeAttempts) || 0) + 1;
               return {
                 updates: matched
-                  ? { status: 'reception_confirmee', receiptConfirmed: true, deliveryCodeVerifiedAt: FieldValue.serverTimestamp() }
-                  : { deliveryCodeAttempts: (Number(current.deliveryCodeAttempts) || 0) + 1 },
-                changedFields: matched ? ['status', 'receiptConfirmed'] : ['deliveryCodeAttempts'],
+                  ? {
+                      receiptConfirmed: true,
+                      deliveryCodeVerifiedAt: FieldValue.serverTimestamp(),
+                      deliveryProof: {
+                        ...(current.deliveryProof || {}),
+                        status: 'confirmed',
+                        verified: true,
+                        verifiedCode: code,
+                        verifiedAt: nowIso,
+                        verificationMethod: 'client_code',
+                        locked: false,
+                      },
+                    }
+                  : {
+                      deliveryCodeAttempts: nextAttempts,
+                      deliveryProof: {
+                        ...(current.deliveryProof || {}),
+                        status: 'to_verify',
+                        verified: false,
+                        attempts: nextAttempts,
+                        maxAttempts: 3,
+                        locked: nextAttempts >= 3,
+                      },
+                    },
+                changedFields: matched
+                  ? ['receiptConfirmed', 'deliveryProof']
+                  : ['deliveryCodeAttempts', 'deliveryProof'],
+              };
+            }
+            if (subAction === 'delivery-code/reset') {
+              if (role !== 'admin' && role !== 'commercial') {
+                throw new AuthError('Action réservée à l’administrateur ou au commercial.', 403);
+              }
+              return {
+                updates: {
+                  deliveryCode: null,
+                  deliveryCodeSentAt: null,
+                  deliveryCodeVerifiedAt: null,
+                  deliveryCodeAttempts: 0,
+                  deliveryCodeLocked: false,
+                  receiptConfirmed: false,
+                  deliveryProof: null,
+                },
+                changedFields: [
+                  'deliveryCode',
+                  'deliveryCodeSentAt',
+                  'deliveryCodeVerifiedAt',
+                  'deliveryCodeAttempts',
+                  'deliveryCodeLocked',
+                  'receiptConfirmed',
+                  'deliveryProof',
+                ],
               };
             }
             if (subAction === 'arrival-issue') {
@@ -907,11 +1170,50 @@ async function handleRequest(
             }
             if (subAction === 'transmit') {
               assertServerPaymentAllowsTransition(current, 'fournisseur');
+              const nowIso = new Date().toISOString();
+              const existingOrderNum =
+                typeof current.orderNumber === 'string' ? current.orderNumber.trim() : '';
+              const derivedOrderNumber = existingOrderNum
+                ? existingOrderNum
+                : `CMD-${String(current.number || orderId).replace(/^EST-/i, '')}`;
+              const nextPerms = {
+                ...(current.sharePermissions || {}),
+                ...(body?.supplierPermissions ? { supplier: body.supplierPermissions } : {}),
+                ...(body?.forwarderPermissions ? { forwarder: body.forwarderPermissions } : {}),
+                ...(body?.destination ? { destination: body.destination } : {}),
+              };
+              const updates: Record<string, any> = {
+                status: 'fournisseur',
+                supplierStatus: current.supplierStatus || 'a_preparer',
+                orderNumber: derivedOrderNumber,
+                orderCreatedAt: current.orderCreatedAt || nowIso,
+                sharePermissions: nextPerms,
+                ...(body?.destination ? { deliveryDestination: body.destination } : {}),
+                ...(body?.sendToSupplier && body?.supplierId
+                  ? {
+                      supplierId: String(body.supplierId),
+                      ...(body?.supplierName ? { supplierName: String(body.supplierName) } : {}),
+                    }
+                  : {}),
+                ...(body?.sendToForwarder && body?.forwarderId
+                  ? { forwarderId: String(body.forwarderId) }
+                  : {}),
+                ...(typeof body?.note === 'string' && body.note.trim()
+                  ? { supplierInstructions: body.note.trim() }
+                  : {}),
+              };
+              return {
+                updates,
+                changedFields: Object.keys(updates),
+              };
             }
-            if (subAction === 'payment-status' || subAction === 'payment-not-received' || subAction === 'transfer-decision' || subAction === 'risk-approval/decide') {
+            if (subAction === 'payment-status' || subAction === 'transfer-decision' || subAction === 'risk-approval/decide') {
               if (role !== 'admin') {
                 throw new AuthError('Action réservée à l’administrateur.', 403);
               }
+            }
+            if (subAction === 'payment-not-received' && role !== 'admin' && role !== 'commercial') {
+              throw new AuthError('Action réservée à l’administrateur ou au commercial.', 403);
             }
             if (subAction === 'risk-approval/request') {
               return {
@@ -979,6 +1281,129 @@ async function handleRequest(
                 changedFields: ['rentalExtensions'],
               };
             }
+            if (subAction === 'declare-payment') {
+              const nowIso = new Date().toISOString();
+              const reqId = typeof body?.requestId === 'string' ? body.requestId.trim() : '';
+              const note = typeof body?.note === 'string' ? body.note.trim() : '';
+              const proof = persistedProof;
+
+              const existingReqs = Array.isArray(current.paymentRequests)
+                ? [...current.paymentRequests]
+                : [];
+              let matched = false;
+              const nextReqs = existingReqs.map((r: any) => {
+                const isTarget = reqId
+                  ? r?.id === reqId
+                  : !matched && r?.status === 'en_attente';
+                if (!isTarget) return r;
+                matched = true;
+                return {
+                  ...r,
+                  status: 'declare',
+                  declaredAt: nowIso,
+                  declaredBy:
+                    String(
+                      current?.client?.name ||
+                        current?.client?.company ||
+                        user.displayName ||
+                        'Client'
+                    ),
+                  ...(note ? { declaredNote: note } : {}),
+                  ...(proof ? { declaredProof: proof } : {}),
+                };
+              });
+
+              return {
+                updates: {
+                  paymentDeclared: true,
+                  paymentDeclaredAt: nowIso,
+                  paymentStatus: 'paiement_declare',
+                  paymentRequests: nextReqs,
+                  ...(note ? { paymentDeclarationNote: note } : {}),
+                  ...(proof ? { paymentDeclarationProof: proof } : {}),
+                },
+                changedFields: [
+                  'paymentDeclared',
+                  'paymentStatus',
+                  'paymentRequests',
+                ],
+              };
+            }
+            if (subAction === 'payment-status') {
+              const nowIso = new Date().toISOString();
+              const nextGroupStatus = typeof body?.nextStatus === 'string' ? body.nextStatus : 'en_attente';
+              const reason = typeof body?.reason === 'string' ? body.reason.trim() : '';
+              const mappedStatus =
+                nextGroupStatus === 'paye'
+                  ? 'paye'
+                  : nextGroupStatus === 'paiement_declare'
+                    ? 'paiement_declare'
+                    : nextGroupStatus === 'acompte_verse'
+                      ? 'partiellement_paye'
+                      : 'en_attente';
+              const existingReqs = Array.isArray(current.paymentRequests)
+                ? [...current.paymentRequests]
+                : [];
+              const nextReqs =
+                mappedStatus === 'en_attente'
+                  ? existingReqs.map((r: any) => {
+                      if (r?.status !== 'declare') return r;
+                      const { declaredAt: _da, declaredBy: _db, declaredNote: _dn, declaredProof: _dp, ...rest } = r;
+                      return {
+                        ...rest,
+                        status: 'en_attente',
+                        ...(reason ? { lastRejectionReason: reason, lastRejectedAt: nowIso } : {}),
+                      };
+                    })
+                  : existingReqs;
+              return {
+                updates: {
+                  paymentStatus: mappedStatus,
+                  paymentConfirmed: mappedStatus === 'paye',
+                  paymentDeclared: mappedStatus === 'paiement_declare',
+                  paymentRequests: nextReqs,
+                  ...(reason ? { lastPaymentRejectionReason: reason, lastPaymentRejectedAt: nowIso } : {}),
+                },
+                changedFields: ['paymentStatus', 'paymentRequests'],
+              };
+            }
+            if (subAction === 'payment-not-received') {
+              const nowIso = new Date().toISOString();
+              const reason =
+                typeof body?.reason === 'string' && body.reason.trim()
+                  ? body.reason.trim()
+                  : 'Paiement non reçu ou justificatif illisible';
+              const existingReqs = Array.isArray(current.paymentRequests)
+                ? [...current.paymentRequests]
+                : [];
+              const nextReqs = existingReqs.map((r: any) => {
+                if (r?.status !== 'declare') return r;
+                const { declaredAt: _da, declaredBy: _db, declaredNote: _dn, declaredProof: _dp, ...rest } = r;
+                return {
+                  ...rest,
+                  status: 'en_attente',
+                  lastRejectionReason: reason,
+                  lastRejectedAt: nowIso,
+                };
+              });
+              return {
+                updates: {
+                  paymentDeclared: false,
+                  paymentStatus: 'en_attente',
+                  paymentRequests: nextReqs,
+                  paymentDeclarationNote: '',
+                  paymentDeclarationProof: FieldValue.delete(),
+                  lastPaymentRejectionReason: reason,
+                  lastPaymentRejectedAt: nowIso,
+                  clientPaymentNotice: {
+                    body: `Paiement non confirmé : ${reason}. Merci de vérifier votre virement ou de déposer un justificatif plus lisible depuis votre espace client.`,
+                    senderName: user.displayName || 'Équipe PixiaTech',
+                    createdAt: nowIso,
+                  },
+                },
+                changedFields: ['paymentDeclared', 'paymentStatus', 'paymentRequests', 'lastPaymentRejectionReason'],
+              };
+            }
             return {
               updates: { lastAction: subAction, lastActionAt: FieldValue.serverTimestamp() },
               changedFields: ['lastAction'],
@@ -988,7 +1413,74 @@ async function handleRequest(
         FieldValue.serverTimestamp()
       );
       const updated = await adminDb.collection(ESTIMATION_NEW_ORDERS_COLLECTION).doc(orderId).get();
-      const order = { id: updated.id, ...(updated.data() || {}) } as Record<string, any>;
+      const rawUpdated = updated.data() || {};
+      const order = {
+        id: updated.id,
+        ...rawUpdated,
+        mode: normalizeOrderMode(rawUpdated.mode),
+      } as Record<string, any>;
+      if (
+        subAction === 'payment-not-received' ||
+        subAction === 'payment-status' ||
+        subAction === 'declare-payment'
+      ) {
+        const currentProofUrls = collectOrderProofUrls(order);
+        const orphaned = Array.from(previousProofUrls).filter((u) => !currentProofUrls.has(u));
+        if (orphaned.length > 0) {
+          void deletePaymentProofsFromStorage(orphaned);
+        }
+      }
+      if (subAction === 'payment-not-received' && body?.sendEmail) {
+        const clientEmail = String(order?.client?.email || order?.email || '').trim();
+        if (clientEmail && clientEmail.includes('@')) {
+          try {
+            const smtpConfig = await getSmtpConfig();
+            if (smtpConfig.enabled && smtpConfig.host && smtpConfig.user) {
+              const transporter = getTransporter(smtpConfig);
+              if (transporter) {
+                const origin = resolvePublicOrigin(req);
+                let token =
+                  typeof order.customerProvisionalToken === 'string'
+                    ? order.customerProvisionalToken.trim()
+                    : '';
+                if (!token && order.customerId) {
+                  const custSnap = await adminDb
+                    .collection('customers')
+                    .doc(String(order.customerId))
+                    .get();
+                  if (custSnap.exists) {
+                    token = String(custSnap.data()?.provisionalToken || '').trim();
+                  }
+                }
+                const accessLink = token
+                  ? `${origin}/api/estimation-new/client/access?token=${encodeURIComponent(token)}&next=${encodeURIComponent('/mon-compte?tab=orders')}`
+                  : `${origin}/mon-compte?tab=orders`;
+                const refLabel = String(order.orderNumber || order.number || orderId);
+                const reasonText =
+                  typeof body?.reason === 'string' && body.reason.trim()
+                    ? body.reason.trim()
+                    : 'Paiement non reçu ou justificatif illisible';
+                const clientName = String(
+                  order?.client?.name || order?.client?.company || 'Client'
+                );
+                await transporter.sendMail({
+                  from: smtpConfig.fromEmail || smtpConfig.user,
+                  to: clientEmail,
+                  subject: `Action requise : paiement non confirmé — Dossier ${refLabel} · PixiaTech`,
+                  text: `Bonjour ${clientName},\n\nNous n'avons pas pu confirmer votre règlement pour le dossier ${refLabel}.\nMotif : ${reasonText}\n\nAccédez à votre espace client pour renvoyer votre justificatif ou effectuer le paiement :\n${accessLink}\n\nCordialement,\nPixiaTech`,
+                  html: buildEmailHtmlFromTemplate(
+                    `Bonjour ${clientName},\n\nNous n'avons pas pu confirmer votre règlement pour le dossier ${refLabel}.\n\nMotif indiqué : ${reasonText}\n\nCliquez ci-dessous pour accéder à votre espace client et renvoyer un justificatif plus net ou effectuer le règlement :`,
+                    accessLink,
+                    'Accéder à mon espace client'
+                  ),
+                });
+              }
+            }
+          } catch {
+            // Non-blocking email notification
+          }
+        }
+      }
       if (subAction === 'balance-request') {
         return NextResponse.json({
           order,
@@ -1001,11 +1493,90 @@ async function handleRequest(
         return NextResponse.json({ order, status: order.deliverAnywayStatus || 'pending_admin' });
       }
       if (subAction === 'delivery-code/request') {
+        const otpCode = String(order.deliveryCode || '');
+        let recipientEmail = String(order.client?.email || order.customerEmail || '').trim();
+        let clientName = String(order.client?.name || order.client?.company || 'Client').trim();
+        let provisionalToken = '';
+        if (order.customerId) {
+          try {
+            const custSnap = await adminDb.collection('customers').doc(String(order.customerId)).get();
+            if (custSnap.exists) {
+              const cd = custSnap.data() || {};
+              if (!recipientEmail && typeof cd.email === 'string') recipientEmail = cd.email.trim();
+              if ((!clientName || clientName === 'Client') && typeof cd.displayName === 'string') {
+                clientName = cd.displayName.trim();
+              }
+              if (typeof cd.provisionalToken === 'string') provisionalToken = cd.provisionalToken;
+            }
+          } catch {
+            // Ignore customer lookup fallback failure
+          }
+        }
+        let emailSent = false;
+        if (recipientEmail && otpCode) {
+          try {
+            const smtpConfig = await getSmtpConfig();
+            if (smtpConfig.enabled && smtpConfig.host && smtpConfig.user) {
+              const transporter = getTransporter(smtpConfig);
+              if (transporter) {
+                const orderRef = String(order.orderNumber || order.number || order.id);
+                const origin = resolvePublicOrigin(req);
+                const portalUrl = provisionalToken
+                  ? `${origin}/mon-compte?acces=${encodeURIComponent(provisionalToken)}`
+                  : `${origin}/mon-compte`;
+                const textBody = [
+                  `Bonjour ${clientName},`,
+                  '',
+                  `Voici votre code personnel à 6 chiffres pour confirmer la livraison de votre commande ${orderRef} :`,
+                  '',
+                  `Code de confirmation : ${otpCode}`,
+                  '',
+                  `Ce code est strictement personnel. Saisissez-le dans votre espace client pour valider la réception de votre commande.`,
+                  '',
+                  `Accéder à mon espace client : ${portalUrl}`,
+                ].join('\n');
+                const otpHtml = `
+                  <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:#09090b; color:#f4f4f5; padding:32px 20px;">
+                    <div style="max-width:520px; margin:0 auto; background:#111216; border:1px solid rgba(255,255,255,0.1); border-radius:18px; padding:28px;">
+                      <p style="margin:0 0 8px; font-size:12px; letter-spacing:0.08em; text-transform:uppercase; color:#fb923c; font-weight:700;">PixiaTech · Confirmation de livraison</p>
+                      <h2 style="margin:0 0 14px; font-size:20px; color:#ffffff;">Bonjour ${clientName},</h2>
+                      <p style="margin:0 0 20px; font-size:14px; line-height:1.6; color:#d4d4d8;">
+                        Voici votre code personnel à 6 chiffres pour confirmer la livraison de votre commande <strong>${orderRef}</strong> :
+                      </p>
+                      <div style="text-align:center; margin:24px 0;">
+                        <div style="display:inline-block; padding:18px 30px; border-radius:14px; border:2px solid #f59e0b; background:#18181b; font-family:'Courier New', Courier, monospace; font-size:32px; font-weight:700; letter-spacing:10px; color:#ffffff; user-select:all; -webkit-user-select:all;">
+                          ${otpCode}
+                        </div>
+                        <p style="margin:10px 0 0; font-size:12px; color:#a1a1aa;">Sélectionnez ou double-cliquez sur le code ci-dessus pour le copier.</p>
+                      </div>
+                      <p style="margin:0 0 22px; font-size:13px; line-height:1.5; color:#a1a1aa;">
+                        Ce code est strictement personnel et n’est jamais visible par nos équipes.
+                      </p>
+                      <div style="text-align:center;">
+                        <a href="${portalUrl}" style="display:inline-block; padding:12px 24px; border-radius:9999px; background:#f59e0b; color:#09090b; font-weight:700; font-size:13px; text-decoration:none;">Confirmer ma livraison</a>
+                      </div>
+                    </div>
+                  </div>
+                `;
+                await transporter.sendMail({
+                  from: smtpConfig.fromEmail || smtpConfig.user,
+                  to: recipientEmail,
+                  subject: `Code de confirmation de livraison (${otpCode}) — ${orderRef}`,
+                  text: textBody,
+                  html: otpHtml,
+                });
+                emailSent = true;
+              }
+            }
+          } catch {
+            emailSent = false;
+          }
+        }
         return NextResponse.json({
           order,
-          sentChannels: ['email', 'app'],
+          sentChannels: emailSent ? ['email', 'app'] : ['app'],
+          emailSent,
           sentAt: new Date().toISOString(),
-          clientCode: String(order.deliveryCode || ''),
         });
       }
       if (subAction === 'delivery-code/verify') {
@@ -1016,6 +1587,9 @@ async function handleRequest(
           status: confirmed ? 'confirmed' : 'wrong_code',
           attemptsRemaining: Math.max(0, 3 - (Number(order.deliveryCodeAttempts) || 0)),
         });
+      }
+      if (subAction === 'delivery-code/reset') {
+        return NextResponse.json({ ok: true, order });
       }
       if (subAction === 'arrival-issue') {
         return NextResponse.json({
@@ -1210,10 +1784,62 @@ async function handleRequest(
       });
     }
 
+    if (path === 'permissions/defaults') {
+      const baseDefaults = createDefaultSharePermissionsConfig();
+      if (method === 'GET') {
+        const data = (await getSettingsDoc('permissions_defaults', {})) as Record<string, any>;
+        const defaults = {
+          applyToAll: Boolean(data?.applyToAll ?? baseDefaults.applyToAll),
+          supplier: { ...baseDefaults.supplier, ...(data?.supplier || {}) },
+          forwarder: { ...baseDefaults.forwarder, ...(data?.forwarder || {}) },
+        };
+        return NextResponse.json({ defaults });
+      }
+      if (method === 'POST' || method === 'PUT' || method === 'PATCH') {
+        if (role !== 'admin') {
+          return jsonError('Seul l’administrateur peut modifier ces permissions.', 403);
+        }
+        const body = await req.json().catch(() => ({}));
+        const rawDefaults = body?.defaults && typeof body.defaults === 'object' ? body.defaults : body;
+        const defaults = {
+          applyToAll: Boolean(rawDefaults?.applyToAll),
+          supplier: { ...baseDefaults.supplier, ...(rawDefaults?.supplier || {}) },
+          forwarder: { ...baseDefaults.forwarder, ...(rawDefaults?.forwarder || {}) },
+        };
+        await saveSettingsDoc('permissions_defaults', defaults);
+        if (defaults.applyToAll) {
+          const ordersSnap = await adminDb.collection(ESTIMATION_NEW_ORDERS_COLLECTION).limit(300).get();
+          const batch = adminDb.batch();
+          let updatedCount = 0;
+          for (const d of ordersSnap.docs) {
+            const data = d.data() || {};
+            if (data.sharePermissions?.isException === true) continue;
+            batch.set(
+              d.ref,
+              {
+                sharePermissions: {
+                  ...(data.sharePermissions || {}),
+                  supplier: defaults.supplier,
+                  forwarder: defaults.forwarder,
+                  isException: false,
+                },
+                updatedAt: FieldValue.serverTimestamp(),
+              },
+              { merge: true }
+            );
+            updatedCount += 1;
+          }
+          if (updatedCount > 0) {
+            await batch.commit();
+          }
+        }
+        return NextResponse.json({ ok: true, defaults });
+      }
+    }
+
     // 4. Settings (permissions, general, arrival-issue, email-templates, margin-settings, tracking-presets)
     if (
       path === 'settings/permissions' ||
-      path === 'permissions/defaults' ||
       path === 'settings/general' ||
       path === 'settings/arrival-issue' ||
       path === 'settings/email-templates' ||
@@ -1314,9 +1940,170 @@ async function handleRequest(
       }
     }
 
-    // 7. Translation config (disabled)
+    // 7. Real-time DeepL translation & supplier language preferences
+    if (path === 'translate' && method === 'POST') {
+      const body = await req.json().catch(() => ({}));
+      const text = typeof body?.text === 'string' ? body.text : '';
+      const rawTarget = typeof body?.targetLang === 'string' ? body.targetLang.trim().toLowerCase() : 'fr';
+      const rawSource = typeof body?.sourceLang === 'string' ? body.sourceLang.trim().toLowerCase() : null;
+      if (!text.trim()) {
+        return NextResponse.json({
+          translated: false,
+          originalText: text,
+          translatedText: null,
+          sourceLang: rawSource,
+          targetLang: rawTarget,
+          status: 'unavailable',
+          errorCode: 'error',
+        });
+      }
+      const apiKey = (process.env.DEEPL_API_KEY || '').trim();
+      if (!apiKey) {
+        return NextResponse.json({
+          translated: false,
+          originalText: text,
+          translatedText: null,
+          sourceLang: rawSource,
+          targetLang: rawTarget,
+          status: 'unavailable',
+          errorCode: 'missing_key',
+        });
+      }
+      const mapToDeepLTarget = (code: string): string => {
+        if (code === 'zh' || code === 'zh-cn' || code === 'zh-hans') return 'ZH-HANS';
+        if (code === 'zh-tw' || code === 'zh-hant') return 'ZH-HANT';
+        if (code === 'en' || code === 'en-us' || code === 'en-gb') return code === 'en-gb' ? 'EN-GB' : 'EN-US';
+        return code.toUpperCase();
+      };
+      const endpoint = apiKey.endsWith(':fx')
+        ? 'https://api-free.deepl.com/v2/translate'
+        : 'https://api.deepl.com/v2/translate';
+      try {
+        const params = new URLSearchParams();
+        params.append('text', text);
+        params.append('target_lang', mapToDeepLTarget(rawTarget));
+        if (rawSource === 'fr') params.append('source_lang', 'FR');
+        const dlRes = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            Authorization: `DeepL-Auth-Key ${apiKey}`,
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: params.toString(),
+        });
+        if (!dlRes.ok) {
+          const errorCode =
+            dlRes.status === 403 || dlRes.status === 401
+              ? 'auth'
+              : dlRes.status === 456
+                ? 'quota'
+                : dlRes.status === 429
+                  ? 'rate_limit'
+                  : 'error';
+          return NextResponse.json({
+            translated: false,
+            originalText: text,
+            translatedText: null,
+            sourceLang: rawSource,
+            targetLang: rawTarget,
+            status: 'unavailable',
+            errorCode,
+          });
+        }
+        const dlJson = (await dlRes.json()) as {
+          translations?: Array<{ text?: string; detected_source_language?: string }>;
+        };
+        const first = dlJson?.translations?.[0];
+        const translatedText = typeof first?.text === 'string' ? first.text : '';
+        if (!translatedText) {
+          return NextResponse.json({
+            translated: false,
+            originalText: text,
+            translatedText: null,
+            sourceLang: rawSource,
+            targetLang: rawTarget,
+            status: 'unavailable',
+            errorCode: 'error',
+          });
+        }
+        return NextResponse.json({
+          translated: true,
+          originalText: text,
+          translatedText,
+          sourceLang: first?.detected_source_language?.toLowerCase() ?? rawSource,
+          targetLang: rawTarget,
+          status: 'translated',
+        });
+      } catch {
+        return NextResponse.json({
+          translated: false,
+          originalText: text,
+          translatedText: null,
+          sourceLang: rawSource,
+          targetLang: rawTarget,
+          status: 'unavailable',
+          errorCode: 'network',
+        });
+      }
+    }
+
     if (path.startsWith('translation/')) {
-      return NextResponse.json({ configured: false, availableLanguages: [], supplierPreferences: {} });
+      const apiKeyConfigured = Boolean((process.env.DEEPL_API_KEY || '').trim());
+      const doc = (await getSettingsDoc('translation_config', {})) as Record<string, any>;
+      const availableLanguageCodes: string[] = Array.isArray(doc?.availableLanguageCodes)
+        ? doc.availableLanguageCodes
+        : ['zh', 'en', 'fr'];
+      const suppliers: Record<string, any> =
+        doc?.suppliers && typeof doc.suppliers === 'object' ? doc.suppliers : {};
+
+      if (path === 'translation/config' && method === 'GET') {
+        return NextResponse.json({
+          configured: apiKeyConfigured,
+          availableLanguageCodes,
+          suppliers,
+        });
+      }
+      if (path === 'translation/supplier' && method === 'POST') {
+        const body = await req.json().catch(() => ({}));
+        const supplierId = typeof body?.supplierId === 'string' ? body.supplierId.trim() : '';
+        if (!supplierId) return jsonError('supplierId requis.', 400);
+        const prev = suppliers[supplierId] || {};
+        const nextPref = {
+          languageCode:
+            typeof body?.languageCode === 'string' && body.languageCode.trim()
+              ? body.languageCode.trim().toLowerCase()
+              : prev.languageCode || 'zh',
+          translationEnabled:
+            typeof body?.translationEnabled === 'boolean'
+              ? body.translationEnabled
+              : Boolean(prev.translationEnabled),
+          updatedAt: new Date().toISOString(),
+        };
+        const nextSuppliers = { ...suppliers, [supplierId]: nextPref };
+        await saveSettingsDoc('translation_config', {
+          availableLanguageCodes,
+          suppliers: nextSuppliers,
+        });
+        return NextResponse.json({ pref: nextPref, availableLanguageCodes });
+      }
+      if (path === 'translation/languages' && method === 'POST') {
+        const body = await req.json().catch(() => ({}));
+        const code = typeof body?.code === 'string' ? body.code.trim().toLowerCase() : '';
+        const nextLangs =
+          code && !availableLanguageCodes.includes(code)
+            ? [...availableLanguageCodes, code]
+            : availableLanguageCodes;
+        await saveSettingsDoc('translation_config', {
+          availableLanguageCodes: nextLangs,
+          suppliers,
+        });
+        return NextResponse.json({ availableLanguageCodes: nextLangs });
+      }
+      return NextResponse.json({
+        configured: apiKeyConfigured,
+        availableLanguageCodes,
+        suppliers,
+      });
     }
 
     // 8. Risk check / availability / customers sync (non-destructive)

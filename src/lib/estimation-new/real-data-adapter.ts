@@ -325,6 +325,19 @@ export function mapLegacyRecordToEstimation(
   });
 
   const rawClient = raw.client && typeof raw.client === 'object' ? raw.client : {};
+  const emailVerified = Boolean(raw.emailVerified ?? rawClient.emailVerified);
+  const rawHistoryText = Array.isArray(raw.history)
+    ? raw.history.map((h: any) => `${h?.action || ''} ${h?.details || ''}`).join(' ').toLowerCase()
+    : '';
+  const rawSourceLower = String(raw.channel || raw.source || raw.origin || '').toLowerCase();
+  const inferredChannel: 'robot' | 'configurateur' | 'boutique' | 'manuel' =
+    rawSourceLower.includes('robot') || rawSourceLower.includes('pixiabot') || rawHistoryText.includes('robot') || rawHistoryText.includes('pixiabot')
+      ? 'robot'
+      : rawSourceLower.includes('boutique')
+        ? 'boutique'
+        : raw.configuratorType || rawSourceLower.includes('config') || rawSourceLower.includes('guided')
+          ? 'configurateur'
+          : 'manuel';
   const clientName = String(
     rawClient.representative ||
       rawClient.name ||
@@ -351,6 +364,13 @@ export function mapLegacyRecordToEstimation(
   const clientShippingAddress = String(
     rawClient.shippingAddress || raw.shippingAddress || clientBillingAddress
   );
+  const rawSitePhoto = String(
+    rawClient.sitePhoto ||
+      raw.sitePhoto ||
+      raw.installationPhoto ||
+      raw.quoteDetails?.sitePhoto ||
+      ''
+  ).trim();
 
   return {
     id: `${source}:${id}`,
@@ -360,6 +380,8 @@ export function mapLegacyRecordToEstimation(
     orderNumber: raw.orderNumber ? String(raw.orderNumber) : undefined,
     quoteId: raw.quoteId ? String(raw.quoteId) : undefined,
     mode,
+    channel: inferredChannel,
+    emailVerified,
     status: mapSourceStatus(source, raw.status),
     rawStatus: String(raw.status || ''),
     createdAt,
@@ -409,7 +431,23 @@ export function mapLegacyRecordToEstimation(
     versions: [],
     messages: [],
     shipments: [],
-    sitePhotos: [],
+    ...(rawSitePhoto
+      ? {
+          attachment: {
+            url: rawSitePhoto,
+            fileName: 'photo-site.jpg',
+            uploadedAt: createdAt,
+          },
+          sitePhotos: [
+            {
+              id: `${id}-site-photo`,
+              url: rawSitePhoto,
+              fileName: 'photo-site.jpg',
+              uploadedAt: createdAt,
+            },
+          ],
+        }
+      : { sitePhotos: [] }),
     leadTime: {
       startDate: createdAt.slice(0, 10),
       supplierLeadDays: 10,
@@ -457,10 +495,16 @@ export function mapLegacyRecordToEstimation(
       address: clientShippingAddress,
       billingAddress: clientBillingAddress,
       shippingAddress: clientShippingAddress,
+      emailVerified,
     },
     products,
     readOnlyLegacy: true,
   };
+}
+
+export function normalizeOrderMode(rawMode: unknown): 'vente' | 'location' {
+  const s = String(rawMode ?? '').trim().toLowerCase();
+  return s === 'location' || s === 'rental' ? 'location' : 'vente';
 }
 
 /**
@@ -468,17 +512,43 @@ export function mapLegacyRecordToEstimation(
  * (`sale_orders`, `rental_orders` ou `estimation_new_orders`), il n'apparaît qu'une seule fois.
  */
 export function deduplicateRecords(records: Record<string, any>[]): Record<string, any>[] {
+  const byId = new Map<string, Record<string, any>>();
+  for (const raw of records) {
+    const r: Record<string, any> = { ...raw, mode: normalizeOrderMode(raw.mode) };
+    const key = String(r.id || '');
+    if (!key) continue;
+    const prev = byId.get(key);
+    if (!prev) {
+      byId.set(key, r);
+      continue;
+    }
+    const prevScore =
+      (prev.materializedFromLegacy ? 4 : 0) +
+      (Array.isArray(prev.paymentRequests) && prev.paymentRequests.length > 0 ? 2 : 0) +
+      (Array.isArray(prev.invoices) && prev.invoices.length > 0 ? 1 : 0);
+    const nextScore =
+      (r.materializedFromLegacy ? 4 : 0) +
+      (Array.isArray(r.paymentRequests) && r.paymentRequests.length > 0 ? 2 : 0) +
+      (Array.isArray(r.invoices) && r.invoices.length > 0 ? 1 : 0);
+    if (nextScore >= prevScore && (r.materializedFromLegacy || !prev.readOnlyLegacy)) {
+      byId.set(key, r);
+    } else if (nextScore > prevScore) {
+      byId.set(key, r);
+    }
+  }
+
+  const deduped = Array.from(byId.values());
   const orderQuoteIds = new Set<string>();
   const orderNumbers = new Set<string>();
 
-  for (const r of records) {
+  for (const r of deduped) {
     if (r.sourceCollection !== 'quotes') {
       if (r.quoteId) orderQuoteIds.add(String(r.quoteId));
       if (r.orderNumber) orderNumbers.add(String(r.orderNumber));
     }
   }
 
-  return records.filter((r) => {
+  return deduped.filter((r) => {
     if (r.sourceCollection === 'quotes') {
       if (orderQuoteIds.has(String(r.sourceId))) return false;
       if (r.number && orderNumbers.has(String(r.number))) return false;
@@ -495,6 +565,17 @@ export function sanitizeRecordForPartner(
   record: Record<string, any>,
   partnerRole: 'fournisseur' | 'transitaire'
 ): Record<string, any> {
+  const perms =
+    partnerRole === 'fournisseur'
+      ? record.sharePermissions?.supplier || {}
+      : record.sharePermissions?.forwarder || {};
+  const canSeePhotos = Boolean(perms.productPhotos);
+  const canSeeClient = Boolean(perms.clientIdentity);
+  const canSeeAddress = Boolean(perms.deliveryAddress);
+  const canSeeLeadTimes = Boolean(perms.leadTimes);
+  const canSeeSitePhoto = Boolean(perms.sitePhoto);
+  const canSeeInstructions = Boolean(perms.supplierInstructions);
+
   const safeProducts = Array.isArray(record.products)
     ? record.products.map((p: any) => ({
         id: p.id,
@@ -503,13 +584,35 @@ export function sanitizeRecordForPartner(
         category: p.category,
         specs: p.specs,
         quantity: p.quantity,
-        ...(partnerRole === 'fournisseur'
+        ...(p.widthMm !== undefined ? { widthMm: p.widthMm } : {}),
+        ...(p.heightMm !== undefined ? { heightMm: p.heightMm } : {}),
+        ...(p.widthM !== undefined ? { widthM: p.widthM } : {}),
+        ...(p.heightM !== undefined ? { heightM: p.heightM } : {}),
+        ...(canSeePhotos && p.imageUrl ? { imageUrl: p.imageUrl } : {}),
+        ...(partnerRole === 'fournisseur' && perms.purchasePriceHT
           ? { purchasePriceHT: p.purchasePriceHT ?? null }
           : {}),
       }))
     : [];
 
+  const safeClient = {
+    name: canSeeClient ? String(record.client?.name || 'Client') : 'Confidentiel',
+    company: canSeeClient ? String(record.client?.company || '') : '',
+    email: canSeeClient ? String(record.client?.email || '') : '',
+    phone: canSeeClient ? String(record.client?.phone || '') : '',
+    billingAddress: canSeeAddress ? String(record.client?.billingAddress || '') : '',
+    shippingAddress: canSeeAddress
+      ? String(record.client?.shippingAddress || record.deliveryAddress || '')
+      : '',
+  };
+
   if (partnerRole === 'fournisseur') {
+    const safeSupplierMessages = Array.isArray(record.messages)
+      ? record.messages.filter((m: any) => {
+          const text = String(m?.content || m?.originalText || m?.body || '');
+          return !text.startsWith('Paiement non confirmé :');
+        })
+      : [];
     return {
       id: record.id,
       sourceCollection: record.sourceCollection,
@@ -521,17 +624,31 @@ export function sanitizeRecordForPartner(
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
       supplierId: record.supplierId,
+      supplierName: record.supplierName,
+      forwarderId: record.forwarderId,
+      forwarderName: record.forwarderName,
+      supplierStatus: record.supplierStatus,
+      supplierPrepDays: record.supplierPrepDays,
+      supplierExpectedDays: record.supplierExpectedDays ?? record.supplierPrepDays,
+      supplierExpectedReadyDate: record.supplierExpectedReadyDate,
+      supplierReadAt: record.supplierReadAt,
+      supplierDelayReason: record.supplierDelayReason,
+      supplierReadyAt: record.supplierReadyAt,
       supplierReadyForDelivery: Boolean(record.supplierReadyForDelivery),
-      totalPurchase: record.totalPurchase ?? null,
+      ...(canSeeInstructions && record.supplierInstructions
+        ? { supplierInstructions: record.supplierInstructions }
+        : {}),
+      supplierNote: record.supplierNote,
+      sharePermissions: record.sharePermissions,
+      ...(canSeeLeadTimes && record.leadTime ? { leadTime: record.leadTime } : {}),
+      ...(canSeeSitePhoto && record.attachment ? { attachment: record.attachment } : {}),
+      ...(canSeeSitePhoto && Array.isArray(record.sitePhotos) ? { sitePhotos: record.sitePhotos } : {}),
+      unreadForSupplier: record.unreadForSupplier ?? 0,
+      unreadForInternal: record.unreadForInternal ?? 0,
+      messages: safeSupplierMessages,
+      totalPurchase: perms.purchasePriceHT ? (record.totalPurchase ?? null) : null,
       products: safeProducts,
-      client: {
-        name: 'Confidentiel',
-        company: '',
-        email: '',
-        phone: '',
-        billingAddress: '',
-        shippingAddress: '',
-      },
+      client: safeClient,
       readOnlyLegacy: Boolean(record.readOnlyLegacy),
     };
   }
@@ -547,18 +664,26 @@ export function sanitizeRecordForPartner(
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     forwarderId: record.forwarderId,
+    forwarderName: record.forwarderName,
+    deliveryDestination: record.deliveryDestination,
+    sharePermissions: record.sharePermissions,
+    ...(canSeeLeadTimes && record.leadTime ? { leadTime: record.leadTime } : {}),
+    ...(canSeeSitePhoto && record.attachment ? { attachment: record.attachment } : {}),
+    ...(canSeeSitePhoto && Array.isArray(record.sitePhotos) ? { sitePhotos: record.sitePhotos } : {}),
+    ...(canSeeInstructions && record.supplierInstructions
+      ? { supplierInstructions: record.supplierInstructions }
+      : {}),
     supplierReadyForDelivery: Boolean(record.supplierReadyForDelivery),
-    isReadOnly: !Boolean(record.supplierReadyForDelivery),
+    supplierReadyAt: record.supplierReadyAt,
+    pickedUpAt: record.pickedUpAt,
+    deliveredAt: record.deliveredAt,
+    forwarderExpectedArrivalDate: record.forwarderExpectedArrivalDate,
+    receipt: record.receipt,
+    tracking: record.tracking,
+    isReadOnly: !Boolean(record.supplierReadyForDelivery || record.supplierReadyAt),
     trackingNumber: record.trackingNumber || '',
     products: safeProducts,
-    client: {
-      name: 'Confidentiel',
-      company: '',
-      email: '',
-      phone: '',
-      billingAddress: '',
-      shippingAddress: record.client?.shippingAddress || record.deliveryAddress || '',
-    },
+    client: safeClient,
     readOnlyLegacy: Boolean(record.readOnlyLegacy),
   };
 }
@@ -572,23 +697,98 @@ export function sanitizeRecordForClient(record: Record<string, any>): Record<str
         id: p.id,
         reference: p.reference,
         name: p.name,
+        category: p.category || 'dalle',
+        specs: p.specs || '',
         quantity: p.quantity,
+        ...(p.widthMm !== undefined ? { widthMm: p.widthMm } : {}),
+        ...(p.heightMm !== undefined ? { heightMm: p.heightMm } : {}),
+        ...(p.widthM !== undefined ? { widthM: p.widthM } : {}),
+        ...(p.heightM !== undefined ? { heightM: p.heightM } : {}),
+        ...(p.imageUrl ? { imageUrl: p.imageUrl } : {}),
         salePriceHT: p.salePriceHT ?? null,
       }))
+    : [];
+
+  const rawClient = record.client && typeof record.client === 'object' ? record.client : {};
+  const safeClient = {
+    name: String(rawClient.name || ''),
+    company: String(rawClient.company || ''),
+    email: String(rawClient.email || ''),
+    phone: String(rawClient.phone || ''),
+    address: String(rawClient.address || rawClient.billingAddress || ''),
+    billingAddress: String(rawClient.billingAddress || rawClient.address || ''),
+    shippingAddress: String(rawClient.shippingAddress || rawClient.address || ''),
+    emailVerified: Boolean(rawClient.emailVerified ?? record.emailVerified),
+  };
+
+  const safeMessages = Array.isArray(record.messages)
+    ? record.messages.filter((m: any) => !m?.internalOnly)
     : [];
 
   return {
     id: record.id,
     sourceCollection: record.sourceCollection,
+    customerId: record.customerId,
+    customerAccessStatus: record.customerAccessStatus,
     number: record.number,
     orderNumber: record.orderNumber,
     mode: record.mode,
+    channel: record.channel,
     status: record.status,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
+    expiresAt: record.expiresAt,
+    currentVersion: record.currentVersion ?? 1,
+    version: record.version ?? 0,
     totalClient: record.totalClient ?? null,
+    totalHT: record.totalHT ?? null,
+    totalTTC: record.totalTTC ?? record.totalClient ?? null,
+    vatRate: record.vatRate ?? 0.2,
+    shippingFeeHT: record.shippingFeeHT ?? 0,
+    installationFeeHT: record.installationFeeHT ?? 0,
+    globalDiscountType: record.globalDiscountType ?? 'percent',
+    globalDiscountValue: record.globalDiscountValue ?? 0,
+    ...(record.deliveryCost !== undefined ? { deliveryCost: record.deliveryCost } : {}),
+    ...(record.installationCost !== undefined ? { installationCost: record.installationCost } : {}),
+    paymentConfig: record.paymentConfig ?? {
+      planType: 'integral',
+      depositMode: 'percent',
+      depositValue: 30,
+      balanceDue: 'avant_expedition',
+    },
+    ...(record.paymentStatus ? { paymentStatus: record.paymentStatus } : {}),
+    paymentConfirmed: Boolean(record.paymentConfirmed),
+    payments: Array.isArray(record.payments) ? record.payments : [],
+    paymentRequests: Array.isArray(record.paymentRequests) ? record.paymentRequests : [],
+    invoices: Array.isArray(record.invoices) ? record.invoices : [],
+    ...(record.leadTime ? { leadTime: record.leadTime } : {}),
+    ...(record.receipt ? { receipt: record.receipt } : {}),
+    ...(record.tracking ? { tracking: record.tracking } : {}),
+    ...(record.forwarderExpectedArrivalDate
+      ? { forwarderExpectedArrivalDate: record.forwarderExpectedArrivalDate }
+      : {}),
+    ...(record.pickedUpAt ? { pickedUpAt: record.pickedUpAt } : {}),
+    ...(record.deliveredAt ? { deliveredAt: record.deliveredAt } : {}),
+    ...(record.clientConfirmedReceiptAt
+      ? { clientConfirmedReceiptAt: record.clientConfirmedReceiptAt }
+      : {}),
+    ...(record.supplierStatus ? { supplierStatus: record.supplierStatus } : {}),
+    ...(record.supplierReadyForDelivery !== undefined
+      ? { supplierReadyForDelivery: Boolean(record.supplierReadyForDelivery) }
+      : {}),
+    ...(record.rentalStart ? { rentalStart: record.rentalStart } : {}),
+    ...(record.rentalEnd ? { rentalEnd: record.rentalEnd } : {}),
+    ...(record.rentalPeriod ? { rentalPeriod: record.rentalPeriod } : {}),
+    ...(record.attachment ? { attachment: record.attachment } : {}),
+    sitePhotos: Array.isArray(record.sitePhotos) ? record.sitePhotos : [],
     trackingNumber: record.trackingNumber || '',
+    client: safeClient,
     products: safeProducts,
+    ...(record.clientPaymentNotice ? { clientPaymentNotice: record.clientPaymentNotice } : {}),
+    ...(record.lastPaymentRejectionReason
+      ? { lastPaymentRejectionReason: record.lastPaymentRejectionReason }
+      : {}),
+    messages: safeMessages,
     readOnlyLegacy: Boolean(record.readOnlyLegacy),
   };
 }

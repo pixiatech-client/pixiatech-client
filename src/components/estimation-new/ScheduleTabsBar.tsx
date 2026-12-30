@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import gsap from 'gsap';
 import {
@@ -42,6 +42,7 @@ interface ScheduleTabsBarProps<T extends string> {
   pulsedTabId?: T | null;
   ariaLabel: string;
   bleed?: boolean;
+  rightSlot?: ReactNode;
   onSelect: (tabId: T, direction: 1 | -1) => void;
 }
 
@@ -57,6 +58,7 @@ export function ScheduleTabsBar<T extends string>({
   pulsedTabId = null,
   ariaLabel,
   bleed = false,
+  rightSlot,
   onSelect,
 }: ScheduleTabsBarProps<T>) {
   const outerRef = useRef<HTMLDivElement | null>(null);
@@ -383,6 +385,11 @@ export function ScheduleTabsBar<T extends string>({
             </div>
           );
         })}
+        {rightSlot && (
+          <div className="relative z-10 ml-auto flex shrink-0 items-center gap-1.5 pb-2 pl-3">
+            {rightSlot}
+          </div>
+        )}
       </div>
 
       {/* Unclipped ambient light spilling gently down over the search bar & toolbar below */}

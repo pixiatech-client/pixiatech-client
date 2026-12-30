@@ -44,12 +44,16 @@ export async function GET(req: NextRequest) {
     // Rattachement par email sur `quotes` uniquement si l'email est vérifié et que le document n'a pas de customerId
     let emailQuotesDocs: FirebaseFirestore.QueryDocumentSnapshot[] = [];
     if (isEmailVerified && customerEmail) {
-      const emailSnap = await adminDb
-        .collection('quotes')
-        .where('email', '==', customerEmail)
-        .limit(100)
-        .get();
-      emailQuotesDocs = emailSnap.docs.filter((d) => !d.data()?.customerId);
+      const [emailSnap, clientEmailSnap] = await Promise.all([
+        adminDb.collection('quotes').where('email', '==', customerEmail).limit(100).get(),
+        adminDb.collection('quotes').where('client.email', '==', customerEmail).limit(100).get(),
+      ]);
+      const seen = new Set<string>();
+      for (const d of [...emailSnap.docs, ...clientEmailSnap.docs]) {
+        if (seen.has(d.id)) continue;
+        seen.add(d.id);
+        if (!d.data()?.customerId) emailQuotesDocs.push(d);
+      }
     }
 
     const combined = deduplicateRecords([
@@ -67,7 +71,12 @@ export async function GET(req: NextRequest) {
     ]).sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
 
     return NextResponse.json({
-      orders: combined.map(sanitizeRecordForClient),
+      orders: combined.map((r) =>
+        sanitizeRecordForClient({
+          ...r,
+          customerId: r.customerId || customerId,
+        })
+      ),
     });
   } catch (error: any) {
     return NextResponse.json(

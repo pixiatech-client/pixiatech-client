@@ -15,6 +15,9 @@ const EXCLUDED_PATHS = [
   '/boutique/commande',
   '/admin',
   '/mon-compte',
+  '/transitaire',
+  '/fournisseur',
+  '/commercial',
 ];
 
 /**

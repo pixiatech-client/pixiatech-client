@@ -1515,17 +1515,35 @@ export function PaymentDrawer({
             </div>
           )}
 
-          {pendingRequest && (
+          {pendingRequest && (() => {
+            const sendCount =
+              pendingRequest.sendCount ??
+              (pendingRequest.sendHistory?.length || (pendingRequest.lastResentAt ? 2 : 1));
+            const lastAt = pendingRequest.lastResentAt || pendingRequest.sentAt;
+            const lastBy =
+              pendingRequest.lastResentByName ||
+              pendingRequest.sentByName ||
+              pendingRequest.sendHistory?.[0]?.sentByName;
+            const sendHistory = Array.isArray(pendingRequest.sendHistory)
+              ? pendingRequest.sendHistory
+              : [];
+            return (
             <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] p-3.5 text-xs dark:border-[#f3ad66]/25 dark:bg-[#f3ad66]/[0.06]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="font-semibold text-[var(--ink)]">
-                    Lien en attente · {pendingRequest.invoiceNumber} (
-                    {formatCurrency(pendingRequest.amountTTC)})
-                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-semibold text-[var(--ink)]">
+                      Lien en attente · {pendingRequest.invoiceNumber} (
+                      {formatCurrency(pendingRequest.amountTTC)})
+                    </p>
+                    <span className="inline-flex items-center rounded-full border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800 dark:border-[#f3ad66]/35 dark:bg-[#f3ad66]/15 dark:text-[#f3ad66]">
+                      {sendCount} {sendCount > 1 ? 'envois' : 'envoi'}
+                    </span>
+                  </div>
                   <p className="mt-0.5 text-[var(--muted)]">
-                    Envoyé le {formatDateTime(pendingRequest.lastResentAt || pendingRequest.sentAt)} ·
-                    valide jusqu’au {formatDateLongFr(pendingRequest.expiresAt.slice(0, 10))}
+                    Dernier envoi le {formatDateTime(lastAt)}
+                    {lastBy ? ` par ${lastBy}` : ''} · valide jusqu’au{' '}
+                    {formatDateLongFr(pendingRequest.expiresAt.slice(0, 10))}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1560,8 +1578,30 @@ export function PaymentDrawer({
               <p className="mt-2 truncate font-mono text-[11px] text-[var(--muted)]">
                 {pendingRequest.paymentUrl}
               </p>
+              {sendHistory.length > 0 && (
+                <div className="mt-2.5 border-t border-amber-500/15 pt-2 dark:border-[#f3ad66]/15">
+                  <p className="mb-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--muted)]">
+                    Historique des envois ({sendHistory.length})
+                  </p>
+                  <ul className="space-y-1 text-[11px] text-[var(--ink-soft)]">
+                    {sendHistory.slice(0, 5).map((entry, idx) => (
+                      <li key={`${entry.sentAt}-${idx}`} className="flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          #{sendHistory.length - idx} · Envoyé par{' '}
+                          <strong className="font-semibold text-[var(--ink)]">{entry.sentByName}</strong>
+                          {entry.sentTo ? ` (${entry.sentTo})` : ''}
+                        </span>
+                        <span className="font-mono text-[10.5px] text-[var(--muted)]">
+                          {formatDateTime(entry.sentAt)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
-          )}
+            );
+          })()}
 
           {previewSummary.isFullyPaid && (
             <div className="flex items-center gap-2 text-xs font-medium text-emerald-700 dark:text-[#4fdc9f]">

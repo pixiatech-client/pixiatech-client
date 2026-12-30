@@ -129,7 +129,30 @@ export function AnimatedProofUpload({
       setCelebrate(false);
       onUploadingChange?.(true);
 
-      const dataUrlPromise = readFileAsDataUrl(file);
+      const dataUrlPromise = (async () => {
+        const raw = await readFileAsDataUrl(file);
+        if (!isImageProofMime(mimeType) || file.size <= 250_000) return raw;
+        return new Promise<string>((resolveCompressed) => {
+          const img = new Image();
+          img.onload = () => {
+            try {
+              const maxDim = 1600;
+              const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+              const canvas = document.createElement('canvas');
+              canvas.width = Math.max(1, Math.round(img.width * scale));
+              canvas.height = Math.max(1, Math.round(img.height * scale));
+              const ctx = canvas.getContext('2d');
+              if (!ctx) return resolveCompressed(raw);
+              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+              resolveCompressed(canvas.toDataURL('image/jpeg', 0.85));
+            } catch {
+              resolveCompressed(raw);
+            }
+          };
+          img.onerror = () => resolveCompressed(raw);
+          img.src = raw;
+        });
+      })();
 
       const startRevealAnimation = async () => {
         setPhase('uploading');

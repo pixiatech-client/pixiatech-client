@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import {
   AlertTriangle,
@@ -270,12 +270,12 @@ export function CallHistoryDrawer({
                   )}
 
                   {/* Append-only correction notes */}
-                  {call.corrections.length > 0 && (
+                  {(call.corrections ?? []).length > 0 && (
                     <div className="mt-3 space-y-2 border-t border-[var(--line)] pt-2.5">
                       <p className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">
-                        Notes de correction ({call.corrections.length})
+                        Notes de correction ({(call.corrections ?? []).length})
                       </p>
-                      {call.corrections.map((cor) => (
+                      {(call.corrections ?? []).map((cor) => (
                         <div
                           key={cor.id}
                           className="rounded-xl border border-[var(--line)] bg-slate-900/[0.02] px-3 py-2 text-xs dark:bg-white/[0.025]"

@@ -61,6 +61,7 @@ import {
   reportArrivalIssueOnServer,
   sendBalanceRequestOnServer,
   validateOrderPaymentOnServer,
+  resetDeliveryCodeOnServer,
   verifyDeliveryCodeOnServer,
 } from '@/lib/estimation-new/utils/permissionsApi';
 import {PdfPreviewModal} from './PdfPreviewModal';
@@ -377,6 +378,28 @@ export function WarehouseLogisticsCards({
       setBalanceError(
         err instanceof Error ? err.message : 'Impossible d’enregistrer la décision admin.',
       );
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleResetDeliveryCode = async () => {
+    setOfflineCodeMsg(null);
+    setBusyAction('reset_code');
+    try {
+      const res = await resetDeliveryCodeOnServer(estimation.id);
+      onOrderUpdated?.(res.order);
+      setOfflineCode('');
+      setOfflineCodeMsg({
+        ok: true,
+        text: 'Statut du code réinitialisé — le client peut redemander un code.',
+      });
+      onToast?.('Code de livraison réinitialisé.');
+    } catch (err) {
+      setOfflineCodeMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Réinitialisation impossible.',
+      });
     } finally {
       setBusyAction(null);
     }
@@ -1578,13 +1601,37 @@ export function WarehouseLogisticsCards({
                     </div>
                     {estimation.deliveryProof?.status === 'confirmed' ||
                     estimation.clientConfirmedReceiptAt ? (
-                      <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-[#4fdc9f]">
-                        {t.proofConfirmedBadge}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-[#4fdc9f]">
+                          Code validé
+                        </span>
+                        {canValidateBank && (
+                          <button
+                            type="button"
+                            disabled={busyAction === 'reset_code'}
+                            onClick={() => void handleSwitchSessionAndRun(handleResetDeliveryCode)}
+                            className="obs-btn rounded-full px-2.5 py-0.5 text-[10px] font-medium disabled:opacity-40"
+                          >
+                            Réinitialiser le code
+                          </button>
+                        )}
+                      </div>
                     ) : estimation.deliveryProof?.status === 'to_verify' ? (
-                      <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-[#f7c894]">
-                        {t.proofToVerifyBadge}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-[#f7c894]">
+                          {t.proofToVerifyBadge}
+                        </span>
+                        {canValidateBank && (
+                          <button
+                            type="button"
+                            disabled={busyAction === 'reset_code'}
+                            onClick={() => void handleSwitchSessionAndRun(handleResetDeliveryCode)}
+                            className="obs-btn rounded-full px-2.5 py-0.5 text-[10px] font-medium disabled:opacity-40"
+                          >
+                            Réinitialiser le code
+                          </button>
+                        )}
+                      </div>
                     ) : null}
                   </div>
                   <p className="text-[10.5px] text-[var(--muted)]">

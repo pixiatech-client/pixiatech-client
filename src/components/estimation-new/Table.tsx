@@ -1,6 +1,7 @@
 'use client';
 
 import gsap from 'gsap';
+import {findCatalogProductImage, getProductImageVariants} from '@/lib/estimation-new/catalog';
 import {
   AlertCircle,
   AlertTriangle,
@@ -47,6 +48,7 @@ import {
   STATUS_TINTS,
   getCoherentOrderStatusLabel,
   getForwarderEffectiveStatus,
+  getPreviousStepTarget,
   getSupplierEffectiveStatus,
   getSupplierPrepStatus,
   type ActorProfile,
@@ -175,6 +177,7 @@ interface TableProps {
   onArchive: (estimation: Estimation) => void;
   onToggleLock: (estimation: Estimation) => void;
   onRestoreToPending: (estimation: Estimation) => void;
+  onRevertLastStep?: (estimation: Estimation) => void;
   onRestoreFromTrash: (estimation: Estimation) => void;
   onRequestTrash: (estimation: Estimation) => void;
   onRequestDeletePermanent: (estimation: Estimation) => void;
@@ -507,19 +510,27 @@ function ActionOverflowMenu({
 
 function getPrimaryProductPhoto(
   estimation: Estimation,
-): {url: string; name: string} | null {
+): {url: string; thumbUrl: string; name: string} | null {
   const products = Array.isArray(estimation.products) ? estimation.products : [];
   for (const p of products) {
-    if (typeof p.imageUrl === 'string' && p.imageUrl.trim().length > 0) {
+    const resolved =
+      (typeof p.imageUrl === 'string' && p.imageUrl.trim().length > 0 ? p.imageUrl.trim() : '') ||
+      findCatalogProductImage(p) ||
+      '';
+    const variants = getProductImageVariants(resolved);
+    if (variants) {
       return {
-        url: p.imageUrl.trim(),
+        url: variants.fullUrl,
+        thumbUrl: variants.thumbUrl,
         name: p.name || p.reference || estimation.number,
       };
     }
   }
-  if (typeof estimation.productThumbnailUrl === 'string' && estimation.productThumbnailUrl.trim()) {
+  const thumbVariants = getProductImageVariants(estimation.productThumbnailUrl);
+  if (thumbVariants) {
     return {
-      url: estimation.productThumbnailUrl.trim(),
+      url: thumbVariants.fullUrl,
+      thumbUrl: thumbVariants.thumbUrl,
       name: estimation.productThumbnailName || estimation.number,
     };
   }
@@ -575,11 +586,13 @@ function AttachmentThumb({
 
 function ProductPhotoThumb({
   url,
+  thumbUrl,
   name,
   compact = false,
   onPreview,
 }: {
   url: string;
+  thumbUrl?: string;
   name: string;
   compact?: boolean;
   onPreview: (photo: {url: string; name: string}) => void;
@@ -601,8 +614,10 @@ function ProductPhotoThumb({
         <ImageIcon className="h-3.5 w-3.5 text-[var(--muted)]" />
       ) : (
         <img
-          src={url}
+          src={thumbUrl || url}
           alt={name}
+          loading="lazy"
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setErrored(true)}
           className="h-full w-full object-cover"
@@ -656,6 +671,7 @@ export function Table({
   onArchive,
   onToggleLock,
   onRestoreToPending,
+  onRevertLastStep,
   onRestoreFromTrash,
   onRequestTrash,
   onRequestDeletePermanent,
@@ -1647,7 +1663,7 @@ export function Table({
       if (est.status === 'livre' && (allowTransmit || role === 'entrepot')) {
         list.push({
           key: 'confirmReceipt',
-          label: 'J’ai bien reçu la commande',
+          label: 'Récupérer à l’entrepôt (Confirmer réception)',
           icon: PackageCheck,
           color: ACTION_COLORS.confirmReceipt,
           onClick: () => onConfirmReceipt(est),
@@ -1703,6 +1719,7 @@ export function Table({
       );
       if (allowTrashOnOrder) list.push(trashAction);
     } else if (est.status === 'archive') {
+      const revertPlan = getPreviousStepTarget(est);
       if (allowTrash) {
         list.push(
           {
@@ -1714,6 +1731,9 @@ export function Table({
             color: est.isLocked ? ACTION_COLORS.unlock : ACTION_COLORS.lock,
             onClick: () => onToggleLock(est),
           },
+          ...(revertPlan && onRevertLastStep
+            ? []
+            : []),
           {
             key: 'restore',
             label: est.isLocked
@@ -2136,6 +2156,7 @@ export function Table({
                                 />
                                 <ProductPhotoThumb
                                   url={productPhoto.url}
+                                  thumbUrl={productPhoto.thumbUrl}
                                   name={productPhoto.name}
                                   compact
                                   onPreview={setPreviewProductPhoto}
@@ -2155,6 +2176,7 @@ export function Table({
                             return (
                               <ProductPhotoThumb
                                 url={productPhoto.url}
+                                thumbUrl={productPhoto.thumbUrl}
                                 name={productPhoto.name}
                                 onPreview={setPreviewProductPhoto}
                               />
@@ -2939,6 +2961,8 @@ export function Table({
                     onAssignSales={onAssignSales}
                     onOpenDetails={onOpenDetails}
                     onOpenTracking={onOpenTracking}
+                    onConfirmReceipt={onConfirmReceipt}
+                    onRevertLastStep={onRevertLastStep}
                     onOpenPayment={onOpenPayment}
                     onOpenRefund={onOpenRefund}
                     onOpenHistory={onOpenHistory}

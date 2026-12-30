@@ -189,6 +189,12 @@ export async function fetchServerOrders(): Promise<Estimation[]> {
     credentials: 'same-origin',
     headers: activeSessionToken ? {Authorization: `Bearer ${activeSessionToken}`} : {},
   });
+  if (res.status === 401) {
+    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) {
+      window.location.replace('/admin/login?reason=session_expired');
+    }
+    throw new Error('Session expirée. Redirection vers la connexion…');
+  }
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res, 'Impossible de charger les commandes.'));
   }
@@ -652,7 +658,18 @@ export async function markPaymentNotReceivedOnServer(
 
 export async function updateOrderDossierStatusOnServer(
   orderId: string,
-  payload: {expectedVersion?: number; targetStatus: string; enabled: boolean; reason?: string},
+  payload: {
+    expectedVersion?: number;
+    targetStatus: string;
+    enabled: boolean;
+    reason?: string;
+    actualReceiptDate?: string;
+    receipt?: Record<string, unknown>;
+    leadTime?: Record<string, unknown>;
+    shipments?: unknown[];
+    revertStep?: boolean;
+    extraUpdates?: Record<string, unknown>;
+  },
 ): Promise<{order: Estimation; activeStatuses: string[]}> {
   const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}/dossier-status`, {
     method: 'POST',
@@ -738,6 +755,31 @@ export async function saveArrivalIssueSettingsOnServer(payload: {
     settings?: {reorderEnabled: boolean; refundEnabled: boolean};
   };
   return data.settings ?? {reorderEnabled: true, refundEnabled: true};
+}
+
+export async function fetchGeneralSettingsFromServer(): Promise<Record<string, unknown> | null> {
+  const res = await fetch('/api/estimation-new/settings/general', {
+    method: 'GET',
+    credentials: 'same-origin',
+    headers: activeSessionToken ? {Authorization: `Bearer ${activeSessionToken}`} : {},
+  });
+  if (!res.ok) return null;
+  const data = (await res.json()) as Record<string, unknown> | null;
+  if (!data || typeof data !== 'object') return null;
+  const keys = Object.keys(data).filter((k) => k !== 'updatedAt');
+  return keys.length > 0 ? data : null;
+}
+
+export async function saveGeneralSettingsOnServer(
+  settings: Record<string, unknown>,
+): Promise<boolean> {
+  const res = await fetch('/api/estimation-new/settings/general', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: authHeaders(),
+    body: JSON.stringify(settings),
+  });
+  return res.ok;
 }
 
 export async function fetchEmailTemplatesFromServer(): Promise<{
@@ -949,11 +991,21 @@ export async function verifyDeliveryCodeOnServer(
     payload.method === 'client_code'
       ? `/api/boutique/estimation-new/orders/${encodeURIComponent(orderId)}/delivery-code/verify`
       : `/api/estimation-new/orders/${encodeURIComponent(orderId)}/delivery-code/verify`;
-  const res = await fetch(endpoint, {
+  let res = await fetch(endpoint, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify(payload),
   });
+  if (res.status === 401 && payload.method === 'client_code') {
+    res = await fetch(
+      `/api/estimation-new/orders/${encodeURIComponent(orderId)}/delivery-code/verify`,
+      {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify(payload),
+      },
+    );
+  }
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res, 'Impossible de vérifier le code.'));
   }
@@ -964,6 +1016,23 @@ export async function verifyDeliveryCodeOnServer(
     attemptsRemaining?: number;
     error?: string;
   };
+}
+
+export async function resetDeliveryCodeOnServer(
+  orderId: string,
+): Promise<{order: Estimation}> {
+  const res = await fetch(
+    `/api/estimation-new/orders/${encodeURIComponent(orderId)}/delivery-code/reset`,
+    {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({}),
+    },
+  );
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, 'Impossible de réinitialiser le code.'));
+  }
+  return (await res.json()) as {order: Estimation};
 }
 
 export async function reportArrivalIssueOnServer(

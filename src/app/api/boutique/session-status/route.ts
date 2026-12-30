@@ -60,6 +60,9 @@ export async function GET(req: NextRequest) {
       nafCode: '',
       createdAt: '',
       lastLoginAt: '',
+      accessStatus: 'active' as 'provisional' | 'active' | 'disabled',
+      provisionalExpiresAt: '',
+      provisionalToken: '',
     };
 
     if (customerId) {
@@ -99,6 +102,14 @@ export async function GET(req: NextRequest) {
           nafCode: typeof d.nafCode === 'string' ? d.nafCode : '',
           createdAt: typeof d.createdAt === 'string' ? d.createdAt : '',
           lastLoginAt: typeof d.lastLoginAt === 'string' ? d.lastLoginAt : '',
+          accessStatus:
+            d.accessStatus === 'provisional' || d.accessStatus === 'disabled'
+              ? d.accessStatus
+              : 'active',
+          provisionalExpiresAt:
+            typeof d.provisionalExpiresAt === 'string' ? d.provisionalExpiresAt : '',
+          provisionalToken:
+            typeof d.provisionalToken === 'string' ? d.provisionalToken : '',
         };
 
         try {

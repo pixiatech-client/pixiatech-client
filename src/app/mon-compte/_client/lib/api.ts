@@ -48,6 +48,9 @@ export interface SessionStatusPayload extends Partial<ClientProfile> {
   hasPassword?: boolean;
   avatarUrl?: string;
   legalStatus?: string;
+  accessStatus?: 'provisional' | 'active' | 'disabled';
+  provisionalExpiresAt?: string;
+  provisionalToken?: string;
   nafCode?: string;
 }
 

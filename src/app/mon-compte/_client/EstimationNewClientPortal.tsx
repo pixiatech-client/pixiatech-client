@@ -13,10 +13,12 @@ import {
 } from 'lucide-react';
 import '@/components/estimation-new/estimation-new.css';
 import { ClientPortalView } from '@/components/estimation-new/ClientPortalView';
+import { PdfPreviewModal } from '@/components/estimation-new/PdfPreviewModal';
 import type {
   AppNotification,
   Customer,
   Estimation,
+  Invoice as EstimationNewInvoice,
 } from '@/lib/estimation-new/types/estimation';
 import { useCart } from '@/contexts/CartContext';
 import { clientApi } from './lib/api';
@@ -71,7 +73,7 @@ export function EstimationNewClientPortal({
     billingAddress: '',
     shippingAddress: '',
     emailVerified: false,
-    accessStatus: 'active',
+    accessStatus: 'provisional',
     provisionalToken: '',
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
@@ -102,6 +104,16 @@ export function EstimationNewClientPortal({
   const [showBoutiqueModal, setShowBoutiqueModal] = useState(false);
   const [boutiqueProductSheet, setBoutiqueProductSheet] = useState<OrderItem | null>(null);
   const [selectedInvoiceForModal, setSelectedInvoiceForModal] = useState<Invoice | null>(null);
+  const [printTarget, setPrintTarget] = useState<{
+    estimation: Estimation;
+    invoice?: EstimationNewInvoice | null;
+  } | null>(null);
+  const [pdfPreviewOpen, setPdfPreviewOpen] = useState(false);
+  const [sessionLoaded, setSessionLoaded] = useState(false);
+  const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [passwordSetupBusy, setPasswordSetupBusy] = useState(false);
+  const [passwordSetupError, setPasswordSetupError] = useState('');
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(
     null
   );
@@ -211,6 +223,12 @@ export function EstimationNewClientPortal({
           billingAddress: address,
           shippingAddress: address,
           emailVerified: Boolean(session.emailVerified),
+          accessStatus:
+            session.accessStatus === 'provisional' || session.accessStatus === 'disabled'
+              ? session.accessStatus
+              : 'active',
+          provisionalExpiresAt: session.provisionalExpiresAt || prev.provisionalExpiresAt,
+          provisionalToken: session.provisionalToken || prev.provisionalToken,
           siret: session.siret || prev.siret,
           vatNumber: session.vatNumber || prev.vatNumber,
           legalForm: session.legalStatus || prev.legalForm,
@@ -224,6 +242,7 @@ export function EstimationNewClientPortal({
           phone,
           avatarUrl: session.avatarUrl || prev.avatarUrl,
           emailVerified: Boolean(session.emailVerified),
+          hasPassword: Boolean(session.hasPassword),
           siretVerified: Boolean(session.siretVerified),
           companyName: session.companyName || prev.companyName,
           siret: session.siret || prev.siret,
@@ -235,6 +254,7 @@ export function EstimationNewClientPortal({
           nafCode: session.nafCode || prev.nafCode,
         }));
 
+        setSessionLoaded(true);
         void refreshData();
       })
       .catch(() => {
@@ -424,64 +444,102 @@ export function EstimationNewClientPortal({
     [notifications, customer.id]
   );
 
-  return (
-    <div data-surface="amber" className="estimation-new-root dark min-h-screen bg-[#050507] text-[#f2f1f5]">
-      <NoticeBanner user={userProfile} onOpenSiretModal={() => setShowSiretModal(true)} />
-
-      {/* Barre de navigation conservant toutes les fonctions existantes sans équivalent */}
-      <div className="border-b border-white/10 bg-[#0d0d10] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setActiveSection('portal')}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold border transition-colors ${
-              activeSection === 'portal'
-                ? 'border-orange-500/60 bg-orange-500/15 text-orange-300'
-                : 'border-white/10 bg-[#161619] text-zinc-300 hover:border-orange-500/40'
-            }`}
-          >
-            <FileText className="w-3.5 h-3.5" />
-            Tableau de bord &amp; Commandes
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSection('invoices')}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold border transition-colors ${
-              activeSection === 'invoices'
-                ? 'border-orange-500/60 bg-orange-500/15 text-orange-300'
-                : 'border-white/10 bg-[#161619] text-zinc-300 hover:border-orange-500/40'
-            }`}
-          >
-            <Receipt className="w-3.5 h-3.5" />
-            Factures ({invoices.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSection('disputes')}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold border transition-colors ${
-              activeSection === 'disputes'
-                ? 'border-orange-500/60 bg-orange-500/15 text-orange-300'
-                : 'border-white/10 bg-[#161619] text-zinc-300 hover:border-orange-500/40'
-            }`}
-          >
-            <ShieldAlert className="w-3.5 h-3.5" />
-            Litiges ({disputes.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSection('settings')}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold border transition-colors ${
-              activeSection === 'settings'
-                ? 'border-orange-500/60 bg-orange-500/15 text-orange-300'
-                : 'border-white/10 bg-[#161619] text-zinc-300 hover:border-orange-500/40'
-            }`}
-          >
-            <Settings className="w-3.5 h-3.5" />
-            Compte &amp; Sécurité
-          </button>
+  if (!sessionLoaded) {
+    return (
+      <div
+        data-surface="amber"
+        className="estimation-new-root dark flex min-h-screen w-full flex-1 items-center justify-center bg-[#050507] text-[#f2f1f5]"
+      >
+        <div className="flex flex-col items-center gap-3">
+          <div className="h-7 w-7 animate-spin rounded-full border-2 border-amber-500/30 border-t-amber-400" />
+          <p className="text-xs text-zinc-400">Chargement de votre espace client…</p>
         </div>
+      </div>
+    );
+  }
 
-        <div className="flex flex-wrap items-center gap-2">
+  const isProvisional = customer.accessStatus !== 'active';
+
+  return (
+    <div data-surface="amber" className="estimation-new-root dark min-h-screen w-full flex-1 bg-[#050507] text-[#f2f1f5]">
+      {!isProvisional && (
+        <NoticeBanner user={userProfile} onOpenSiretModal={() => setShowSiretModal(true)} />
+      )}
+
+      {/* Barre de navigation complète réservée aux comptes activés après paiement */}
+      {!isProvisional ? (
+        <div className="border-b border-white/10 bg-[#0d0d10] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveSection('portal')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold border transition-colors ${
+                activeSection === 'portal'
+                  ? 'border-orange-500/60 bg-orange-500/15 text-orange-300'
+                  : 'border-white/10 bg-[#161619] text-zinc-300 hover:border-orange-500/40'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              Tableau de bord &amp; Commandes
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSection('invoices')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold border transition-colors ${
+                activeSection === 'invoices'
+                  ? 'border-orange-500/60 bg-orange-500/15 text-orange-300'
+                  : 'border-white/10 bg-[#161619] text-zinc-300 hover:border-orange-500/40'
+              }`}
+            >
+              <Receipt className="w-3.5 h-3.5" />
+              Factures ({invoices.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSection('disputes')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold border transition-colors ${
+                activeSection === 'disputes'
+                  ? 'border-orange-500/60 bg-orange-500/15 text-orange-300'
+                  : 'border-white/10 bg-[#161619] text-zinc-300 hover:border-orange-500/40'
+              }`}
+            >
+              <ShieldAlert className="w-3.5 h-3.5" />
+              Litiges ({disputes.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSection('settings')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold border transition-colors ${
+                activeSection === 'settings'
+                  ? 'border-orange-500/60 bg-orange-500/15 text-orange-300'
+                  : 'border-white/10 bg-[#161619] text-zinc-300 hover:border-orange-500/40'
+              }`}
+            >
+              <Settings className="w-3.5 h-3.5" />
+              Compte &amp; Sécurité
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => router.push('/boutique')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#161619] px-3.5 py-2 text-xs font-semibold text-zinc-300 hover:border-orange-500/40 hover:text-white transition-colors"
+            >
+              <ShoppingBag className="w-3.5 h-3.5 text-orange-400" />
+              Boutique
+            </button>
+            <Link
+              href="/mon-compte/parametres/informations-fiscales"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#161619] px-3.5 py-2 text-xs font-semibold text-zinc-300 hover:border-orange-500/40 hover:text-white transition-colors"
+            >
+              <Building2 className="w-3.5 h-3.5 text-orange-400" />
+              Informations fiscales &amp; SIRET
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <div className="border-b border-white/10 bg-[#0d0d10] px-4 py-2.5 flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={() => router.push('/boutique')}
@@ -490,23 +548,16 @@ export function EstimationNewClientPortal({
             <ShoppingBag className="w-3.5 h-3.5 text-orange-400" />
             Boutique
           </button>
-          <Link
-            href="/mon-compte/parametres/informations-fiscales"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#161619] px-3.5 py-2 text-xs font-semibold text-zinc-300 hover:border-orange-500/40 hover:text-white transition-colors"
-          >
-            <Building2 className="w-3.5 h-3.5 text-orange-400" />
-            Informations fiscales &amp; SIRET
-          </Link>
         </div>
-      </div>
+      )}
 
-      {activeSection === 'portal' && (
+      {(isProvisional || activeSection === 'portal') && (
         <ClientPortalView
           customer={customer}
           estimations={estimations}
           notifications={portalNotifications}
           onMarkNotificationsRead={handleMarkNotificationsAsRead}
-          onDeclarePaid={async (estimationId, _requestId, note) => {
+          onDeclarePaid={async (estimationId, requestId, note, proof) => {
             const target = estimations.find((e) => e.id === estimationId);
             const expectedVersion = typeof (target as any)?.version === 'number' ? (target as any).version : 0;
             try {
@@ -516,7 +567,7 @@ export function EstimationNewClientPortal({
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   credentials: 'same-origin',
-                  body: JSON.stringify({ expectedVersion, note }),
+                  body: JSON.stringify({ expectedVersion, requestId, note, proof }),
                 }
               );
               const data = await res.json().catch(() => ({}));
@@ -554,11 +605,13 @@ export function EstimationNewClientPortal({
               showToast('error', 'Erreur réseau lors de la confirmation de réception.');
             }
           }}
-          onPrintEstimate={() => {
-            showToast('error', 'Disponible à l’étape 5 après connexion aux devis réels.');
+          onPrintEstimate={(est) => {
+            setPrintTarget({ estimation: est, invoice: null });
+            setPdfPreviewOpen(true);
           }}
-          onPrintInvoice={() => {
-            setActiveSection('invoices');
+          onPrintInvoice={(est, inv) => {
+            setPrintTarget({ estimation: est, invoice: inv });
+            setPdfPreviewOpen(true);
           }}
           onOpenDispute={() => {
             setDisputePreselectedOrder(null);
@@ -578,7 +631,7 @@ export function EstimationNewClientPortal({
         />
       )}
 
-      {activeSection === 'invoices' && (
+      {!isProvisional && activeSection === 'invoices' && (
         <div className="p-4 md:p-8 max-w-6xl mx-auto">
           <InvoicesView
             user={userProfile}
@@ -599,7 +652,7 @@ export function EstimationNewClientPortal({
         </div>
       )}
 
-      {activeSection === 'disputes' && (
+      {!isProvisional && activeSection === 'disputes' && (
         <div className="p-4 md:p-8 max-w-6xl mx-auto">
           <DisputesView
             disputes={disputes}
@@ -616,7 +669,7 @@ export function EstimationNewClientPortal({
         </div>
       )}
 
-      {activeSection === 'settings' && (
+      {!isProvisional && activeSection === 'settings' && (
         <div className="p-4 md:p-8 max-w-6xl mx-auto">
           <AccountSettingsView
             user={userProfile}
@@ -671,6 +724,128 @@ export function EstimationNewClientPortal({
           setShowBoutiqueModal(true);
         }}
       />
+
+      <PdfPreviewModal
+        open={pdfPreviewOpen}
+        estimation={printTarget?.estimation ?? null}
+        invoice={printTarget?.invoice ?? null}
+        customer={customer}
+        role="client"
+        onClose={() => setPdfPreviewOpen(false)}
+      />
+
+      {sessionLoaded &&
+        customer.accessStatus === 'active' &&
+        userProfile.hasPassword === false && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Créer votre mot de passe"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          >
+            <div className="w-full max-w-md rounded-2xl border border-emerald-500/35 bg-[#0e1116] p-6 text-[#f2f1f5] shadow-2xl">
+              <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-3 py-1 text-[11px] font-semibold text-emerald-300">
+                Compte client activé
+              </div>
+              <h2 className="text-lg font-semibold text-white">
+                Choisissez votre mot de passe
+              </h2>
+              <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+                Votre paiement a été validé et votre espace client permanent est maintenant actif. Définissez votre mot de passe pour vos prochaines connexions et continuer.
+              </p>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setPasswordSetupError('');
+                  if (newPasswordInput.length < 8) {
+                    setPasswordSetupError('Le mot de passe doit contenir au moins 8 caractères.');
+                    return;
+                  }
+                  if (newPasswordInput !== confirmPasswordInput) {
+                    setPasswordSetupError('Les deux mots de passe ne correspondent pas.');
+                    return;
+                  }
+                  setPasswordSetupBusy(true);
+                  try {
+                    const res = await fetch('/api/boutique/set-password', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      credentials: 'same-origin',
+                      body: JSON.stringify({ password: newPasswordInput }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                      setPasswordSetupError(data.error || 'Impossible d’enregistrer le mot de passe.');
+                      return;
+                    }
+                    setUserProfile((prev) => ({ ...prev, hasPassword: true }));
+                    setNewPasswordInput('');
+                    setConfirmPasswordInput('');
+                    showToast('success', 'Mot de passe enregistré ! Vous pouvez continuer.');
+                  } catch {
+                    setPasswordSetupError('Erreur réseau. Veuillez réessayer.');
+                  } finally {
+                    setPasswordSetupBusy(false);
+                  }
+                }}
+                className="mt-4 space-y-3"
+              >
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-300">
+                    Identifiant (E-mail)
+                  </label>
+                  <input
+                    type="email"
+                    value={userProfile.email || customer.email || ''}
+                    readOnly
+                    className="w-full cursor-not-allowed rounded-xl border border-white/10 bg-[#12151b] px-3.5 py-2.5 text-sm font-medium text-zinc-300 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-300">
+                    Nouveau mot de passe (min. 8 caractères)
+                  </label>
+                  <input
+                    type="password"
+                    value={newPasswordInput}
+                    onChange={(e) => setNewPasswordInput(e.target.value)}
+                    placeholder="••••••••"
+                    required
+                    minLength={8}
+                    className="w-full rounded-xl border border-white/15 bg-[#161920] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-emerald-400 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-300">
+                    Confirmer le mot de passe
+                  </label>
+                  <input
+                    type="password"
+                    value={confirmPasswordInput}
+                    onChange={(e) => setConfirmPasswordInput(e.target.value)}
+                    placeholder="••••••••"
+                    required
+                    minLength={8}
+                    className="w-full rounded-xl border border-white/15 bg-[#161920] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-emerald-400 focus:outline-none"
+                  />
+                </div>
+                {passwordSetupError && (
+                  <p className="rounded-lg border border-rose-500/35 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
+                    {passwordSetupError}
+                  </p>
+                )}
+                <button
+                  type="submit"
+                  disabled={passwordSetupBusy}
+                  className="mt-2 w-full rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-emerald-950 transition hover:bg-emerald-400 disabled:opacity-50"
+                >
+                  {passwordSetupBusy ? 'Enregistrement…' : 'Valider mon mot de passe et continuer'}
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
 
       {toast && (
         <div

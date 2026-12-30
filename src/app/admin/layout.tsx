@@ -121,6 +121,7 @@ function AdminContent({ children }: { children: React.ReactNode }) {
         const expiredReasons = [
           'expired', 'error', 'unknown_error',
           'auth/session-cookie-expired', 'auth/session-cookie-revoked',
+          'auth/invalid-session-cookie',
           'auth/id-token-expired', 'auth/id-token-revoked',
           'auth/argument-error', 'auth/invalid-auth-token',
           'user_not_found', 'no_session'
@@ -131,7 +132,7 @@ function AdminContent({ children }: { children: React.ReactNode }) {
           try { sessionStorage.clear(); } catch {}
           try { await signOut(getAuth()); } catch {}
           await clearSession();
-          router.push('/admin/login?reason=session_expired');
+          window.location.replace('/admin/login?reason=session_expired');
           return;
         }
       } catch (err) {
@@ -161,13 +162,13 @@ function AdminContent({ children }: { children: React.ReactNode }) {
     await performLogout('/admin/login');
   };
 
-  /** Centralized logout: clears client state + server cookies, then redirects. */
+  /** Centralized logout: clears client state + server cookies, then hard-redirects. */
   const performLogout = async (target: string) => {
     try { localStorage.clear(); } catch {}
     try { sessionStorage.clear(); } catch {}
     try { await signOut(getAuth()); } catch {}
-    await clearSession();
-    router.push(target);
+    await clearSession().catch(() => {});
+    window.location.replace(target);
   };
 
   // Logout guard: only logout if genuinely unauthenticated, never during Firebase resolution race
@@ -221,11 +222,25 @@ function AdminContent({ children }: { children: React.ReactNode }) {
     const elapsed = Date.now() - mountedAt.current;
     const GUARD_GRACE_MS = 30000;
 
-    // Session exists but Firebase hasn't resolved yet — wait during loading + long debounce
+    // Session cookie exists but Firebase Auth user is gone — never leave an empty-sidebar shell
     if (hasSession && !hasValidFirebaseUser) {
-      if (isUserLoading || sessionLoading || elapsed < GUARD_GRACE_MS) return;
-      // Firebase still null after 30s; rely on the 60s polling to detect real session death
-      return;
+      if (isUserLoading || sessionLoading || elapsed < 8000) return;
+      let cancelled = false;
+      (async () => {
+        try {
+          const result = await verifySession();
+          if (cancelled) return;
+          if (!result.valid) {
+            startLogout(() => { performLogout('/admin/login?reason=session_expired'); });
+            return;
+          }
+          // Even if the cookie is still present, Firebase client auth is dead -> force clean re-login
+          startLogout(() => { performLogout('/admin/login?reason=session_expired'); });
+        } catch {
+          // Transient error: let polling retry
+        }
+      })();
+      return () => { cancelled = true; };
     }
 
     // Session exists and Firebase resolved — all good

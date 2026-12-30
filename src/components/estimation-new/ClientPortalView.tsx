@@ -765,6 +765,34 @@ export function ClientPortalView({
           </div>
         </div>
 
+        {(() => {
+          const clientNotice = (est as any).clientPaymentNotice;
+          const rejectionReason =
+            (pendingReq as any)?.lastRejectionReason ||
+            (est as any).lastPaymentRejectionReason ||
+            '';
+          const publicMessages: any[] = Array.isArray(est.messages)
+            ? (est.messages as any[]).filter(
+                (m) =>
+                  !m?.internalOnly &&
+                  ((typeof m?.body === 'string' && m.body.trim()) ||
+                    (typeof m?.text === 'string' && m.text.trim())),
+              )
+            : [];
+          const latestMsg = publicMessages[0];
+          const msgAuthor = clientNotice?.senderName || latestMsg?.senderName || latestMsg?.authorName;
+          const msgText = clientNotice?.body || latestMsg?.body || latestMsg?.text || rejectionReason;
+          if (!msgText) return null;
+          return (
+            <div className="rounded-xl border border-amber-500/35 bg-amber-500/[0.08] px-3.5 py-2.5 text-xs text-amber-900 dark:border-[#f3ad66]/35 dark:bg-[#f3ad66]/[0.08] dark:text-[#fde6c4]">
+              <p className="font-semibold">
+                {msgAuthor ? `Message de ${msgAuthor}` : 'Message de l’équipe PixiaTech'}
+              </p>
+              <p className="mt-0.5 leading-relaxed">{msgText}</p>
+            </div>
+          );
+        })()}
+
         <div className="flex flex-wrap items-center gap-2">
           {declaredReq ? (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-500/35 bg-violet-500/12 px-3.5 py-2 text-xs font-medium text-violet-800 dark:border-[#c59bff]/40 dark:bg-[#c59bff]/15 dark:text-[#e2cdff]">
@@ -853,7 +881,13 @@ export function ClientPortalView({
                 {est.orderNumber}
               </span>
               <span className="rounded-full border border-sky-500/35 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
-                En cours
+                {est.status === 'fournisseur'
+                  ? 'Votre commande est en préparation'
+                  : est.status === 'en_livraison'
+                    ? 'En transit'
+                    : est.status === 'livre' || est.status === 'reception_confirmee'
+                      ? 'Livrée'
+                      : 'En cours'}
               </span>
               <span className="text-xs text-[var(--muted)]">
                 · {est.orderSource === 'boutique' ? 'Boutique' : `Issu de ${est.number}`}
@@ -900,17 +934,29 @@ export function ClientPortalView({
             const trackingUrl = trackingNumber
               ? getCarrierTrackingUrl(carrierName, trackingNumber)
               : null;
-            const forwarderArrivalDate = (est.forwarderExpectedArrivalDate || '').trim();
-            if (!forwarderArrivalDate) return null;
+            const forwarderArrivalDate = (
+              est.forwarderExpectedArrivalDate ||
+              est.receipt?.estimatedDeliveryDate ||
+              est.tracking?.estimatedDeliveryDate ||
+              ''
+            ).trim();
+            const effectiveClientDeliveryDate =
+              committedDate ||
+              primaryShipment?.estimatedDeliveryDate ||
+              forwarderArrivalDate;
+            const isPreparing = est.status === 'fournisseur' || est.status === 'traite';
+            if (!forwarderArrivalDate && !isPreparing && !effectiveClientDeliveryDate) return null;
 
             if (!isPickedUp || !trackingNumber) {
               return (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--line)] bg-slate-900/[0.02] px-4 py-3 text-sm font-medium text-[var(--ink)] dark:bg-white/[0.03]">
                   <span>Votre commande est en préparation</span>
-                  <span className="inline-flex items-center gap-1.5 text-xs font-normal text-[var(--muted)]">
-                    <Calendar className="h-3.5 w-3.5 text-amber-500" />
-                    Livraison prévue : {formatDateLongFr(committedDate || forwarderArrivalDate)}
-                  </span>
+                  {effectiveClientDeliveryDate && (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-normal text-[var(--muted)]">
+                      <Calendar className="h-3.5 w-3.5 text-amber-500" />
+                      Livraison prévue : {formatDateLongFr(effectiveClientDeliveryDate)}
+                    </span>
+                  )}
                 </div>
               );
             }
@@ -926,7 +972,7 @@ export function ClientPortalView({
                     <Calendar className="h-3.5 w-3.5 text-amber-500" />
                     {est.leadTime?.actualClientDeliveryDate
                       ? `Livrée le ${formatDateLongFr(est.leadTime.actualClientDeliveryDate)}`
-                      : `Livraison prévue : ${formatDateLongFr(committedDate)}`}
+                      : `Livraison prévue : ${formatDateLongFr(effectiveClientDeliveryDate)}`}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -1073,19 +1119,31 @@ export function ClientPortalView({
               J’ai payé ({formatCurrency(summary.remainingTTC)})
             </button>
           ) : null}
-          {canConfirm && (
-            <button
-              type="button"
-              onClick={() => {
-                setConfirmTarget(est);
-                setConfirmNote('Colis reçu en bon état et conforme.');
-              }}
-              className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 dark:bg-[#4fdc9f] dark:text-[#08120d]"
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              Confirmer la réception
-            </button>
-          )}
+          {canConfirm && (() => {
+            const isCodeVerified = Boolean(
+              est.deliveryProof?.verified || est.deliveryProof?.status === 'confirmed',
+            );
+            return (
+              <button
+                type="button"
+                disabled={!isCodeVerified}
+                title={
+                  isCodeVerified
+                    ? 'Confirmer la bonne réception de votre commande'
+                    : 'Validez d’abord votre code à 6 chiffres ci-dessous'
+                }
+                onClick={() => {
+                  if (!isCodeVerified) return;
+                  setConfirmTarget(est);
+                  setConfirmNote('Colis reçu en bon état et conforme.');
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-[#4fdc9f] dark:text-[#08120d]"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Confirmer la réception
+              </button>
+            );
+          })()}
           {est.clientConfirmedReceiptAt && (
             <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-[#4fdc9f]">
               <Check className="h-3.5 w-3.5" />
@@ -1112,11 +1170,18 @@ export function ClientPortalView({
           </button>
         </div>
 
-        <ClientDeliveryCodePanel
-          estimation={est}
-          customer={customer}
-          onOrderUpdated={onOrderUpdated}
-        />
+        {(est.status === 'livraison_client' ||
+          Boolean(est.deliveryProof?.codeSentAt) ||
+          Boolean(est.deliveryProof?.verified) ||
+          (est.shipments ?? []).some(
+            (s) => s.status === 'en_livraison' || s.status === 'livree',
+          )) && (
+          <ClientDeliveryCodePanel
+            estimation={est}
+            customer={customer}
+            onOrderUpdated={onOrderUpdated}
+          />
+        )}
       </article>
     );
   };
@@ -1138,6 +1203,11 @@ export function ClientPortalView({
               <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:text-[#6ee7b7]">
                 Terminée
               </span>
+              {est.deliveryProof?.verified && (
+                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:text-[#4fdc9f]">
+                  Code validé
+                </span>
+              )}
             </div>
             <p className="mt-1 text-xs text-[var(--muted)]">
               {est.products.map((p) => `${p.quantity} × ${p.name}`).join(' · ')}
@@ -1240,6 +1310,13 @@ export function ClientPortalView({
             {est.refund.status === 'refuse' &&
               `Demande de remboursement refusée.${est.refund.adminNote ? ` ${est.refund.adminNote}` : ''}`}
           </div>
+        )}
+        {est.deliveryProof?.status === 'to_verify' && !est.deliveryProof?.verified && (
+          <ClientDeliveryCodePanel
+            estimation={est}
+            customer={customer}
+            onOrderUpdated={onOrderUpdated}
+          />
         )}
       </article>
     );
@@ -1422,36 +1499,12 @@ export function ClientPortalView({
                   count: quotes.length,
                   icon: FileText,
                 },
-                {
-                  id: 'commandes' as const,
-                  label: locale === 'zh' ? '进行中' : locale === 'en' ? 'In progress' : 'En cours',
-                  count: orders.length,
-                  icon: Clock,
-                },
-                {
-                  id: 'mes_commandes' as const,
-                  label: locale === 'zh' ? '我的订单' : locale === 'en' ? 'My orders' : 'Mes commandes',
-                  count: archivedOrders.length,
-                  icon: ShoppingBag,
-                },
-                {
-                  id: 'documents' as const,
-                  label: locale === 'zh' ? '单据与发票' : locale === 'en' ? 'Documents & invoices' : 'Documents & factures',
-                  count: modeInvoices.length,
-                  icon: Receipt,
-                },
               ]
-            ).map((tab, idx) => {
+            ).map((tab) => {
               const Icon = tab.icon;
               const active = provisionalTab === tab.id;
               return (
                 <div key={tab.id} className="flex shrink-0 items-center">
-                  {idx === 3 && (
-                    <span
-                      aria-hidden="true"
-                      className="mx-2 h-5 w-px bg-[var(--line)]"
-                    />
-                  )}
                   <button
                     type="button"
                     role="tab"
@@ -1486,97 +1539,15 @@ export function ClientPortalView({
             })}
           </div>
 
-          {/* Provisional tab content */}
+          {/* Provisional tab content: strictly Estimations only */}
           <div className="mt-5 space-y-3">
-            {provisionalTab === 'estimations' &&
-              (quotes.length === 0 ? (
-                <p className="py-12 text-center text-sm text-[var(--muted)]">
-                  Aucune estimation en cours.
-                </p>
-              ) : (
-                quotes.map((est) => renderQuoteCard(est))
-              ))}
-
-            {provisionalTab === 'commandes' &&
-              (orders.length === 0 ? (
-                <p className="py-12 text-center text-sm text-[var(--muted)]">
-                  Aucune commande en cours.
-                </p>
-              ) : (
-                orders.map((est) => renderActiveOrderCard(est))
-              ))}
-
-            {provisionalTab === 'mes_commandes' &&
-              (archivedOrders.length === 0 ? (
-                <p className="py-12 text-center text-sm text-[var(--muted)]">
-                  Aucune commande archivée pour le moment.
-                </p>
-              ) : (
-                archivedOrders.map((est) => renderArchivedOrderCard(est))
-              ))}
-
-            {provisionalTab === 'documents' &&
-              (modeInvoices.length === 0 ? (
-                <p className="py-12 text-center text-sm text-[var(--muted)]">
-                  Aucun document ni facture pour le moment.
-                </p>
-              ) : (
-                modeInvoices.map(({estimation, invoice}) => {
-                  const pendingReq = (estimation.paymentRequests ?? []).find(
-                    (r) => r.invoiceId === invoice.id && r.status === 'en_attente',
-                  );
-                  return (
-                    <article
-                      key={invoice.id}
-                      className="flex flex-col gap-3 rounded-2xl border border-[var(--row-card-border)] bg-[var(--row-card-bg)] p-4 sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-sm font-semibold text-[var(--ink)]">
-                            {invoice.number}
-                          </span>
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                              invoice.status === 'payee'
-                                ? 'bg-emerald-500/12 text-emerald-700 dark:text-[#6ee7b7]'
-                                : 'bg-amber-500/12 text-amber-700 dark:text-[#f3ad66]'
-                            }`}
-                          >
-                            {invoice.status === 'payee' ? 'Payée' : 'À régler'}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-xs text-[var(--muted)]">
-                          {getDisplayPrimaryRef(estimation)} · Émise le{' '}
-                          {formatDateShort(invoice.issuedAt)}
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-sm font-semibold tabular-nums text-[var(--ink)]">
-                          {formatCurrency(invoice.amountTTC)} TTC
-                        </span>
-                        {pendingReq && customer.accessStatus !== 'disabled' && (
-                          <button
-                            type="button"
-                            onClick={() => openCheckout(estimation, pendingReq.id)}
-                            className="inline-flex items-center gap-1.5 rounded-full bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400"
-                          >
-                            <CreditCard className="h-3.5 w-3.5" />
-                            J’ai payé
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => onPrintInvoice(estimation, invoice)}
-                          className="obs-btn rounded-full px-3.5 py-1.5 text-xs font-medium"
-                        >
-                          <Printer className="h-3.5 w-3.5" />
-                          PDF
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })
-              ))}
+            {quotes.length === 0 ? (
+              <p className="py-12 text-center text-sm text-[var(--muted)]">
+                Aucune estimation en cours.
+              </p>
+            ) : (
+              quotes.map((est) => renderQuoteCard(est))
+            )}
           </div>
         </div>
       ) : (

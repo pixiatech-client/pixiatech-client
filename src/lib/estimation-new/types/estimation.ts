@@ -316,6 +316,14 @@ export interface PaymentRequest {
   paymentUrl: string;
   sentAt: string; // ISO
   lastResentAt?: string; // ISO
+  sendCount?: number;
+  sentByName?: string;
+  lastResentByName?: string;
+  sendHistory?: Array<{
+    sentAt: string;
+    sentByName: string;
+    sentTo?: string;
+  }>;
   expiresAt: string; // ISO
   declaredAt?: string; // ISO
   declaredBy?: string;
@@ -1510,6 +1518,180 @@ export function matchesForwarderTab(est: Estimation, tabId: StatusTabId): boolea
   return false;
 }
 
+export interface PreviousStepTarget {
+  targetStatus: EstimationStatus;
+  shortLabel: string;
+  actionLabel: string;
+  extraUpdates: Record<string, unknown>;
+}
+
+/**
+ * Computes the exact 1-step rollback target for an estimation/order so an admin
+ * or commercial can undo an accidental action without restarting from scratch.
+ */
+export function getPreviousStepTarget(est: Estimation): PreviousStepTarget | null {
+  if (est.isLocked) return null;
+  const st = est.status;
+
+  if (st === 'archive') {
+    let target: EstimationStatus | null =
+      est.previousStatus && est.previousStatus !== 'archive' && est.previousStatus !== 'corbeille'
+        ? est.previousStatus
+        : null;
+    if (!target && Array.isArray(est.history)) {
+      for (const h of est.history) {
+        if (h?.fromStatus && h.fromStatus !== 'archive' && h.fromStatus !== 'corbeille') {
+          target = h.fromStatus;
+          break;
+        }
+      }
+    }
+    if (!target) {
+      if (
+        est.deliveryProof?.verified ||
+        (est.shipments ?? []).some((s) => s.status === 'livree' || s.status === 'en_livraison')
+      ) {
+        target = 'livraison_client';
+      } else if (est.receipt?.actualReceiptDate) {
+        target = 'reception_confirmee';
+      } else if (est.deliveredAt) {
+        target = 'livre';
+      } else if (est.pickedUpAt) {
+        target = 'en_livraison';
+      } else if (est.supplierId) {
+        target = 'fournisseur';
+      } else {
+        target = 'traite';
+      }
+    }
+    const nextShipments = (est.shipments ?? []).map((s) =>
+      s.status === 'livree'
+        ? { ...s, status: 'en_livraison' as const, deliveredDate: '' }
+        : s,
+    );
+    const nextDeliveryProof = est.deliveryProof
+      ? {
+          ...est.deliveryProof,
+          verified: false,
+          status: 'to_verify' as const,
+          verifiedAt: undefined,
+        }
+      : undefined;
+    const nextLeadTime = est.leadTime?.actualClientDeliveryDate
+      ? { ...est.leadTime, actualClientDeliveryDate: undefined }
+      : est.leadTime;
+    return {
+      targetStatus: target,
+      shortLabel: STATUS_LABELS[target] ?? target,
+      actionLabel: `Annuler l’archivage (revenir à « ${STATUS_LABELS[target] ?? target} »)`,
+      extraUpdates: {
+        ...(nextShipments.length > 0 ? { shipments: nextShipments } : {}),
+        ...(nextDeliveryProof ? { deliveryProof: nextDeliveryProof } : {}),
+        ...(nextLeadTime ? { leadTime: nextLeadTime } : {}),
+      },
+    };
+  }
+
+  if (st === 'livraison_client') {
+    const target: EstimationStatus = est.receipt?.actualReceiptDate ? 'reception_confirmee' : 'livre';
+    const nextShipments = (est.shipments ?? []).map((s) => ({
+      ...s,
+      status: 'a_preparer' as const,
+      deliveredDate: '',
+    }));
+    return {
+      targetStatus: target,
+      shortLabel: STATUS_LABELS[target] ?? 'Entrepôt',
+      actionLabel: `Revenir à l’étape précédente (« ${STATUS_LABELS[target] ?? target} »)`,
+      extraUpdates: {
+        ...(nextShipments.length > 0 ? { shipments: nextShipments } : {}),
+        deliveryProof: null,
+        leadTime: est.leadTime
+          ? { ...est.leadTime, actualClientDeliveryDate: undefined }
+          : undefined,
+      },
+    };
+  }
+
+  if (st === 'reception_confirmee') {
+    return {
+      targetStatus: 'livre',
+      shortLabel: 'Livrée à l’entrepôt',
+      actionLabel: 'Revenir à « Livrée à l’entrepôt »',
+      extraUpdates: {
+        receiptConfirmed: false,
+        receipt: {
+          ...est.receipt,
+          status: 'en_transit',
+          actualReceiptDate: '',
+          checkedAt: undefined,
+          checkedBy: undefined,
+        },
+      },
+    };
+  }
+
+  if (st === 'livre') {
+    return {
+      targetStatus: 'en_livraison',
+      shortLabel: 'En transit',
+      actionLabel: 'Revenir à « En transit » (Transitaire)',
+      extraUpdates: {
+        deliveredAt: null,
+        forwarderStatus: 'en_cours',
+      },
+    };
+  }
+
+  if (st === 'en_livraison') {
+    return {
+      targetStatus: 'fournisseur',
+      shortLabel: 'Chez fournisseur',
+      actionLabel: 'Revenir à « Chez fournisseur »',
+      extraUpdates: {
+        pickedUpAt: null,
+        deliveredAt: null,
+        forwarderStatus: null,
+      },
+    };
+  }
+
+  if (st === 'fournisseur') {
+    if (est.supplierReadyAt) {
+      return {
+        targetStatus: 'fournisseur',
+        shortLabel: 'À préparer',
+        actionLabel: 'Annuler « Prête à être livrée »',
+        extraUpdates: {
+          supplierReadyAt: null,
+          supplierReadyForDelivery: false,
+          supplierStatus: 'a_preparer',
+        },
+      };
+    }
+    return {
+      targetStatus: 'traite',
+      shortLabel: 'Traité',
+      actionLabel: 'Revenir à « Traité »',
+      extraUpdates: {
+        supplierReadyAt: null,
+        supplierReadyForDelivery: false,
+      },
+    };
+  }
+
+  if (st === 'traite') {
+    return {
+      targetStatus: 'en_attente',
+      shortLabel: 'En attente',
+      actionLabel: 'Revenir à « En attente »',
+      extraUpdates: {},
+    };
+  }
+
+  return null;
+}
+
 export function matchesStatusTab(est: Estimation, tab: TabDefinition): boolean {
   if (tab.id === 'a_preparer' || tab.id === 'prete') {
     return matchesSupplierTab(est, tab.id);
@@ -1528,7 +1710,8 @@ export function matchesStatusTab(est: Estimation, tab: TabDefinition): boolean {
         Boolean(est.forwarderId) &&
         (Boolean(est.supplierReadyAt) || !est.supplierId)) ||
       (est.status === 'fournisseur' && Boolean(est.supplierReadyAt) && !est.pickedUpAt) ||
-      est.status === 'en_livraison'
+      est.status === 'en_livraison' ||
+      est.status === 'livre'
     );
   }
   if (tab.id === 'entrepot') {

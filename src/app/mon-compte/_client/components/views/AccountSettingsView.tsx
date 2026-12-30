@@ -141,7 +141,8 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
     setPasswordError('');
     setPasswordSuccess(false);
 
-    if (!currentPassword) {
+    const hasExistingPassword = user.hasPassword !== false;
+    if (hasExistingPassword && !currentPassword) {
       setPasswordError('Veuillez saisir votre mot de passe actuel.');
       return;
     }
@@ -155,12 +156,26 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
     }
 
     try {
-      await clientApi.changePassword(currentPassword, newPassword);
+      if (hasExistingPassword) {
+        await clientApi.changePassword(currentPassword, newPassword);
+      } else {
+        const res = await fetch('/api/boutique/set-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ password: newPassword }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || 'Impossible de définir le mot de passe.');
+        }
+        onUpdateUser?.({ hasPassword: true });
+      }
       setPasswordSuccess(true);
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      showToast?.('success', 'Mot de passe modifié avec succès');
+      showToast?.('success', hasExistingPassword ? 'Mot de passe modifié avec succès' : 'Mot de passe créé avec succès');
       setTimeout(() => setPasswordSuccess(false), 4000);
     } catch (err: any) {
       const msg = err?.message || 'Erreur lors du changement de mot de passe.';
@@ -530,16 +545,18 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
             </div>
 
             <form onSubmit={handlePasswordSubmit} className="space-y-4 text-xs">
-              <div className="space-y-1">
-                <label className="text-neutral-700 font-semibold">Mot de passe actuel</label>
-                <input
-                  type="password"
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  placeholder="••••••••••••"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-black/10 focus:border-neutral-400"
-                />
-              </div>
+              {user.hasPassword !== false && (
+                <div className="space-y-1">
+                  <label className="text-neutral-700 font-semibold">Mot de passe actuel</label>
+                  <input
+                    type="password"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    placeholder="••••••••••••"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-black/10 focus:border-neutral-400"
+                  />
+                </div>
+              )}
 
               <div className="space-y-1">
                 <label className="text-neutral-700 font-semibold">Nouveau mot de passe</label>

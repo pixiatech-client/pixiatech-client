@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import {
   AlertCircle,
@@ -28,6 +28,7 @@ import {
   SlidersHorizontal,
   StickyNote,
   Truck,
+  Undo2,
   User,
   UserPlus,
   Users,
@@ -37,7 +38,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import {useEffect, useMemo, useState, type ReactNode} from 'react';
-import {ACTORS, PRODUCT_CATALOG, SUPPLIERS} from '@/lib/estimation-new/catalog';
+import {ACTORS, SUPPLIERS, findCatalogProductImage, getProductImageVariants} from '@/lib/estimation-new/catalog';
 import {sanitizeSharedQuestionNotes} from '@/lib/estimation-new/shared/checklist';
 import {
   CHANNEL_LABELS,
@@ -51,6 +52,7 @@ import {
   getCoherentOrderStatusLabel,
   getForwarderById,
   getForwarderEffectiveStatus,
+  getPreviousStepTarget,
   getSupplierEffectiveStatus,
   getSupplierPrepStatus,
   isOrderDeliveredToClient,
@@ -153,6 +155,8 @@ interface TableRowAccordionProps {
   onAssignSales?: (estimationId: string, salesName: string) => void;
   onOpenDetails: (estimation: Estimation) => void;
   onOpenTracking: (estimation: Estimation, leg?: 'receipt' | 'shipment') => void;
+  onConfirmReceipt?: (estimation: Estimation) => void;
+  onRevertLastStep?: (estimation: Estimation) => void;
   onOpenPayment?: (estimation: Estimation) => void;
   onOpenRefund?: (estimation: Estimation) => void;
   onOpenHistory: (estimation: Estimation) => void;
@@ -227,14 +231,6 @@ const ACTOR_BY_NAME: Record<string, ActorProfile> = Object.values(ACTORS).reduce
 const SUPPLIER_AVATAR_BY_ID: Record<string, string> = SUPPLIERS.reduce<Record<string, string>>(
   (acc, sup) => {
     if (sup.avatarUrl) acc[sup.id] = sup.avatarUrl;
-    return acc;
-  },
-  {},
-);
-
-const CATALOG_IMAGE_BY_REF: Record<string, string> = PRODUCT_CATALOG.reduce<Record<string, string>>(
-  (acc, item) => {
-    if (item.imageUrl) acc[item.reference] = item.imageUrl;
     return acc;
   },
   {},
@@ -389,8 +385,9 @@ function StackAvatar({
   );
 }
 
-function firstNameOf(fullName: string): string {
-  return fullName.trim().split(/\s+/)[0] || fullName;
+function firstNameOf(fullName?: string | null): string {
+  const clean = typeof fullName === 'string' ? fullName.trim() : '';
+  return clean ? clean.split(/\s+/)[0] || clean : 'Conseiller';
 }
 
 export function TableRowAccordion({
@@ -407,6 +404,8 @@ export function TableRowAccordion({
   onAssignSales,
   onOpenDetails,
   onOpenTracking,
+  onConfirmReceipt,
+  onRevertLastStep,
   onOpenPayment,
   onOpenRefund,
   onOpenHistory,
@@ -1357,7 +1356,7 @@ export function TableRowAccordion({
                         <span aria-hidden="true">·</span>
                         <span className="inline-flex items-center gap-1 font-medium text-[var(--ink-soft)]">
                           <UserAvatar
-                            name={latestCall.callerName}
+                            name={latestCall.callerName || 'Conseiller'}
                             src={latestCall.callerAvatarUrl}
                             initials={latestCall.callerInitials}
                             size="xs"
@@ -2080,15 +2079,16 @@ export function TableRowAccordion({
                       line.category === 'dalle'
                         ? computeLedTechnicalSpecs(line, estimation)
                         : null;
-                    const photoUrl =
+                    const rawPhotoUrl =
                       line.imageUrl ||
-                      CATALOG_IMAGE_BY_REF[line.reference] ||
+                      findCatalogProductImage(line) ||
                       estimation.productThumbnailUrl ||
                       undefined;
+                    const photoVariants = getProductImageVariants(rawPhotoUrl);
                     return (
                       <li key={line.id} className="flex items-start justify-between gap-2.5">
                         <div className="flex min-w-0 items-start gap-3">
-                          {photoUrl ? (
+                          {photoVariants ? (
                             <button
                               type="button"
                               tabIndex={tabIndex}
@@ -2096,7 +2096,7 @@ export function TableRowAccordion({
                                 e.stopPropagation();
                                 setProductPhotoPreview({
                                   attachment: {
-                                    url: photoUrl,
+                                    url: photoVariants.fullUrl,
                                     fileName: line.reference || line.name || 'produit',
                                     caption: line.name || line.reference,
                                   },
@@ -2109,8 +2109,10 @@ export function TableRowAccordion({
                               className="group/thumb h-12 w-12 shrink-0 cursor-zoom-in overflow-hidden rounded-lg border border-[var(--line-strong)] bg-slate-900/[0.04] shadow-sm transition hover:border-[var(--accent)]/60 sm:h-[52px] sm:w-[52px] dark:bg-white/[0.04]"
                             >
                               <img
-                                src={photoUrl}
+                                src={photoVariants.thumbUrl}
                                 alt={line.name || line.reference}
+                                loading="lazy"
+                                decoding="async"
                                 className="h-full w-full object-cover transition-transform duration-200 group-hover/thumb:scale-105"
                               />
                             </button>
@@ -2813,6 +2815,19 @@ export function TableRowAccordion({
                 onClick: () => onOpenRefund(estimation),
               });
             }
+            if (
+              isInternal &&
+              estimation.status === 'livre' &&
+              onConfirmReceipt
+            ) {
+              actionTabs.push({
+                id: 'confirm-receipt',
+                label: tl('Récupérer à l’entrepôt'),
+                icon: <PackageCheck className="h-3.5 w-3.5" aria-hidden="true" />,
+                tone: 'accent',
+                onClick: () => onConfirmReceipt(estimation),
+              });
+            }
             if (showTrackingButton) {
               actionTabs.push({
                 id: 'tracking',
@@ -2859,6 +2874,21 @@ export function TableRowAccordion({
                 icon: <MessageSquare className="h-3.5 w-3.5 opacity-80" aria-hidden="true" />,
                 onClick: () => onOpenChat(estimation),
               });
+            }
+            if (
+              isInternal &&
+              (isAdmin || role === 'commercial') &&
+              onRevertLastStep
+            ) {
+              const revertPlan = getPreviousStepTarget(estimation);
+              if (revertPlan) {
+                actionTabs.push({
+                  id: 'revert-step',
+                  label: tl(`Retour : ${revertPlan.shortLabel}`),
+                  icon: <Undo2 className="h-3.5 w-3.5 opacity-85" aria-hidden="true" />,
+                  onClick: () => onRevertLastStep(estimation),
+                });
+              }
             }
             if (estimation.attachment && (!isExternal || canSeeSitePhoto)) {
               actionTabs.push({

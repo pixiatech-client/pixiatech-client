@@ -1,7 +1,8 @@
-﻿'use client';
+'use client';
 
 import {AlertTriangle, CheckCircle2, KeyRound, Send} from 'lucide-react';
-import {useState} from 'react';
+import {AnimatePresence, motion} from 'framer-motion';
+import {useRef, useState} from 'react';
 import type {Customer, Estimation} from '@/lib/estimation-new/types/estimation';
 import {
   DELIVERY_CODE_MAX_ATTEMPTS,
@@ -31,10 +32,14 @@ export function ClientDeliveryCodePanel({
   const tr3 = (fr: string, en: string, zh: string) =>
     lang === 'zh' ? zh : lang === 'en' ? en : fr;
   const [busy, setBusy] = useState<'request' | 'verify' | null>(null);
+  const [phase, setPhase] = useState<'idle' | 'checking' | 'approved' | 'error'>('idle');
   const [codeInput, setCodeInput] = useState('');
-  const [receivedCodePreview, setReceivedCodePreview] = useState<string | null>(null);
-  const [sentChannelsLabel, setSentChannelsLabel] = useState<string | null>(null);
+  const [focused, setFocused] = useState(false);
+  const [isCascadePaste, setIsCascadePaste] = useState(false);
+  const [clearingRight, setClearingRight] = useState(false);
   const [feedback, setFeedback] = useState<{ok: boolean; text: string} | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const verifyingRef = useRef(false);
 
   const proof = estimation.deliveryProof;
   const isConfirmed = Boolean(proof?.verified || proof?.status === 'confirmed');
@@ -61,17 +66,16 @@ export function ClientDeliveryCodePanel({
     try {
       await ensureClientSession();
       const res = await requestClientDeliveryCodeOnServer(estimation.id);
-      setReceivedCodePreview(res.clientCode);
-      setSentChannelsLabel(formatChannelListFr(res.sentChannels));
       setFeedback({
         ok: true,
         text: tr3(
-          `Code envoyé sur vos canaux actifs (${formatChannelListFr(res.sentChannels)}).`,
-          `Code sent to your active channels (${formatChannelListFr(res.sentChannels)}).`,
-          `验证码已发送至您的有效渠道（${formatChannelListFr(res.sentChannels)}）。`,
+          `Code envoyé par e-mail (${formatChannelListFr(res.sentChannels)}).`,
+          `Code sent by email (${formatChannelListFr(res.sentChannels)}).`,
+          `验证码已发送至您的邮箱（${formatChannelListFr(res.sentChannels)}）。`,
         ),
       });
       onOrderUpdated?.(res.order);
+      inputRef.current?.focus();
     } catch (err) {
       setFeedback({
         ok: false,
@@ -89,8 +93,9 @@ export function ClientDeliveryCodePanel({
     }
   };
 
-  const handleVerifyCode = async () => {
-    const clean = codeInput.replace(/\D/g, '').slice(0, 6);
+  const handleVerifyCode = async (overrideCode?: string) => {
+    if (verifyingRef.current) return;
+    const clean = (overrideCode ?? codeInput).replace(/\D/g, '').slice(0, 6);
     if (clean.length !== 6) {
       setFeedback({
         ok: false,
@@ -102,7 +107,10 @@ export function ClientDeliveryCodePanel({
       });
       return;
     }
+    verifyingRef.current = true;
     setBusy('verify');
+    setPhase('checking');
+    setClearingRight(false);
     setFeedback(null);
     try {
       await ensureClientSession();
@@ -110,15 +118,30 @@ export function ClientDeliveryCodePanel({
         code: clean,
         method: 'client_code',
       });
-      onOrderUpdated?.(res.order);
       if (res.ok) {
-        setCodeInput('');
-        setReceivedCodePreview(null);
+        setPhase('approved');
         setFeedback({
           ok: true,
-          text: tr3('Livraison confirmée. Merci !', 'Delivery confirmed. Thank you!', '收货已确认，感谢您！'),
+          text: tr3('Code validé ! Vous pouvez confirmer la réception.', 'Code approved! You can confirm delivery.', '验证码已通过，您可以确认收货。'),
         });
+        window.setTimeout(() => {
+          setCodeInput('');
+          setIsCascadePaste(false);
+          verifyingRef.current = false;
+          onOrderUpdated?.(res.order);
+        }, 1400);
       } else {
+        verifyingRef.current = false;
+        onOrderUpdated?.(res.order);
+        setPhase('error');
+        setClearingRight(true);
+        window.setTimeout(() => {
+          setCodeInput('');
+          setClearingRight(false);
+          setIsCascadePaste(false);
+          setPhase('idle');
+          inputRef.current?.focus();
+        }, 950);
         setFeedback({
           ok: false,
           text:
@@ -131,6 +154,16 @@ export function ClientDeliveryCodePanel({
         });
       }
     } catch (err) {
+      verifyingRef.current = false;
+      setPhase('error');
+      setClearingRight(true);
+      window.setTimeout(() => {
+        setCodeInput('');
+        setClearingRight(false);
+        setIsCascadePaste(false);
+        setPhase('idle');
+        inputRef.current?.focus();
+      }, 950);
       setFeedback({
         ok: false,
         text:
@@ -140,6 +173,16 @@ export function ClientDeliveryCodePanel({
       });
     } finally {
       setBusy(null);
+    }
+  };
+
+  const handleOtpInputChange = (raw: string, fromPaste = false) => {
+    if (busy === 'verify' || phase === 'checking' || phase === 'approved' || isConfirmed || isLocked) return;
+    const digits = raw.replace(/\D/g, '').slice(0, 6);
+    setIsCascadePaste(fromPaste || digits.length - codeInput.length > 1);
+    setCodeInput(digits);
+    if (digits.length === 6) {
+      void handleVerifyCode(digits);
     }
   };
 
@@ -204,10 +247,44 @@ export function ClientDeliveryCodePanel({
           </div>
 
           {isConfirmed ? (
-            <p className="mt-1.5 text-[11px] text-emerald-700 dark:text-[#4fdc9f]">
-              {tr3('Votre réception a été confirmée', 'Your delivery was confirmed', '您的收货已于以下时间确认')}
-              {proof?.verifiedAt ? ` ${tr3('le', 'on', '：')} ${formatDateTime(proof.verifiedAt)}` : ''}.
-            </p>
+            <div className="mt-2.5 space-y-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3.5">
+              <div className="space-y-1">
+                <p className="text-xs font-semibold text-emerald-700 dark:text-[#4fdc9f]">
+                  {tr3(
+                    'Commande validée, vous pouvez récupérer votre colis en toute sécurité.',
+                    'Order validated — you can safely collect your parcel.',
+                    '订单已验证，您可以安全领取您的包裹。',
+                  )}
+                </p>
+                <p className="text-[11px] text-[var(--muted)]">
+                  {proof?.verifiedAt
+                    ? `${tr3('Validé le', 'Validated on', '验证时间：')} ${formatDateTime(proof.verifiedAt)} · `
+                    : ''}
+                  {tr3(
+                    'Présentez ce code au livreur ou recopiez-le sur le bon de livraison. Votre commercial finalisera l’archivage après vérification.',
+                    'Show this code to the courier or copy it onto the delivery slip. Your sales rep will archive after verification.',
+                    '请向配送员出示此验证码或将其抄写在签收单上。您的销售代表将在核实后归档订单。',
+                  )}
+                </p>
+              </div>
+              {proof?.verifiedCode && (
+                <div className="flex flex-wrap items-center gap-1.5" aria-label={`Code validé ${proof.verifiedCode}`}>
+                  {proof.verifiedCode
+                    .replace(/\D/g, '')
+                    .split('')
+                    .map((digit, i) => (
+                      <span
+                        key={i}
+                        className={`inline-flex h-10 w-8 items-center justify-center rounded-lg border border-emerald-500/45 bg-emerald-500/15 font-mono text-lg font-bold tabular-nums text-emerald-800 dark:text-[#4fdc9f] ${
+                          i === 3 ? 'ml-1.5' : ''
+                        }`}
+                      >
+                        {digit}
+                      </span>
+                    ))}
+                </div>
+              )}
+            </div>
           ) : isLocked ? (
             <p className="mt-1.5 text-[11px] text-amber-800 dark:text-[#f7c894]">
               {tr3(
@@ -233,12 +310,12 @@ export function ClientDeliveryCodePanel({
                   : ''}
               </p>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   disabled={busy === 'request'}
                   onClick={() => void handleRequestCode()}
-                  className="obs-btn inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-semibold"
+                  className="obs-btn inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[11px] font-semibold"
                 >
                   <Send className="h-3 w-3 text-[var(--accent)]" />
                   {busy === 'request'
@@ -246,21 +323,195 @@ export function ClientDeliveryCodePanel({
                     : tr3('Recevoir mon code', 'Get my code', '获取验证码')}
                 </button>
 
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={codeInput}
-                  onChange={(e) => setCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder={tr3('Code 6 chiffres', '6-digit code', '6 位验证码')}
-                  className="obs-input w-32 rounded-xl px-3 py-1.5 text-center font-mono text-xs tracking-widest"
-                />
+                {/* Pixia Robot style 6-cell Falling-Digit OTP + Green Zip-Shut Approval Pill */}
+                <div
+                  onClick={() => inputRef.current?.focus()}
+                  className="relative h-[50px] w-[282px] cursor-text"
+                >
+                  <input
+                    ref={inputRef}
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    value={codeInput}
+                    disabled={busy === 'verify' || phase === 'checking' || phase === 'approved' || isConfirmed || isLocked}
+                    onFocus={() => setFocused(true)}
+                    onBlur={() => setFocused(false)}
+                    onPaste={(e) => {
+                      e.stopPropagation();
+                      const pasted = e.clipboardData.getData('text');
+                      if (pasted) {
+                        e.preventDefault();
+                        handleOtpInputChange(pasted, true);
+                      }
+                    }}
+                    onChange={(e) => handleOtpInputChange(e.target.value, false)}
+                    aria-label={tr3('Code à 6 chiffres', '6-digit code', '6 位验证码')}
+                    className="absolute inset-0 z-20 h-full w-full cursor-text opacity-0 text-[16px]"
+                  />
+                  <motion.div
+                    animate={phase === 'error' ? {x: [0, -11, 10, -7, 6, -3, 0]} : {x: 0}}
+                    transition={phase === 'error' ? {duration: 0.55, ease: 'easeOut'} : {duration: 0.2}}
+                    aria-hidden="true"
+                    className="absolute inset-0 flex items-center gap-[5px]"
+                  >
+                    {[0, 1, 2, 3, 4, 5].map((idx) => {
+                      const char = codeInput[idx] ?? '';
+                      const isChecking = phase === 'checking' || busy === 'verify';
+                      const isApproved = phase === 'approved';
+                      const isError = phase === 'error';
+                      const isActive =
+                        focused && !isChecking && !isApproved && idx === Math.min(codeInput.length, 5);
+                      const centerOffset = (2.5 - idx) * 28;
+                      const reverseDelay = clearingRight ? (5 - idx) * 0.065 : 0;
+
+                      return (
+                        <div
+                          key={idx}
+                          className={`flex h-full min-w-0 flex-1 ${idx === 3 ? 'ml-1.5' : ''}`}
+                        >
+                          <motion.span
+                            animate={
+                              isApproved
+                                ? {x: centerOffset, scaleX: 0.35, opacity: 0}
+                                : {x: 0, scaleX: 1, opacity: 1}
+                            }
+                            transition={
+                              isApproved
+                                ? {
+                                    duration: 0.42,
+                                    ease: 'easeIn',
+                                    delay: Math.abs(idx - 2.5) * 0.04,
+                                  }
+                                : {duration: 0.25}
+                            }
+                            className="relative flex h-full w-full items-center justify-center rounded-[12px] transition-shadow duration-200"
+                            style={{
+                              background: 'linear-gradient(180deg, #15161a, #101114)',
+                              boxShadow: isError
+                                ? 'inset 0 0 0 1px rgba(255, 93, 93, 0.78), 0 0 0 4px rgba(255, 93, 93, 0.10)'
+                                : isApproved
+                                  ? 'inset 0 0 0 1px rgba(43, 214, 131, 0.75)'
+                                  : isActive
+                                    ? 'inset 0 0 0 1px rgba(255, 255, 255, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 4px rgba(255, 255, 255, 0.045)'
+                                    : 'inset 0 0 0 1px rgba(255, 255, 255, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 1px 0 rgba(0, 0, 0, 0.7)',
+                            }}
+                          >
+                            {isChecking && (
+                              <svg
+                                viewBox="0 0 44 52"
+                                preserveAspectRatio="none"
+                                className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+                              >
+                                <rect
+                                  x="0.8"
+                                  y="0.8"
+                                  width="42.4"
+                                  height="50.4"
+                                  rx="11.2"
+                                  fill="none"
+                                  pathLength={100}
+                                  stroke="#9ff5cf"
+                                  strokeWidth="1.5"
+                                  strokeLinecap="round"
+                                  strokeDasharray="30 70"
+                                  style={{
+                                    animation: 'otpEdgeSweep 1.15s linear infinite',
+                                    animationDelay: `${idx * 0.1}s`,
+                                  }}
+                                />
+                              </svg>
+                            )}
+
+                            <AnimatePresence mode="popLayout">
+                              {char && (
+                                <motion.span
+                                  key={`${idx}-${char}`}
+                                  initial={{opacity: 0, y: -22}}
+                                  animate={
+                                    clearingRight
+                                      ? {
+                                          opacity: 0,
+                                          y: 12,
+                                          transition: {duration: 0.18, delay: reverseDelay},
+                                        }
+                                      : {
+                                          opacity: 1,
+                                          y: [-22, 2, 0],
+                                          transition: {
+                                            duration: 0.34,
+                                            ease: [0.22, 1, 0.36, 1],
+                                            delay: isCascadePaste ? idx * 0.065 : 0,
+                                          },
+                                        }
+                                  }
+                                  exit={{opacity: 0, y: 10, transition: {duration: 0.14}}}
+                                  className="font-mono text-[18px] font-semibold tabular-nums text-[#f1f2f4]"
+                                >
+                                  {char}
+                                </motion.span>
+                              )}
+                            </AnimatePresence>
+
+                            {!char && isActive && (
+                              <span
+                                className="h-5 w-[1.5px] rounded-full bg-white/80"
+                                style={{animation: 'otpCaretBlink 1s steps(1) infinite'}}
+                              />
+                            )}
+                          </motion.span>
+                        </div>
+                      );
+                    })}
+                  </motion.div>
+
+                  <AnimatePresence>
+                    {phase === 'approved' && (
+                      <motion.div
+                        initial={{opacity: 0, scaleX: 0.3, scaleY: 0.86}}
+                        animate={{opacity: 1, scaleX: 1, scaleY: 1}}
+                        transition={{
+                          duration: 0.45,
+                          delay: 0.25,
+                          type: 'spring',
+                          stiffness: 260,
+                          damping: 20,
+                        }}
+                        className="absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-full px-4 text-[#042313]"
+                        style={{
+                          background: 'linear-gradient(180deg, #2bd683, #13a865)',
+                          boxShadow:
+                            'inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 10px 28px -6px rgba(43, 214, 131, 0.48)',
+                        }}
+                      >
+                        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-black/15">
+                          <svg
+                            viewBox="0 0 24 24"
+                            className="h-4 w-4 fill-none stroke-white stroke-[2.4]"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <motion.path
+                              d="M6 12.6l4 4L18.2 8"
+                              initial={{pathLength: 0}}
+                              animate={{pathLength: 1}}
+                              transition={{duration: 0.38, delay: 0.42, ease: 'easeOut'}}
+                            />
+                          </svg>
+                        </span>
+                        <span className="text-[13px] font-semibold tracking-tight text-white">
+                          {tr3('Code validé', 'Code approved', '验证码已通过')}
+                        </span>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
 
                 <button
                   type="button"
                   disabled={codeInput.length !== 6 || busy === 'verify'}
                   onClick={() => void handleVerifyCode()}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-40 dark:bg-[#4fdc9f] dark:text-[#08120d]"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 py-2 text-[11px] font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-40 dark:bg-[#4fdc9f] dark:text-[#08120d]"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   {busy === 'verify'
@@ -268,16 +519,6 @@ export function ClientDeliveryCodePanel({
                     : tr3('Valider la livraison', 'Confirm delivery', '确认收货')}
                 </button>
               </div>
-
-              {receivedCodePreview && (
-                <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-900 dark:text-[#f7c894]">
-                  {tr3('Votre code reçu', 'Your received code', '您收到的验证码')}
-                  {sentChannelsLabel ? ` (${sentChannelsLabel})` : ''} :{' '}
-                  <span className="font-mono text-sm font-bold tracking-widest">
-                    {receivedCodePreview}
-                  </span>
-                </div>
-              )}
             </div>
           )}
 

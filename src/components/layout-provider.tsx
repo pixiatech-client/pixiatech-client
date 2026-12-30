@@ -180,14 +180,15 @@ export function LayoutProvider({
             {isFrontendPage && !isMonComptePage && !isBoutiqueIndexPage && <BoutiqueHeader boutiqueEnabled={initialBoutiqueEnabled} />}
             {isFrontendPage ? (
               <div
-                className={`flex flex-col flex-1 ${isMonComptePage || isBoutiqueIndexPage ? '' : 'pt-[68px]'} bg-[#F5F5F5]`}
+                className={`flex flex-col flex-1 ${isMonComptePage || isBoutiqueIndexPage ? '' : 'pt-[68px]'} ${isMonComptePage ? 'bg-[#050507]' : 'bg-[#F5F5F5]'}`}
                 style={showBottomNav ? { paddingBottom: 'calc(5rem + env(safe-area-inset-bottom, 0px))' } : undefined}
               >
                 <SiteBanners />
                 <main
                   className={cn(
-                    'flex-1 flex w-full bg-[#F5F5F5]',
-                    isBoutiquePage ? 'flex-col items-stretch' : 'items-start justify-center',
+                    'flex-1 flex w-full',
+                    isMonComptePage ? 'bg-[#050507]' : 'bg-[#F5F5F5]',
+                    isBoutiquePage || isMonComptePage ? 'flex-col items-stretch' : 'items-start justify-center',
                     isHomePage && 'px-4 pb-4 pt-8 md:px-6 md:pb-6 md:pt-8',
                     !isHomePage && !isQuotePage && !isBoutiquePage && !isMonComptePage && !isContactPage && 'px-4 pb-4 md:px-6 md:pb-6',
                   )}
@@ -218,12 +219,19 @@ export function LayoutProvider({
                 </div>
               </div>
             )}
-            {(isFrontendPage || isWebPage) && <FloatingChatWrapper />}
+            {(isFrontendPage || isWebPage) && !isMonComptePage && <FloatingChatWrapper />}
             {/* Une seule enveloppe visuelle Pixia pour le site ET l'application.
                 Le moteur conversationnel est porté par FloatingChatWrapper →
                 FloatingChatWidget, alimenté par le bootstrap réel PixiaTech. */}
             <PixiaGlobalAnimation
-              active={isWebPage || isFrontendPage}
+              active={
+                (isWebPage || isFrontendPage) &&
+                !isMonComptePage &&
+                !pathname.startsWith('/admin') &&
+                !pathname.startsWith('/transitaire') &&
+                !pathname.startsWith('/fournisseur') &&
+                !pathname.startsWith('/commercial')
+              }
               heroSelector={isFrontendPage ? 'main' : undefined}
               dockBottomInset={isFrontendPage && showBottomNav ? 72 : 0}
               dockBarSelector={

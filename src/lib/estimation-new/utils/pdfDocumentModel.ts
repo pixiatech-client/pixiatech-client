@@ -1,4 +1,4 @@
-﻿import {DEFAULT_WAREHOUSE_ADDRESS} from '@/lib/estimation-new/shared/permissions';
+import {DEFAULT_WAREHOUSE_ADDRESS} from '@/lib/estimation-new/shared/permissions';
 import {
   CHANNEL_LABELS,
   INVOICE_TYPE_LABELS,
@@ -577,9 +577,9 @@ export function buildPdfDocumentModel(input: BuildPdfDocumentInput): PdfDocument
   } else if (isForcedEstimation) {
     kind = 'estimation';
     kicker = 'Proposition commerciale';
-    title = 'Devis / Estimation LED';
+    title = 'Estimation LED';
     reference = estimation.number;
-    statusLabel = customer?.accessStatus === 'provisional' ? 'Devis provisoire' : getDisplayStatusLabel(estimation.status, role);
+    statusLabel = customer?.accessStatus === 'provisional' ? 'Estimation provisoire' : getDisplayStatusLabel(estimation.status, role);
     statusTone = 'provisional';
     issuedAtLabel = `Émis le ${formatDateShort(estimation.createdAt)}`;
     if (estimation.expiresAt) {
@@ -635,7 +635,7 @@ export function buildPdfDocumentModel(input: BuildPdfDocumentInput): PdfDocument
     reference = dossierRef;
     secondaryRef =
       shouldShowOrderNumber(estimation.status) && estimation.orderNumber
-        ? `Devis d’origine ${estimation.number}`
+        ? `Estimation d’origine ${estimation.number}`
         : undefined;
     statusLabel =
       paymentSummary?.derivedStatus === 'paye'
@@ -658,15 +658,15 @@ export function buildPdfDocumentModel(input: BuildPdfDocumentInput): PdfDocument
   } else {
     kind = 'estimation';
     kicker = 'Proposition commerciale';
-    title = 'Devis / Estimation LED';
+    title = 'Estimation LED';
     reference = estimation.number;
-    statusLabel = customer?.accessStatus === 'provisional' ? 'Devis provisoire' : 'En attente de validation';
+    statusLabel = customer?.accessStatus === 'provisional' ? 'Estimation provisoire' : 'En attente de validation';
     statusTone = 'provisional';
     issuedAtLabel = `Émis le ${formatDateShort(estimation.createdAt)}`;
     if (estimation.expiresAt) {
       dueOrValidityLabel = `Valable jusqu’au ${formatDateShort(estimation.expiresAt)}`;
     }
-    fileNamePrefix = 'Devis';
+    fileNamePrefix = 'Estimation';
   }
 
   // Primary invoice line & totals
@@ -854,8 +854,8 @@ export function buildPdfDocumentModel(input: BuildPdfDocumentInput): PdfDocument
     );
   } else if (kind === 'estimation') {
     legalLines.push(
-      `Devis établi en euros, TVA ${vatPercent} %. Offre valable jusqu’à la date indiquée ci-dessus, sous réserve de disponibilité des dalles et composants.`,
-      'Le présent devis vaut bon de commande dès acceptation signée ou validation avec règlement de l’acompte depuis votre espace client sécurisé.',
+      `Estimation établie en euros, TVA ${vatPercent} %. Offre valable jusqu’à la date indiquée ci-dessus, sous réserve de disponibilité des dalles et composants.`,
+      'La présente estimation vaut bon de commande dès acceptation signée ou validation avec règlement de l’acompte depuis votre espace client sécurisé.',
     );
   } else if (kind === 'commande') {
     legalLines.push(

@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import {
   AlertTriangle,
@@ -105,7 +105,7 @@ interface LogisticsDrawerProps {
     estimationId: string,
     shipments: CustomerShipment[],
     summaryNote?: string,
-  ) => void;
+  ) => Promise<boolean | void> | boolean | void;
   onOpenPayment?: (estimation: Estimation) => void;
   onOpenTransmit?: (estimation: Estimation) => void;
   trackingPresets?: string[];
@@ -171,6 +171,7 @@ export function LogisticsDrawer({
   const [shippedDateError, setShippedDateError] = useState(false);
   const [deliveryDateError, setDeliveryDateError] = useState(false);
   const [isPickingUp, setIsPickingUp] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const trackingInputRef = useRef<HTMLInputElement | null>(null);
   const shippedDateInputRef = useRef<HTMLInputElement | null>(null);
   const deliveryDateInputRef = useRef<HTMLInputElement | null>(null);
@@ -521,16 +522,24 @@ export function LogisticsDrawer({
         }
       : undefined;
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if (isSaving) return;
     if (isForwarder) {
       if (!canEditForwarder || datesInvalid || delayReasonMissing || isPickingUp || duplicateTrackingMatch) return;
       if (!validateForwarderRequiredFields()) return;
-      onSaveReceipt(estimation.id, receipt, newReceiptEvent.trim() || undefined, {
-        stageKey: newReceiptEvent.trim() ? inferTrackingStageKey(newReceiptEvent) : undefined,
-        delayConfirmation: buildDelayConfirmation(),
-      });
-      setNewReceiptEvent('');
-      setDelayReason('');
+      setIsSaving(true);
+      try {
+        await Promise.resolve(
+          onSaveReceipt(estimation.id, receipt, newReceiptEvent.trim() || undefined, {
+            stageKey: newReceiptEvent.trim() ? inferTrackingStageKey(newReceiptEvent) : undefined,
+            delayConfirmation: buildDelayConfirmation(),
+          }),
+        );
+        setNewReceiptEvent('');
+        setDelayReason('');
+      } finally {
+        setIsSaving(false);
+      }
     } else if (
       canEditClientShipping &&
       shipments.length > 0 &&
@@ -544,7 +553,17 @@ export function LogisticsDrawer({
       const note = internalOverrun?.exceeded
         ? `Cause dépassement délai interne : ${internalDelayReason.trim()}`
         : undefined;
-      onSaveShipments(estimation.id, lockedShipments, note);
+      setIsSaving(true);
+      try {
+        const ok = await Promise.resolve(
+          onSaveShipments(estimation.id, lockedShipments, note),
+        );
+        if (ok !== false) {
+          onClose();
+        }
+      } finally {
+        setIsSaving(false);
+      }
     }
   };
 
@@ -609,15 +628,22 @@ export function LogisticsDrawer({
             {canSave && (
               <button
                 type="button"
-                onClick={handleSave}
+                disabled={isSaving}
+                onClick={() => void handleSave()}
                 className={
                   canSaveAndPickup
-                    ? 'obs-btn shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-xs font-medium'
-                    : 'obs-btn-primary shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-xs font-semibold'
+                    ? 'obs-btn shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-xs font-medium disabled:opacity-60'
+                    : 'obs-btn-primary shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-xs font-semibold disabled:opacity-60'
                 }
               >
                 <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                {usePartnerI18n ? pDict.save : 'Enregistrer'}
+                {isSaving
+                  ? usePartnerI18n
+                    ? pDict.saving
+                    : 'Enregistrement…'
+                  : usePartnerI18n
+                    ? pDict.save
+                    : 'Enregistrer'}
               </button>
             )}
             {canSaveAndPickup && (

@@ -2,8 +2,9 @@ import { redirect } from 'next/navigation';
 import { AuthError, requireSession } from '@/lib/auth-guards';
 import { ESTIMATION_NEW_ROLLOUT_ENABLED } from '@/lib/estimation-new/config';
 import { isTransitaireRole } from '@/lib/estimation-new/transitaire-service';
+import { loadDashboardOrders } from '@/lib/estimation-new/server/orders-loader';
 import { EstimationDashboard } from '@/components/estimation-new/EstimationDashboard';
-import type { UserRole } from '@/lib/estimation-new/types/estimation';
+import type { Estimation, UserRole } from '@/lib/estimation-new/types/estimation';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,11 +45,24 @@ export default async function AdminEstimationNewPage() {
         ? 'transitaire'
         : 'commercial';
 
+  const loaderRole: 'admin' | 'commercial' | 'fournisseur' | 'transitaire' = isAdmin
+    ? 'admin'
+    : isFournisseur
+      ? 'fournisseur'
+      : isTransitaire
+        ? 'transitaire'
+        : 'commercial';
+
+  const initialOrders = (await loadDashboardOrders(user, loaderRole).catch(
+    () => []
+  )) as Estimation[];
+
   return (
     <EstimationDashboard
       initialRole={initialRole}
       initialUserId={user.uid}
       initialUserName={user.displayName}
+      initialOrders={initialOrders}
     />
   );
 }

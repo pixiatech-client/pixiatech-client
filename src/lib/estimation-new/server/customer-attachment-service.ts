@@ -248,6 +248,16 @@ export async function ensureCustomerAttachedToOrder(
           const cData = custSnap.data() || {};
           const deleted = isCustomerDeleted(cData);
           const accessStatus = resolveCustomerAccessStatus(cData);
+          if (identity.emailVerified && !cData.emailVerified) {
+            const nowIso = new Date().toISOString();
+            tx.update(custSnap.ref, {
+              emailVerified: true,
+              emailVerifiedAt: cData.emailVerifiedAt || nowIso,
+              updatedAtIso: nowIso,
+              updatedAt: serverTimestamp,
+            });
+            cData.emailVerified = true;
+          }
           return {
             customerId: custSnap.id,
             accessStatus,
@@ -338,12 +348,40 @@ export async function ensureCustomersForOrders(
     id: d.id,
     data: d.data() || {},
   }));
+  const cacheById = new Map<string, { id: string; data: Record<string, any> }>();
+  for (const entry of cache) cacheById.set(entry.id, entry);
 
   const inflightByKey = new Map<string, Promise<CustomerAttachmentResult>>();
 
   const results = await Promise.all(
     orders.map(async (order) => {
-      const key = order.customerId ? `id:${order.customerId}` : buildCustomerLookupKey(order);
+      const explicitId = typeof order.customerId === 'string' ? order.customerId.trim() : '';
+      const orderVerified = Boolean(order.client?.emailVerified ?? order.emailVerified);
+      // Fast path: customer already exists in cache and email verification matches -> skip transaction
+      if (explicitId) {
+        const cached = cacheById.get(explicitId);
+        if (cached && !isCustomerDeleted(cached.data) && !(orderVerified && !cached.data.emailVerified)) {
+          const verified = Boolean(cached.data.emailVerified);
+          const nextClient =
+            order.client && typeof order.client === 'object'
+              ? {
+                  ...order.client,
+                  emailVerified: Boolean(order.client.emailVerified || verified),
+                }
+              : order.client;
+          return {
+            ...order,
+            ...(nextClient ? { client: nextClient } : {}),
+            customerId: cached.id,
+            customerAccessStatus: resolveCustomerAccessStatus(cached.data),
+            ...(typeof cached.data.provisionalToken === 'string' && cached.data.provisionalToken
+              ? { customerProvisionalToken: cached.data.provisionalToken }
+              : {}),
+          };
+        }
+      }
+
+      const key = explicitId ? `id:${explicitId}` : buildCustomerLookupKey(order);
       let promise = inflightByKey.get(key);
       if (!promise) {
         promise = ensureCustomerAttachedToOrder(db, order, serverTimestamp, cache);

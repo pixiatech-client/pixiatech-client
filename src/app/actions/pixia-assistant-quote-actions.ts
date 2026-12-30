@@ -128,9 +128,11 @@ export async function createPixiaAssistantQuote(
       laborSettings,
     });
 
-    const sitePhoto = input.configState.installationPhoto?.startsWith('https://')
-      ? input.configState.installationPhoto
-      : '';
+    const rawInstallPhoto = input.configState.installationPhoto?.trim() || '';
+    const sitePhoto =
+      rawInstallPhoto.startsWith('https://') || rawInstallPhoto.startsWith('data:image/')
+        ? rawInstallPhoto
+        : '';
 
     const result = await createQuoteWithContract(
       session.customerId ?? 'anonymous',

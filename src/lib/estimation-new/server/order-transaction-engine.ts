@@ -134,7 +134,30 @@ export function assertValidActor(actor: AuditActor | undefined): asserts actor i
  * Removes immutable ownership & identity fields from generic updates
  * so editing coordinates or order details can never reassign ownership, author, or version.
  */
-export function stripImmutableOrderFields(
+export function sanitizeFirestoreValue(val: any): any {
+  if (val === undefined) return undefined;
+  if (val === null || typeof val !== 'object') return val;
+  if (val instanceof Date) return val;
+  if (Array.isArray(val)) {
+    return val.map(sanitizeFirestoreValue).filter((item) => item !== undefined);
+  }
+  const proto = Object.getPrototypeOf(val);
+  // Preserve Firestore FieldValue sentinels (serverTimestamp, delete, etc.) and class instances
+  if (proto !== Object.prototype && proto !== null) {
+    return val;
+  }
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(val)) {
+    if (v === undefined) continue;
+    const cleaned = sanitizeFirestoreValue(v);
+    if (cleaned !== undefined) {
+      out[k] = cleaned;
+    }
+  }
+  return out;
+}
+
+function stripImmutableOrderFields(
   updates: Record<string, any>,
   forbiddenKeys: string[] = [
     'customerId',
@@ -150,8 +173,11 @@ export function stripImmutableOrderFields(
   const clean: Record<string, any> = {};
   const blocked = new Set(forbiddenKeys);
   for (const [k, v] of Object.entries(updates)) {
-    if (!blocked.has(k)) {
-      clean[k] = v;
+    if (!blocked.has(k) && v !== undefined) {
+      const sanitized = sanitizeFirestoreValue(v);
+      if (sanitized !== undefined) {
+        clean[k] = sanitized;
+      }
     }
   }
   return clean;
