@@ -79,23 +79,7 @@ export function getProductImageVariants(rawUrl?: string | null): {
 } | null {
   const clean = typeof rawUrl === 'string' ? rawUrl.trim() : '';
   if (!clean) return null;
-  if (clean.startsWith('data:') || clean.startsWith('blob:') || clean.startsWith('/_next/image')) {
-    return { thumbUrl: clean, fullUrl: clean };
-  }
-  let optimizable = clean.startsWith('/') && !clean.startsWith('//');
-  if (!optimizable && clean.startsWith('https://')) {
-    try {
-      const host = new URL(clean).hostname.toLowerCase();
-      optimizable = NEXT_IMAGE_ALLOWED_HOSTS.has(host);
-    } catch {
-      optimizable = false;
-    }
-  }
-  if (!optimizable) return { thumbUrl: clean, fullUrl: clean };
-  return {
-    thumbUrl: `/_next/image?url=${encodeURIComponent(clean)}&w=128&q=75`,
-    fullUrl: `/_next/image?url=${encodeURIComponent(clean)}&w=1200&q=75`,
-  };
+  return { thumbUrl: clean, fullUrl: clean };
 }
 export const ACTORS: Record<string, ActorProfile> = {
   admin: {

@@ -87,18 +87,35 @@ export interface Member {
   statusReason?: string;
 }
 
+function serializeMemberDate(val: unknown): string {
+  if (!val) return '';
+  if (typeof val === 'string') return val;
+  if (val instanceof Date) return val.toISOString();
+  if (typeof val === 'object') {
+    const obj = val as { toDate?: () => Date; _seconds?: number; seconds?: number };
+    if (typeof obj.toDate === 'function') {
+      return obj.toDate().toISOString();
+    }
+    const sec = typeof obj._seconds === 'number' ? obj._seconds : obj.seconds;
+    if (typeof sec === 'number') {
+      return new Date(sec * 1000).toISOString();
+    }
+  }
+  return '';
+}
+
 export async function getMembers(): Promise<Member[]> {
   await requireAdminFresh();
   const { adminDb } = getFirebaseAdmin();
   const snap = await adminDb.collection('customers').orderBy('createdAt', 'desc').get();
   return snap.docs.map(d => ({
     id: d.id,
-    email: d.data().email as string,
-    displayName: d.data().displayName as string,
-    phone: d.data().phone as string,
-    createdAt: d.data().createdAt as string,
-    lastLoginAt: d.data().lastLoginAt as string,
-    status: d.data().status as string,
+    email: (d.data().email as string) || '',
+    displayName: (d.data().displayName as string) || '',
+    phone: (d.data().phone as string) || '',
+    createdAt: serializeMemberDate(d.data().createdAt),
+    lastLoginAt: serializeMemberDate(d.data().lastLoginAt),
+    status: (d.data().status as string) || '',
     statusReason: (d.data().statusReason as string) || '',
   }));
 }
@@ -124,8 +141,8 @@ function toMember(d: { id: string; data: () => Record<string, unknown> }): Membe
     email: (data.email as string) || '',
     displayName: (data.displayName as string) || '',
     phone: (data.phone as string) || '',
-    createdAt: (data.createdAt as string) || '',
-    lastLoginAt: (data.lastLoginAt as string) || '',
+    createdAt: serializeMemberDate(data.createdAt),
+    lastLoginAt: serializeMemberDate(data.lastLoginAt),
     status: (data.status as string) || '',
     statusReason: (data.statusReason as string) || '',
   };

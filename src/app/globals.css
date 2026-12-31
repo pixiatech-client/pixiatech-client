@@ -1558,3 +1558,462 @@ html.vt-back::view-transition-new(root) {
     -webkit-mask-image: none;
   }
 }
+
+/* ── Global Obsidian + Orange/Amber Admin Shell (Level 1) ── */
+#admin-root.admin-obsidian-dark {
+  --background: 240 10% 4%;
+  --foreground: 250 14% 95%;
+  --card: 240 12% 6%;
+  --card-foreground: 250 14% 95%;
+  --popover: 240 12% 7%;
+  --popover-foreground: 250 14% 95%;
+  --secondary: 240 10% 10%;
+  --secondary-foreground: 250 14% 95%;
+  --muted: 240 10% 10%;
+  --muted-foreground: 240 5% 65%;
+  --accent: 25 95% 53%;
+  --accent-foreground: 0 0% 100%;
+  --border: 240 10% 14%;
+  --input: 240 10% 14%;
+  --ring: 25 95% 53%;
+  --accent-rgb: 249, 115, 22;
+  --accent-hex: #f97316;
+  --accent-light: #fdba74;
+  --accent-dark: #ea580c;
+  --theme-app-bg: #050507;
+  --theme-page-bg: #050507;
+  --theme-card-bg: #0e0e12;
+  --theme-card-border: rgba(255, 255, 255, 0.08);
+  --theme-hover-bg: rgba(255, 255, 255, 0.05);
+  --theme-active-bg: rgba(249, 115, 22, 0.14);
+  --theme-text-primary: #f2f1f5;
+  --theme-text-secondary: #a1a1aa;
+  --theme-icon: #a1a1aa;
+  --theme-sidebar-bg: #08080b;
+  --theme-sidebar-text: #d4d4d8;
+  --theme-sidebar-border: rgba(255, 255, 255, 0.08);
+  --theme-sidebar-active-bg: rgba(249, 115, 22, 0.15);
+  --theme-sidebar-active-text: #fb923c;
+  --theme-nav-text: #f2f1f5;
+  --theme-btn-primary-bg: #f97316;
+  --theme-btn-primary-text: #ffffff;
+  --theme-btn-primary-hover: #ea580c;
+  --theme-btn-secondary-bg: #16161b;
+  --theme-btn-secondary-text: #e8e8ee;
+  --theme-btn-secondary-hover: #1e1e26;
+  background-color: #050507;
+  color: #f2f1f5;
+}
+
+#admin-root.admin-obsidian-dark[data-admin-accent="mauve"] {
+  --accent-rgb: 168, 85, 247;
+  --accent-hex: #a855f7;
+  --accent-light: #d8b4fe;
+  --accent-dark: #9333ea;
+  --accent: 271 91% 65%;
+  --ring: 271 91% 65%;
+  --theme-sidebar-active-bg: rgba(168, 85, 247, 0.16);
+  --theme-sidebar-active-text: #d8b4fe;
+  --theme-btn-primary-bg: #a855f7;
+  --theme-btn-primary-hover: #9333ea;
+}
+
+#admin-root.admin-obsidian-dark[data-admin-accent="blue"] {
+  --accent-rgb: 59, 130, 246;
+  --accent-hex: #3b82f6;
+  --accent-light: #93c5fd;
+  --accent-dark: #2563eb;
+  --accent: 217 91% 60%;
+  --ring: 217 91% 60%;
+  --theme-sidebar-active-bg: rgba(59, 130, 246, 0.16);
+  --theme-sidebar-active-text: #93c5fd;
+  --theme-btn-primary-bg: #3b82f6;
+  --theme-btn-primary-hover: #2563eb;
+}
+
+#admin-root.admin-obsidian-dark[data-admin-accent="green"] {
+  --accent-rgb: 16, 185, 129;
+  --accent-hex: #10b981;
+  --accent-light: #6ee7b7;
+  --accent-dark: #059669;
+  --accent: 160 84% 39%;
+  --ring: 160 84% 39%;
+  --theme-sidebar-active-bg: rgba(16, 185, 129, 0.16);
+  --theme-sidebar-active-text: #6ee7b7;
+  --theme-btn-primary-bg: #10b981;
+  --theme-btn-primary-hover: #059669;
+}
+
+/* Global dark surface normalization for non-estimation-new admin pages */
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-slate-50,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-slate-100,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-slate-100\/70,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-slate-100\/80,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-slate-200,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-gray-50,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-gray-100,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-gray-200,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-zinc-50,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-zinc-100,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-zinc-200,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-neutral-50,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-neutral-50\/50,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-neutral-100,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-stone-50,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-stone-100,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-white\/80,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-white\/90,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-white\/95 {
+  background-color: #141418 !important;
+  border-color: rgba(255, 255, 255, 0.09) !important;
+}
+
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) thead,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) thead tr,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) thead th {
+  background-color: #121217 !important;
+  color: #a1a1aa !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .text-zinc-900,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .text-zinc-800,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .text-zinc-700,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .text-neutral-900,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .text-neutral-800,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .text-neutral-700,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .text-stone-900,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .text-black {
+  color: #f2f1f5 !important;
+}
+
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .text-zinc-600,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .text-zinc-500,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .text-neutral-600,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .text-neutral-500 {
+  color: #a1a1aa !important;
+}
+
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-rose-50 {
+  background-color: rgba(244, 63, 94, 0.14) !important;
+  border-color: rgba(244, 63, 94, 0.35) !important;
+  color: #fda4af !important;
+}
+
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.14) !important;
+  border-color: rgba(16, 185, 129, 0.35) !important;
+  color: #6ee7b7 !important;
+}
+
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-amber-50,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-orange-50 {
+  background-color: rgba(249, 115, 22, 0.14) !important;
+  border-color: rgba(249, 115, 22, 0.35) !important;
+  color: #fdba74 !important;
+}
+
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-indigo-50,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-violet-50,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-sky-50 {
+  background-color: rgba(99, 102, 241, 0.14) !important;
+  border-color: rgba(99, 102, 241, 0.35) !important;
+  color: #a5b4fc !important;
+}
+
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-blue-50 {
+  background-color: rgba(var(--accent-rgb, 249, 115, 22), 0.1) !important;
+  border-color: rgba(var(--accent-rgb, 249, 115, 22), 0.32) !important;
+  color: var(--accent-light, #fb923c) !important;
+}
+
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-blue-50:hover {
+  background-color: rgba(var(--accent-rgb, 249, 115, 22), 0.18) !important;
+  border-color: rgba(var(--accent-rgb, 249, 115, 22), 0.5) !important;
+}
+
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) input:not([type="checkbox"]):not([type="radio"]):not(.static-white),
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) textarea:not(.static-white),
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) select:not(.static-white) {
+  background-color: #101014 !important;
+  color: #f2f1f5 !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) input::placeholder,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) textarea::placeholder {
+  color: #71717a !important;
+}
+
+/* Unified compact dark select triggers & dropdowns (BottomSheetSelect / CustomSelect / SelectTrigger) */
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)):not(.estimation-new-root *) button[aria-haspopup="listbox"],
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)):not(.estimation-new-root *) button[role="combobox"] {
+  min-height: 36px !important;
+  height: 36px !important;
+  padding-top: 6px !important;
+  padding-bottom: 6px !important;
+  padding-left: 12px !important;
+  padding-right: 12px !important;
+  font-size: 12px !important;
+  background-color: #15151a !important;
+  color: #f2f1f5 !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
+}
+
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)):not(.estimation-new-root *) button[aria-haspopup="listbox"]:hover,
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)):not(.estimation-new-root *) button[role="combobox"]:hover {
+  background-color: #1c1917 !important;
+  border-color: rgba(var(--accent-rgb, 249, 115, 22), 0.48) !important;
+}
+
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) button[aria-haspopup="listbox"] + div.z-\[900\] {
+  background-color: #121216 !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  color: #f2f1f5 !important;
+}
+
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) button[aria-haspopup="listbox"] + div.z-\[900\] button {
+  color: #e4e4e7 !important;
+}
+
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) button[aria-haspopup="listbox"] + div.z-\[900\] button:hover {
+  background-color: rgba(var(--accent-rgb, 249, 115, 22), 0.12) !important;
+  color: #ffffff !important;
+}
+
+#admin-root.admin-obsidian-light {
+  --accent-rgb: 234, 88, 12;
+  --accent-hex: #ea580c;
+  --accent-light: #f97316;
+  --accent-dark: #c2410c;
+  --theme-app-bg: #f2f3f7;
+  --theme-page-bg: #f2f3f7;
+  --theme-card-bg: #ffffff;
+  --theme-card-border: rgba(15, 23, 42, 0.1);
+  --theme-hover-bg: #f8fafc;
+  --theme-active-bg: #fff7ed;
+  --theme-text-primary: #111218;
+  --theme-text-secondary: #475569;
+  --theme-icon: #475569;
+  --theme-sidebar-bg: #08080b;
+  --theme-sidebar-text: #d4d4d8;
+  --theme-sidebar-border: rgba(255, 255, 255, 0.08);
+  --theme-sidebar-active-bg: rgba(249, 115, 22, 0.15);
+  --theme-sidebar-active-text: #fb923c;
+  --theme-nav-text: #111218;
+  --theme-btn-primary-bg: #ea580c;
+  --theme-btn-primary-text: #ffffff;
+  --theme-btn-primary-hover: #c2410c;
+  --theme-btn-secondary-bg: #ffffff;
+  --theme-btn-secondary-text: #111218;
+  --theme-btn-secondary-hover: #fff7ed;
+  background-color: #f2f3f7;
+  color: #111218;
+}
+
+#admin-root.admin-obsidian-light[data-admin-accent="mauve"] {
+  --accent-rgb: 168, 85, 247;
+  --accent-hex: #a855f7;
+  --accent-light: #d8b4fe;
+  --accent-dark: #9333ea;
+}
+
+#admin-root.admin-obsidian-light[data-admin-accent="blue"] {
+  --accent-rgb: 59, 130, 246;
+  --accent-hex: #3b82f6;
+  --accent-light: #93c5fd;
+  --accent-dark: #2563eb;
+}
+
+#admin-root.admin-obsidian-light[data-admin-accent="green"] {
+  --accent-rgb: 16, 185, 129;
+  --accent-hex: #10b981;
+  --accent-light: #6ee7b7;
+  --accent-dark: #059669;
+}
+
+/* Left sidebar ALWAYS stays in dark obsidian mode regardless of light/dark toggle */
+#admin-root.admin-obsidian-dark .admin-sidebar,
+#admin-root.admin-obsidian-light .admin-sidebar {
+  background: linear-gradient(180deg, #0d0d10 0%, #09090b 100%) !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.07) !important;
+  color: #a1a1aa !important;
+}
+
+#admin-root.admin-obsidian-dark .admin-sidebar button,
+#admin-root.admin-obsidian-dark .admin-sidebar a,
+#admin-root.admin-obsidian-light .admin-sidebar button,
+#admin-root.admin-obsidian-light .admin-sidebar a {
+  border-radius: 12px !important;
+  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease !important;
+}
+
+#admin-root.admin-obsidian-dark .admin-sidebar button:not(.bg-theme-sidebar-active-bg):hover,
+#admin-root.admin-obsidian-dark .admin-sidebar a:not(.bg-theme-sidebar-active-bg):hover,
+#admin-root.admin-obsidian-light .admin-sidebar button:not(.bg-theme-sidebar-active-bg):hover,
+#admin-root.admin-obsidian-light .admin-sidebar a:not(.bg-theme-sidebar-active-bg):hover {
+  background-color: rgba(255, 255, 255, 0.045) !important;
+  color: #f4f4f5 !important;
+  opacity: 1 !important;
+}
+
+#admin-root.admin-obsidian-dark .admin-sidebar .bg-theme-sidebar-active-bg,
+#admin-root.admin-obsidian-light .admin-sidebar .bg-theme-sidebar-active-bg {
+  position: relative !important;
+  overflow: hidden !important;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.055) 0%,
+    rgba(255, 255, 255, 0.04) 58%,
+    rgba(var(--accent-rgb, 249, 115, 22), 0.22) 100%
+  ) !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-right-color: rgba(var(--accent-rgb, 249, 115, 22), 0.48) !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+  opacity: 1 !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 8px 24px -10px rgba(0, 0, 0, 0.8),
+    0 0 20px -10px rgba(var(--accent-rgb, 249, 115, 22), 0.45) !important;
+}
+
+#admin-root.admin-obsidian-dark .admin-sidebar .bg-theme-sidebar-active-bg::after,
+#admin-root.admin-obsidian-light .admin-sidebar .bg-theme-sidebar-active-bg::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 20%;
+  bottom: 20%;
+  width: 3px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--accent-light, #fdba74) 0%, var(--accent-hex, #f97316) 55%, var(--accent-dark, #ea580c) 100%);
+  box-shadow: -2px 0 12px 1px rgba(var(--accent-rgb, 249, 115, 22), 0.85);
+}
+
+#admin-root.admin-obsidian-dark .admin-sidebar .bg-theme-sidebar-active-bg svg,
+#admin-root.admin-obsidian-light .admin-sidebar .bg-theme-sidebar-active-bg svg {
+  color: #ffffff !important;
+}
+
+#admin-root .estimation-new-header.estimation-new-header--dark button:not([data-avatar-btn]),
+#admin-root .estimation-new-header.estimation-new-header--dark [role="button"] {
+  background-color: #161619 !important;
+  background-image: none !important;
+  color: #e8e8ee !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
+}
+
+#admin-root .estimation-new-header.estimation-new-header--dark button:not([data-avatar-btn]):hover:not(:disabled),
+#admin-root .estimation-new-header.estimation-new-header--dark [role="button"]:hover {
+  background-color: #1d1a18 !important;
+  color: #ffffff !important;
+  border-color: rgba(var(--accent-rgb, 249, 115, 22), 0.5) !important;
+  box-shadow:
+    0 0 0 1px rgba(var(--accent-rgb, 249, 115, 22), 0.45),
+    0 0 18px -6px rgba(var(--accent-rgb, 249, 115, 22), 0.38) !important;
+}
+
+#admin-root .estimation-new-header.estimation-new-header--dark button:not([data-avatar-btn]):disabled {
+  opacity: 0.45 !important;
+}
+
+#admin-root .estimation-new-header.estimation-new-header--dark button:not([data-avatar-btn]) svg,
+#admin-root .estimation-new-header.estimation-new-header--dark [role="button"] svg {
+  color: #e8e8ee !important;
+}
+
+#admin-root .estimation-new-header.estimation-new-header--dark button:not([data-avatar-btn]):hover:not(:disabled) svg,
+#admin-root .estimation-new-header.estimation-new-header--dark [role="button"]:hover svg {
+  color: var(--accent-light, #fb923c) !important;
+}
+
+#admin-root .estimation-new-header.estimation-new-header--dark button:not([data-avatar-btn]) span,
+#admin-root .estimation-new-header.estimation-new-header--dark [role="button"] span {
+  color: inherit !important;
+}
+
+#admin-root .estimation-new-header.estimation-new-header--light button:not([data-avatar-btn]),
+#admin-root .estimation-new-header.estimation-new-header--light [role="button"] {
+  background-color: #ffffff !important;
+  background-image: none !important;
+  color: #111218 !important;
+  border: 1px solid rgba(15, 23, 42, 0.12) !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
+}
+
+#admin-root .estimation-new-header.estimation-new-header--light button:not([data-avatar-btn]):hover:not(:disabled),
+#admin-root .estimation-new-header.estimation-new-header--light [role="button"]:hover {
+  background-color: #fff7ed !important;
+  color: #c2410c !important;
+  border-color: rgba(234, 88, 12, 0.4) !important;
+  box-shadow: 0 0 0 1px rgba(234, 88, 12, 0.22) !important;
+}
+
+#admin-root .estimation-new-header.estimation-new-header--dark .bg-white,
+#admin-root .estimation-new-header.estimation-new-header--dark .bg-slate-50\/90 {
+  background-color: #111114 !important;
+  color: #f2f1f5 !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+#admin-root .estimation-new-header.estimation-new-header--dark .bg-white h1,
+#admin-root .estimation-new-header.estimation-new-header--dark .bg-white h2,
+#admin-root .estimation-new-header.estimation-new-header--dark .bg-white h3,
+#admin-root .estimation-new-header.estimation-new-header--dark .bg-white h4,
+#admin-root .estimation-new-header.estimation-new-header--dark .bg-white p,
+#admin-root .estimation-new-header.estimation-new-header--dark .bg-white span {
+  color: #e8e8ee !important;
+}
+
+#admin-root .estimation-new-header.estimation-new-header--dark .bg-white input {
+  background-color: #0d0d10 !important;
+  color: #f2f1f5 !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+#admin-root .estimation-new-profile-menu--dark,
+#admin-root .estimation-new-profile-menu--dark > div.bg-white {
+  background-color: #111114 !important;
+  color: #f2f1f5 !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(249, 115, 22, 0.22) !important;
+}
+
+#admin-root .estimation-new-profile-menu--dark h4 {
+  color: #f2f1f5 !important;
+}
+
+#admin-root .estimation-new-profile-menu--dark a,
+#admin-root .estimation-new-profile-menu--dark button {
+  border-color: rgba(255, 255, 255, 0.08) !important;
+  color: #e8e8ee !important;
+  background-color: transparent !important;
+}
+
+#admin-root .estimation-new-profile-menu--dark a:hover,
+#admin-root .estimation-new-profile-menu--dark button:hover {
+  background-color: rgba(249, 115, 22, 0.1) !important;
+  color: #ffffff !important;
+}
+
+#admin-root .estimation-new-profile-menu--dark a span,
+#admin-root .estimation-new-profile-menu--dark button span {
+  color: #e8e8ee !important;
+}
+
+#admin-root .estimation-new-profile-menu--light,
+#admin-root .estimation-new-profile-menu--light > div.bg-white {
+  background-color: #ffffff !important;
+  color: #111218 !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+}
+
+#admin-root .estimation-new-profile-menu--light a:hover,
+#admin-root .estimation-new-profile-menu--light button:hover {
+  background-color: #fff7ed !important;
+}

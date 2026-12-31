@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import {Check, ChevronDown, Search, User} from 'lucide-react';
 import {
@@ -293,7 +293,11 @@ export function RichSelect({
         disabled={disabled}
         onClick={() => !disabled && setOpen((prev) => !prev)}
         onKeyDown={handleKeyDown}
-        className={`${renderTriggerContent ? '' : defaultTriggerBase} disabled:cursor-not-allowed disabled:opacity-60 ${triggerClassName}`}
+        className={`${
+          renderTriggerContent
+            ? 'border-0 bg-transparent p-0 rounded-full shadow-none outline-none hover:bg-transparent focus:outline-none focus-visible:outline-none'
+            : defaultTriggerBase
+        } disabled:cursor-not-allowed disabled:opacity-60 ${triggerClassName}`}
       >
         {renderTriggerContent ? (
           renderTriggerContent(selected, open)

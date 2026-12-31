@@ -548,6 +548,10 @@ function AttachmentThumb({
 }) {
   const [errored, setErrored] = useState(false);
 
+  useEffect(() => {
+    setErrored(false);
+  }, [estimation.attachment?.url]);
+
   if (!estimation.attachment) {
     return (
       <span
@@ -598,6 +602,10 @@ function ProductPhotoThumb({
   onPreview: (photo: {url: string; name: string}) => void;
 }) {
   const [errored, setErrored] = useState(false);
+
+  useEffect(() => {
+    setErrored(false);
+  }, [thumbUrl, url]);
 
   return (
     <button
@@ -2353,10 +2361,10 @@ export function Table({
                                         }
                                         className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10.5px] font-medium transition-colors whitespace-nowrap ${
                                           showGreenRow
-                                            ? 'text-emerald-800 hover:bg-emerald-600/15 dark:text-[#6ee7b7] dark:hover:bg-[#4fdc9f]/15'
+                                            ? 'text-emerald-800 dark:text-[#6ee7b7]'
                                             : est.assignedSalesName
-                                              ? 'text-[var(--muted)] hover:bg-slate-900/[0.06] hover:text-[var(--ink)] dark:hover:bg-white/[0.08]'
-                                              : 'text-[var(--faint)] hover:bg-slate-900/[0.06] hover:text-[var(--ink-soft)] dark:hover:bg-white/[0.08]'
+                                              ? 'text-[var(--muted)] hover:text-[var(--accent)]'
+                                              : 'text-[var(--faint)] hover:text-[var(--accent)]'
                                         }`}
                                       >
                                         <AvatarThumb

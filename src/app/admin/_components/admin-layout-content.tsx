@@ -37,7 +37,10 @@ import {
   Receipt,
   Maximize2,
   Minimize2,
+  Moon,
   Sparkles,
+  Sun,
+  Check,
 } from 'lucide-react';
 import {
   ESTIMATION_NEW_LABEL,
@@ -120,13 +123,41 @@ const SidebarContentWrapper = ({ children, pageTitle, pageSubtitle, headerColor,
   const router = useRouter();
   const isSiteWeb = pathname.startsWith('/admin/site-web');
   const isEstimationNewRoute = Boolean(pathname?.startsWith(ESTIMATION_NEW_ROUTE));
+  const isLegacyQuoteRequestsRoute = Boolean(pathname?.startsWith('/admin/quote-requests'));
+  const isShowreelRoute = Boolean(pathname?.startsWith('/admin/site-web/showreel'));
+  const useObsidianShell = !isLegacyQuoteRequestsRoute && !isShowreelRoute;
   const [estimationNewTheme, setEstimationNewTheme] = useState<'dark' | 'light'>('dark');
+  const [surfaceTheme, setSurfaceTheme] = useState<'amber' | 'mauve' | 'blue' | 'green'>('amber');
+  const [surfaceMenuOpen, setSurfaceMenuOpen] = useState(false);
+
+  const isValidSurface = (v: unknown): v is 'amber' | 'mauve' | 'blue' | 'green' =>
+    v === 'amber' || v === 'mauve' || v === 'blue' || v === 'green';
+
+  const applyGlobalTheme = useCallback((nextTheme: 'dark' | 'light') => {
+    setEstimationNewTheme(nextTheme);
+    try {
+      window.localStorage.setItem('estimation-new-theme-v1', nextTheme);
+      window.dispatchEvent(new CustomEvent('estimation-new-theme-change', { detail: { theme: nextTheme } }));
+    } catch {}
+  }, []);
+
+  const applyGlobalSurface = useCallback((nextSurface: 'amber' | 'mauve' | 'blue' | 'green') => {
+    setSurfaceTheme(nextSurface);
+    try {
+      window.localStorage.setItem('estimation-new-surface-v1', nextSurface);
+      window.dispatchEvent(new CustomEvent('estimation-new-surface-change', { detail: { surface: nextSurface } }));
+    } catch {}
+  }, []);
 
   useEffect(() => {
-    if (!isEstimationNewRoute) return;
+    if (!useObsidianShell) return;
     try {
       const saved = window.localStorage.getItem('estimation-new-theme-v1');
       setEstimationNewTheme(saved === 'light' ? 'light' : 'dark');
+      const savedSurface = window.localStorage.getItem('estimation-new-surface-v1');
+      if (isValidSurface(savedSurface)) {
+        setSurfaceTheme(savedSurface);
+      }
     } catch {
       setEstimationNewTheme('dark');
     }
@@ -136,21 +167,32 @@ const SidebarContentWrapper = ({ children, pageTitle, pageSubtitle, headerColor,
         setEstimationNewTheme(next);
       }
     };
+    const onSurfaceChange = (e: Event) => {
+      const next = (e as CustomEvent<{ surface?: string }>)?.detail?.surface;
+      if (isValidSurface(next)) {
+        setSurfaceTheme(next);
+      }
+    };
     const onStorage = (e: StorageEvent) => {
       if (e.key === 'estimation-new-theme-v1') {
         setEstimationNewTheme(e.newValue === 'light' ? 'light' : 'dark');
       }
+      if (e.key === 'estimation-new-surface-v1' && isValidSurface(e.newValue)) {
+        setSurfaceTheme(e.newValue);
+      }
     };
     window.addEventListener('estimation-new-theme-change', onThemeChange);
+    window.addEventListener('estimation-new-surface-change', onSurfaceChange);
     window.addEventListener('storage', onStorage);
     return () => {
       window.removeEventListener('estimation-new-theme-change', onThemeChange);
+      window.removeEventListener('estimation-new-surface-change', onSurfaceChange);
       window.removeEventListener('storage', onStorage);
     };
-  }, [isEstimationNewRoute]);
+  }, [useObsidianShell]);
 
-  const isEstimationNewDark = isEstimationNewRoute && estimationNewTheme === 'dark';
-  const isEstimationNewLight = isEstimationNewRoute && estimationNewTheme === 'light';
+  const isEstimationNewDark = useObsidianShell && estimationNewTheme === 'dark';
+  const isEstimationNewLight = useObsidianShell && estimationNewTheme === 'light';
 
   // Prefetch both module roots so switching is instant
   useEffect(() => {
@@ -440,9 +482,18 @@ const SidebarContentWrapper = ({ children, pageTitle, pageSubtitle, headerColor,
   const isExpanded = sidebarState === 'expanded';
 
   return (
-    <div id="admin-root" className={cn(
+    <div
+      id="admin-root"
+      data-admin-accent={useObsidianShell ? surfaceTheme : undefined}
+      className={cn(
       "relative flex min-h-dvh lg:h-dvh lg:overflow-hidden w-full text-theme-text",
-      pathname?.startsWith('/admin/site-web/showreel') ? "bg-[#09090B]" : "bg-theme-app"
+      isShowreelRoute
+        ? "bg-[#09090B]"
+        : isEstimationNewDark
+          ? "admin-obsidian-dark bg-[#050507] text-[#f2f1f5]"
+          : isEstimationNewLight
+            ? "admin-obsidian-light bg-[#f2f3f7] text-[#111218]"
+            : "bg-theme-app"
     )}>
       {/* Mobile Overlay */}
       <AnimatePresence>
@@ -719,6 +770,92 @@ const SidebarContentWrapper = ({ children, pageTitle, pageSubtitle, headerColor,
                 }
               />
 
+              {/* ── Global Theme & Surface Switcher ── */}
+              {useObsidianShell && (
+                <div className="relative hidden md:flex items-center gap-1 rounded-xl border border-white/10 bg-[#161619] p-1">
+                  <button
+                    type="button"
+                    onClick={() => applyGlobalTheme(estimationNewTheme === 'dark' ? 'light' : 'dark')}
+                    aria-label={estimationNewTheme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre'}
+                    title={estimationNewTheme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre'}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors"
+                  >
+                    {estimationNewTheme === 'dark' ? (
+                      <Moon className="h-4 w-4" />
+                    ) : (
+                      <Sun className="h-4 w-4" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSurfaceMenuOpen((prev) => !prev)}
+                    aria-label="Choisir le thème visuel"
+                    title="Choisir le thème visuel"
+                    className="inline-flex h-8 items-center gap-1 rounded-lg px-2 transition-colors"
+                  >
+                    <span
+                      className="h-3 w-3 rounded-full ring-2 ring-white/20"
+                      style={{
+                        backgroundColor:
+                          surfaceTheme === 'mauve'
+                            ? '#a855f7'
+                            : surfaceTheme === 'blue'
+                              ? '#3b82f6'
+                              : surfaceTheme === 'green'
+                                ? '#10b981'
+                                : '#f97316',
+                      }}
+                    />
+                    <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', surfaceMenuOpen && 'rotate-180')} />
+                  </button>
+
+                  {surfaceMenuOpen && (
+                    <>
+                      <div className="fixed inset-0 z-40" onClick={() => setSurfaceMenuOpen(false)} />
+                      <div className="bg-white absolute right-0 top-full z-50 mt-2 w-64 rounded-2xl border p-1.5 shadow-2xl">
+                        <div className="px-2.5 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-wider opacity-60">
+                          Style de l’interface
+                        </div>
+                        {[
+                          { id: 'amber' as const, label: 'Obsidienne Ambre', desc: 'Carbone mat & cuivre lumineux', bg: '#0d0d10', dot: '#f97316' },
+                          { id: 'mauve' as const, label: 'Obsidienne Mauve', desc: 'Carbone mat & violet néon', bg: '#0d0d10', dot: '#a855f7' },
+                          { id: 'blue' as const, label: 'Obsidienne Bleu', desc: 'Carbone mat & bleu cobalt', bg: '#0d0d10', dot: '#3b82f6' },
+                          { id: 'green' as const, label: 'Obsidienne Vert', desc: 'Carbone mat & émeraude', bg: '#0d0d10', dot: '#10b981' },
+                        ].map((opt) => {
+                          const active = surfaceTheme === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => {
+                                applyGlobalSurface(opt.id);
+                                setSurfaceMenuOpen(false);
+                              }}
+                              className={cn(
+                                'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors',
+                                active && 'ring-1 ring-orange-500/45',
+                              )}
+                            >
+                              <span
+                                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-white/15"
+                                style={{ backgroundColor: opt.bg }}
+                              >
+                                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: opt.dot }} />
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-xs font-semibold">{opt.label}</span>
+                                <span className="block truncate text-[10.5px] opacity-65">{opt.desc}</span>
+                              </span>
+                              {active && <Check className="h-3.5 w-3.5 shrink-0 text-orange-400" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+
               <div className={cn("h-9 w-px mx-1 hidden sm:block", "bg-gray-200")} />
 
               {/* ── 5. Language Switcher (role-aware: fournisseur = FR/EN/中文, others = FR/EN) ── */}
@@ -839,15 +976,22 @@ const SidebarContentWrapper = ({ children, pageTitle, pageSubtitle, headerColor,
 
         <main className={cn(
           "min-h-0",
-          pathname?.startsWith('/admin/site-web/showreel')
+          isShowreelRoute
             ? "flex-1 p-0 bg-[#09090B]"
-            : isEstimationNewDark
-              ? "flex-1 flex flex-col p-0 w-full bg-[#050507]"
-              : isEstimationNewLight
-                ? "flex-1 flex flex-col p-0 w-full bg-[#f2f3f7]"
-                : pathname === '/admin/messages'
-                  ? "h-[calc(100dvh-88px)] overflow-hidden p-4 md:p-6 w-full bg-theme-app"
-                  : "flex-1 px-4 py-4 md:px-6 md:py-6 bg-theme-app"
+            : isEstimationNewRoute
+              ? cn(
+                  "flex-1 flex flex-col p-0 w-full",
+                  isEstimationNewDark ? "bg-[#050507]" : "bg-[#f2f3f7]",
+                )
+              : pathname === '/admin/messages'
+                ? cn(
+                    "h-[calc(100dvh-88px)] overflow-hidden p-4 md:p-6 w-full",
+                    isEstimationNewDark ? "bg-[#050507]" : isEstimationNewLight ? "bg-[#f2f3f7]" : "bg-theme-app",
+                  )
+                : cn(
+                    "flex-1 px-4 py-4 md:px-6 md:py-6",
+                    isEstimationNewDark ? "bg-[#050507]" : isEstimationNewLight ? "bg-[#f2f3f7]" : "bg-theme-app",
+                  )
         )}>
           {children}
         </main>

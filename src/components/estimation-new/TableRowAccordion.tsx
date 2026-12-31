@@ -512,6 +512,7 @@ export function TableRowAccordion({
   const [focusedName, setFocusedName] = useState<string | null>(null);
   const [adminDecisionComment, setAdminDecisionComment] = useState('');
   const [specsModalLine, setSpecsModalLine] = useState<ProductLine | null>(null);
+  const [failedProductImgUrls, setFailedProductImgUrls] = useState<Record<string, boolean>>({});
   const [productPhotoPreview, setProductPhotoPreview] = useState<{
     attachment: SiteAttachment;
     dossierNumber: string;
@@ -2085,10 +2086,13 @@ export function TableRowAccordion({
                       estimation.productThumbnailUrl ||
                       undefined;
                     const photoVariants = getProductImageVariants(rawPhotoUrl);
+                    const imgFailed = Boolean(
+                      photoVariants?.thumbUrl && failedProductImgUrls[photoVariants.thumbUrl],
+                    );
                     return (
                       <li key={line.id} className="flex items-start justify-between gap-2.5">
                         <div className="flex min-w-0 items-start gap-3">
-                          {photoVariants ? (
+                          {photoVariants && !imgFailed ? (
                             <button
                               type="button"
                               tabIndex={tabIndex}
@@ -2113,6 +2117,13 @@ export function TableRowAccordion({
                                 alt={line.name || line.reference}
                                 loading="lazy"
                                 decoding="async"
+                                referrerPolicy="no-referrer"
+                                onError={() =>
+                                  setFailedProductImgUrls((prev) => ({
+                                    ...prev,
+                                    [photoVariants.thumbUrl]: true,
+                                  }))
+                                }
                                 className="h-full w-full object-cover transition-transform duration-200 group-hover/thumb:scale-105"
                               />
                             </button>

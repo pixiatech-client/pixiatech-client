@@ -2,6 +2,7 @@
 'use client';
 
 import { useUser, useFirebase } from '@/firebase';
+import { SessionProvider } from '@/contexts/SessionContext';
 import { AdminLayoutContent } from './_components/admin-layout-content';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition, useCallback } from 'react';
@@ -11,7 +12,7 @@ import { SessionKickedModal } from '@/components/ui/SessionKickedModal';
 import { NetworkErrorModal } from '@/components/ui/NetworkErrorModal';
 
 function AdminContent({ children }: { children: React.ReactNode }) {
-  const { user, isUserLoading } = useUser();
+  const { user, userProfile, isUserLoading } = useUser();
   const { userError } = useFirebase();
   const pathname = usePathname();
   const router = useRouter();
@@ -285,7 +286,7 @@ function AdminContent({ children }: { children: React.ReactNode }) {
   // Protected pages: always show AdminLayoutContent (sidebar, header, etc.)
   // ThemeProvider wraps at the top level so the theme never resets between states
   return (
-    <>
+    <SessionProvider adminUser={userProfile ?? null}>
       <AdminLayoutContent>{children}</AdminLayoutContent>
       <SessionKickedModal
         open={sessionKicked}
@@ -296,7 +297,7 @@ function AdminContent({ children }: { children: React.ReactNode }) {
         open={isNetworkError && !sessionKicked}
         onRetry={handleRetry}
       />
-    </>
+    </SessionProvider>
   );
 }
 

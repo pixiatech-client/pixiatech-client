@@ -38,10 +38,10 @@ export const UserCard: React.FC<UserCardProps> = ({
       initial={{ opacity: 0, scale: 0.9 }}
       animate={isDeleting
         ? { x: -100, opacity: 0, scale: 0.8, backgroundColor: '#ff2d55' }
-        : { x: 0, opacity: 1, scale: 1, backgroundColor: '#ffffff' }
+        : { x: 0, opacity: 1, scale: 1, backgroundColor: 'var(--theme-card-bg)' }
       }
       transition={{ duration: 0.4, ease: "easeInOut" }}
-      className={`group relative w-full max-w-sm rounded-[32px] p-5 shadow-sm overflow-hidden border ${
+      className={`group relative w-full max-w-sm rounded-[32px] p-5 shadow-sm overflow-hidden border bg-white ${
         isDeleting || isConfirmingDelete
           ? "border-[#ff2d55] shadow-2xl shadow-rose-500/40"
           : "border-gray-100 hover:border-white/10 hover:shadow-2xl"

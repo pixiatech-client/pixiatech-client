@@ -337,43 +337,16 @@ const NOTIFICATIONS_STORAGE_KEY = 'pixiatech-notifications-v2';
 const SETTINGS_STORAGE_KEY = 'pixiatech-settings-v2';
 const SUPPLIER_PREFS_STORAGE_KEY = 'pixiatech-supplier-translation-v1';
 const THEME_STORAGE_KEY = 'estimation-new-theme-v1';
-const GRAIN_STORAGE_KEY = 'estimation-new-grain-v1';
 const SURFACE_STORAGE_KEY = 'estimation-new-surface-v1';
 const MAX_AUDIT_ENTRIES = 1000;
 const MAX_NOTIFICATIONS = 120;
 
 type ThemeMode = 'light' | 'dark';
-type SurfaceTheme = 'grain' | 'smooth' | 'amber';
+type SurfaceTheme = 'amber' | 'mauve' | 'blue' | 'green';
 
-const SURFACE_THEME_OPTIONS: Array<{
-  id: SurfaceTheme;
-  label: string;
-  description: string;
-  swatchBg: string;
-  swatchAccent: string;
-}> = [
-  {
-    id: 'grain',
-    label: 'Granulé',
-    description: 'Obsidienne texturée & bleu givré',
-    swatchBg: '#121216',
-    swatchAccent: '#84a9ff',
-  },
-  {
-    id: 'smooth',
-    label: 'Lisse',
-    description: 'Fond uni épuré sans grain',
-    swatchBg: '#191a22',
-    swatchAccent: '#e8ebf5',
-  },
-  {
-    id: 'amber',
-    label: 'Obsidienne Ambre',
-    description: 'Carbone mat & cuivre lumineux',
-    swatchBg: '#0d0d10',
-    swatchAccent: '#f97316',
-  },
-];
+function isValidSurfaceTheme(v: unknown): v is SurfaceTheme {
+  return v === 'amber' || v === 'mauve' || v === 'blue' || v === 'green';
+}
 
 function loadInitialTheme(): ThemeMode {
   try {
@@ -388,9 +361,7 @@ function loadInitialTheme(): ThemeMode {
 function loadInitialSurfaceTheme(): SurfaceTheme {
   try {
     const saved = window.localStorage.getItem(SURFACE_STORAGE_KEY);
-    if (saved === 'grain' || saved === 'smooth' || saved === 'amber') return saved;
-    const legacy = window.localStorage.getItem(GRAIN_STORAGE_KEY);
-    if (legacy === 'off') return 'smooth';
+    if (isValidSurfaceTheme(saved)) return saved;
   } catch {
     // Ignore storage read errors
   }
@@ -895,15 +866,35 @@ export function EstimationDashboard({
     }
   }, [theme]);
 
-  // Sync surface theme (grain / smooth / amber) preference without mutating documentElement
+  // Sync surface theme (amber / mauve / blue / green) preference
   useLayoutEffect(() => {
     try {
       window.localStorage.setItem(SURFACE_STORAGE_KEY, surfaceTheme);
-      window.localStorage.setItem(GRAIN_STORAGE_KEY, surfaceTheme === 'grain' ? 'on' : 'off');
     } catch {
       // Ignore storage write errors
     }
   }, [surfaceTheme]);
+
+  useEffect(() => {
+    const onThemeChange = (e: Event) => {
+      const next = (e as CustomEvent<{ theme?: string }>)?.detail?.theme;
+      if (next === 'light' || next === 'dark') {
+        setTheme((prev) => (prev === next ? prev : next));
+      }
+    };
+    const onSurfaceChange = (e: Event) => {
+      const next = (e as CustomEvent<{ surface?: string }>)?.detail?.surface;
+      if (isValidSurfaceTheme(next)) {
+        setSurfaceTheme((prev) => (prev === next ? prev : next));
+      }
+    };
+    window.addEventListener('estimation-new-theme-change', onThemeChange);
+    window.addEventListener('estimation-new-surface-change', onSurfaceChange);
+    return () => {
+      window.removeEventListener('estimation-new-theme-change', onThemeChange);
+      window.removeEventListener('estimation-new-surface-change', onSurfaceChange);
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -7781,15 +7772,15 @@ export function EstimationDashboard({
       }
     >
       <div
-        data-surface={surfaceTheme === 'amber' ? 'amber' : undefined}
-        className={`estimation-new-root ${theme === 'dark' ? 'dark' : ''} ${surfaceTheme === 'smooth' ? 'no-grain' : ''} flex-1 flex flex-col min-h-full`}
+        data-surface={surfaceTheme}
+        className={`estimation-new-root ${theme === 'dark' ? 'dark' : ''} flex-1 flex flex-col min-h-full`}
       >
       <div className="no-print relative flex-1 w-full min-h-full bg-[var(--page)] pb-16 text-[var(--ink)]">
         {/* Soft ambient top glow */}
         <span className="obs-page-glow" aria-hidden="true" />
 
         {/* Top bar: strict 3-zone single row */}
-        <header className="sticky top-0 z-40 border-b border-[var(--line)] bg-[#f2f3f7]/85 backdrop-blur-md dark:bg-[#050507]/85">
+        <header className="sticky top-0 z-40 border-b border-[var(--line)] bg-[#f4f5f8]/88 backdrop-blur-md dark:bg-[#050507]/85">
           <div className="mx-auto flex h-14 max-w-[1560px] items-center justify-between gap-3 px-4 sm:gap-6 sm:px-6">
             <span className="font-display text-[16px] font-semibold tracking-[-0.015em] text-[var(--ink)] whitespace-nowrap shrink-0">
               PixiaTech
@@ -8364,149 +8355,11 @@ export function EstimationDashboard({
               >
                 <Bell className="h-3.5 w-3.5 text-[var(--muted)]" aria-hidden="true" />
                 {unreadNotificationCount > 0 && (
-                  <span className="absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-blue-600 px-1 font-mono text-[9.5px] font-semibold text-white dark:bg-[#84a9ff] dark:text-[#09090d]">
+                  <span className="absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--accent)] px-1 font-mono text-[9.5px] font-semibold text-white dark:bg-[#84a9ff] dark:text-[#09090d]">
                     {unreadNotificationCount > 9 ? '9+' : unreadNotificationCount}
                   </span>
                 )}
               </button>
-              <div
-                role="group"
-                aria-label="Apparence et texture de l’interface"
-                className="obs-well inline-flex h-8 shrink-0 items-center gap-0.5 rounded-full p-0.5"
-              >
-                <button
-                  type="button"
-                  onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-                  aria-label={theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre'}
-                  title={theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre'}
-                  aria-pressed={theme === 'dark'}
-                  className="obs-thumb inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--ink)] transition-colors hover:opacity-90"
-                >
-                  {theme === 'dark' ? (
-                    <Moon className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <Sun className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                </button>
-                <div ref={surfaceMenuRef} className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setSurfaceMenuOpen((prev) => !prev)}
-                    aria-label="Choisir le thème visuel"
-                    title="Choisir le thème visuel"
-                    aria-haspopup="menu"
-                    aria-expanded={surfaceMenuOpen}
-                    className={`inline-flex h-7 items-center gap-0.5 rounded-full px-1.5 transition-colors ${
-                      surfaceMenuOpen || surfaceTheme === 'amber'
-                        ? 'obs-thumb text-[var(--accent)]'
-                        : surfaceTheme === 'grain'
-                          ? 'obs-thumb text-[var(--ink)]'
-                          : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                    }`}
-                  >
-                    {surfaceTheme === 'amber' ? (
-                      <span
-                        aria-hidden="true"
-                        className="h-3 w-3 rounded-full bg-[#f97316] ring-2 ring-[#f97316]/30"
-                      />
-                    ) : surfaceTheme === 'grain' ? (
-                      <svg
-                        viewBox="0 0 16 16"
-                        className="h-3.5 w-3.5"
-                        fill="currentColor"
-                        aria-hidden="true"
-                      >
-                        <circle cx="4" cy="4" r="1.1" />
-                        <circle cx="8" cy="4" r="1.1" />
-                        <circle cx="12" cy="4" r="1.1" />
-                        <circle cx="4" cy="8" r="1.1" />
-                        <circle cx="8" cy="8" r="1.1" />
-                        <circle cx="12" cy="8" r="1.1" />
-                        <circle cx="4" cy="12" r="1.1" />
-                        <circle cx="8" cy="12" r="1.1" />
-                        <circle cx="12" cy="12" r="1.1" />
-                      </svg>
-                    ) : (
-                      <svg
-                        viewBox="0 0 16 16"
-                        className="h-3.5 w-3.5"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        aria-hidden="true"
-                      >
-                        <rect x="3" y="3" width="10" height="10" rx="2.5" />
-                      </svg>
-                    )}
-                    <ChevronDown
-                      className={`h-3 w-3 opacity-70 transition-transform duration-150 ${
-                        surfaceMenuOpen ? 'rotate-180' : ''
-                      }`}
-                      aria-hidden="true"
-                    />
-                  </button>
-
-                  {surfaceMenuOpen && (
-                    <div
-                      role="menu"
-                      aria-label="Sélection du thème visuel"
-                      className="obs-panel absolute right-0 top-full z-50 mt-2 w-64 rounded-2xl p-1.5"
-                    >
-                      <div className="px-2.5 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--faint)]">
-                        Style de l’interface
-                      </div>
-                      {SURFACE_THEME_OPTIONS.map((opt) => {
-                        const active = surfaceTheme === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            role="menuitemradio"
-                            aria-checked={active}
-                            onClick={() => {
-                              setSurfaceTheme(opt.id);
-                              if (opt.id === 'amber' && theme !== 'dark') {
-                                setTheme('dark');
-                              }
-                              setSurfaceMenuOpen(false);
-                            }}
-                            className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors ${
-                              active
-                                ? 'bg-[var(--row-selected)] text-[var(--ink)] ring-1 ring-[var(--accent)]/40'
-                                : 'text-[var(--ink-soft)] hover:bg-[var(--row-hover)] hover:text-[var(--ink)]'
-                            }`}
-                          >
-                            <span
-                              aria-hidden="true"
-                              className="relative inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-white/15 shadow-inner"
-                              style={{backgroundColor: opt.swatchBg}}
-                            >
-                              <span
-                                className="h-2.5 w-2.5 rounded-full"
-                                style={{backgroundColor: opt.swatchAccent}}
-                              />
-                            </span>
-                            <span className="min-w-0 flex-1">
-                              <span className="block text-xs font-semibold text-[var(--ink)]">
-                                {opt.label}
-                              </span>
-                              <span className="block truncate text-[10.5px] text-[var(--muted)]">
-                                {opt.description}
-                              </span>
-                            </span>
-                            {active && (
-                              <Check
-                                className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
-                                aria-hidden="true"
-                              />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
             </div>
           </div>
 
