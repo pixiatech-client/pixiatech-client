@@ -125,8 +125,8 @@ export function SlideOver({
   };
   const mainPanelSizeClass = fullscreen
     ? sideActive
-      ? 'max-w-[100vw] lg:w-[calc(100vw-480px)] lg:max-w-[calc(100vw-480px)] xl:w-[calc(100vw-560px)] xl:max-w-[calc(100vw-560px)] 2xl:w-[calc(100vw-680px)] 2xl:max-w-[calc(100vw-680px)]'
-      : 'max-w-[100vw] border-l-0'
+      ? 'max-w-none lg:w-[calc(100%-480px)] lg:max-w-[calc(100%-480px)] xl:w-[calc(100%-560px)] xl:max-w-[calc(100%-560px)] 2xl:w-[calc(100%-680px)] 2xl:max-w-[calc(100%-680px)]'
+      : 'max-w-none border-l-0'
     : sideActive
       ? sideOpenClasses[size]
       : SIZE_CLASSES[size];
@@ -141,14 +141,18 @@ export function SlideOver({
     <div
       data-surface={surfaceAttr}
       style={{backgroundColor: 'transparent'}}
-      className={`estimation-new-root ${isDark ? 'dark' : ''} ${isNoGrain ? 'no-grain' : ''} no-print fixed inset-0 z-[80] flex justify-end overflow-hidden text-[var(--ink)]`}
+      className={`estimation-new-root ${isDark ? 'dark' : ''} ${isNoGrain ? 'no-grain' : ''} no-print fixed inset-y-0 right-0 ${
+        fullscreen ? 'left-0 lg:left-[var(--admin-sidebar-width,0px)]' : 'left-0'
+      } z-[80] flex justify-end overflow-hidden text-[var(--ink)] transition-[left] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]`}
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
       <div
         onClick={onClose}
-        className={`fixed inset-0 bg-slate-950/35 backdrop-blur-[3px] transition-opacity duration-200 dark:bg-black/70 ${
+        className={`fixed inset-y-0 right-0 ${
+          fullscreen ? 'left-0 lg:left-[var(--admin-sidebar-width,0px)]' : 'left-0'
+        } bg-slate-950/35 backdrop-blur-[3px] transition-[opacity,left] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] dark:bg-black/70 ${
           visible ? 'opacity-100' : 'opacity-0'
         }`}
       />

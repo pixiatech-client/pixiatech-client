@@ -73,9 +73,20 @@ const LEGACY_QUOTES_LIST_FIELDS = [
   'rentalStartDate',
   'rentalEnd',
   'rentalEndDate',
+  'rentalPeriod',
+  'rentalStartTime',
+  'rentalEndTime',
+  'eventLocation',
+  'installationCity',
   'customerId',
   'sitePhoto',
   'installationPhoto',
+  'signedAt',
+  'contractUrl',
+  'rentalContract',
+  'contractSigned',
+  'contractResignRequested',
+  'contractResignRequestedAt',
 ];
 
 function serializeValue(val: any): any {

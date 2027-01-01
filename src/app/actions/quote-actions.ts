@@ -147,6 +147,93 @@ export async function updatePdfSettings(data: Partial<PdfSettings>) {
   }
 }
 
+export async function getInvoicePdfSettings(rawUrls = false): Promise<PdfSettings> {
+  const { adminDb } = getFirebaseAdmin();
+  const defaultSettings: PdfSettings = {
+    logoUrl: "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/uploads%2Flogo.png?alt=media",
+    logoWidth: 190,
+    backgroundUrl: "https://firebasestorage.googleapis.com/v0/b/pixiatech-client.firebasestorage.app/o/uploads%2Fbackground.jpg?alt=media",
+    companyName: "PIXIATECH",
+    siret: "123 456 789 00010 100",
+    capital: "100000€",
+    address: "123 Rue de l'Exemple, 75001 Paris, France",
+    phone: "+33 1 23 45 67 89",
+    email: "contact@pixiatech.com",
+    textColor: "#000000",
+    titleColor: "#000000",
+    headerColor: "#0a5499",
+    quoteTitle: "Facture",
+    quoteNumberPrefix: "FAC-",
+    termsAndConditions: "Facture établie selon les conditions générales de vente PixiaTech.",
+  };
+
+  try {
+    const docRef = adminDb.collection('settings').doc('pdf_invoice');
+    const docSnap = await docRef.get();
+    const settings = docSnap.exists ? { ...defaultSettings, ...docSnap.data() } : defaultSettings;
+
+    if (rawUrls) {
+      return settings;
+    }
+
+    const [logoDataUri, backgroundDataUri] = await Promise.all([
+      urlToDataUri(settings.logoUrl),
+      urlToDataUri(settings.backgroundUrl),
+    ]);
+
+    return { ...settings, logoUrl: logoDataUri, backgroundUrl: backgroundDataUri };
+  } catch (error) {
+    if (isFirestoreFallbackError(error)) {
+      console.warn("Firestore unavailable while fetching invoice PDF settings, using fallback.");
+    } else {
+      console.error("Error fetching invoice PDF settings from Firestore:", error);
+    }
+    return defaultSettings;
+  }
+}
+
+export async function updateInvoicePdfSettings(data: Partial<PdfSettings>) {
+  const { adminDb } = getFirebaseAdmin();
+  try {
+    await adminDb.collection('settings').doc('pdf_invoice').set(data, { merge: true });
+    return { success: true };
+  } catch (error: any) {
+    console.error("Error updating invoice PDF settings:", error);
+    return { success: false, error: error.message };
+  }
+}
+
+export async function getNewInvoicePdfConfig(): Promise<import('@/lib/estimation-new/shared/invoicePdfSettings').InvoicePdfConfig> {
+  const { DEFAULT_INVOICE_PDF_CONFIG } = await import('@/lib/estimation-new/shared/invoicePdfSettings');
+  const { adminDb } = getFirebaseAdmin();
+  try {
+    const docSnap = await adminDb.collection('settings').doc('pdf_invoice').get();
+    if (!docSnap.exists) return DEFAULT_INVOICE_PDF_CONFIG;
+    const raw = docSnap.data() || {};
+    return {
+      ...DEFAULT_INVOICE_PDF_CONFIG,
+      ...(raw.newInvoiceConfig && typeof raw.newInvoiceConfig === 'object' ? raw.newInvoiceConfig : {}),
+    };
+  } catch {
+    return DEFAULT_INVOICE_PDF_CONFIG;
+  }
+}
+
+export async function saveNewInvoicePdfConfig(
+  config: import('@/lib/estimation-new/shared/invoicePdfSettings').InvoicePdfConfig
+): Promise<{ success: boolean; error?: string }> {
+  const { adminDb } = getFirebaseAdmin();
+  try {
+    await adminDb.collection('settings').doc('pdf_invoice').set(
+      { newInvoiceConfig: config },
+      { merge: true }
+    );
+    return { success: true };
+  } catch (error: any) {
+    return { success: false, error: error?.message || 'Erreur lors de la sauvegarde.' };
+  }
+}
+
 
 async function sendQuoteEmail(recipientEmail: string, verificationToken: string, lang: Locale) {
   const safeBaseUrl = getBaseUrl();
@@ -581,8 +668,25 @@ export async function createQuoteWithContract(
 
     const pdfSettings = await getPdfSettings(true);
 
+    const safeSitePhoto =
+      typeof clientDetails.sitePhoto === 'string' && !clientDetails.sitePhoto.startsWith('blob:')
+        ? clientDetails.sitePhoto
+        : '';
+    const cleanedProducts = Array.isArray(quoteDetails.products)
+      ? quoteDetails.products.map((p: any) => {
+          if (!p || typeof p !== 'object') return p;
+          const ip = typeof p.installationPhoto === 'string' ? p.installationPhoto : '';
+          return {
+            ...p,
+            installationPhoto: ip.startsWith('blob:') ? safeSitePhoto : ip || safeSitePhoto,
+          };
+        })
+      : quoteDetails.products;
+
     const docData: any = {
       ...quoteDetails,
+      products: cleanedProducts,
+      sitePhoto: safeSitePhoto,
       client: {
         companyName: clientDetails.company,
         representative: clientDetails.representative,
@@ -590,7 +694,7 @@ export async function createQuoteWithContract(
         email: clientDetails.email,
         phone: clientDetails.phone,
         notes: clientDetails.notes || '',
-        sitePhoto: clientDetails.sitePhoto || '',
+        sitePhoto: safeSitePhoto,
       },
       userId,
       createdAt: FieldValue.serverTimestamp(),
@@ -977,8 +1081,25 @@ export async function createEstimationFromPending(
 
     const pdfSettings = await getPdfSettings(true);
 
+    const safeSitePhoto2 =
+      typeof clientDetails.sitePhoto === 'string' && !clientDetails.sitePhoto.startsWith('blob:')
+        ? clientDetails.sitePhoto
+        : '';
+    const cleanedProducts2 = Array.isArray(quoteDetails.products)
+      ? quoteDetails.products.map((p: any) => {
+          if (!p || typeof p !== 'object') return p;
+          const ip = typeof p.installationPhoto === 'string' ? p.installationPhoto : '';
+          return {
+            ...p,
+            installationPhoto: ip.startsWith('blob:') ? safeSitePhoto2 : ip || safeSitePhoto2,
+          };
+        })
+      : quoteDetails.products;
+
     const docData: any = {
       ...quoteDetails,
+      products: cleanedProducts2,
+      sitePhoto: safeSitePhoto2,
       client: {
         companyName: clientDetails.company,
         representative: clientDetails.representative,
@@ -986,7 +1107,7 @@ export async function createEstimationFromPending(
         email: clientDetails.email,
         phone: clientDetails.phone,
         notes: clientDetails.notes || '',
-        sitePhoto: clientDetails.sitePhoto || '',
+        sitePhoto: safeSitePhoto2,
       },
       userId,
       createdAt: FieldValue.serverTimestamp(),

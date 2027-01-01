@@ -61,7 +61,8 @@ import { resolveDestination } from '@/lib/delivery-resolver';
 import { buildPriceSnapshot } from '@/lib/price-snapshot';
 import { getPdfSettings, createQuoteWithContract, verifyQuoteOtp, resendQuoteOtp } from '@/app/actions/quote-actions';
 import { getSettings, updateQuotePdfUrl, updateQuoteContractUrl } from '@/app/actions/public-actions';
-import { storage } from '@/firebase/config';
+import { auth, storage } from '@/firebase/config';
+import { signInAnonymously } from 'firebase/auth';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { useI18n } from '@/lib/i18n';
 import { APP_VERSION } from '@/lib/build-info';
@@ -991,40 +992,60 @@ export default function SignatureFlow({
     const contractContainer = contractContainerRef.current;
     if (!contractContainer) return;
     try {
-      // Give extra time for full rendering of off-screen element
-      await new Promise(resolve => setTimeout(resolve, 1500));
+      // Give extra time for full rendering of off-screen element and signature image
+      await new Promise(resolve => setTimeout(resolve, 600));
 
       const pdf = new jsPDF('p', 'mm', 'a4');
       const pdfWidth = pdf.internal.pageSize.getWidth();
       const pageHeight = pdf.internal.pageSize.getHeight();
+      const pageNodes = contractContainer.querySelectorAll('.contract-pdf-page');
 
-      // Capture the FULL container — scrollWidth/scrollHeight ensures off-screen content isn't clipped
-      const canvas = await html2canvas(contractContainer, {
-        scale: 2,
-        useCORS: true,
-        logging: false,
-        allowTaint: true,
-        backgroundColor: '#ffffff',
-        width: contractContainer.scrollWidth,
-        height: contractContainer.scrollHeight,
-        windowWidth: contractContainer.scrollWidth,
-        scrollX: 0,
-        scrollY: 0,
-      });
+      if (pageNodes.length > 0) {
+        for (let i = 0; i < pageNodes.length; i += 1) {
+          const pageEl = pageNodes[i] as HTMLElement;
+          const canvas = await html2canvas(pageEl, {
+            scale: 2,
+            useCORS: true,
+            logging: false,
+            allowTaint: true,
+            backgroundColor: '#ffffff',
+            width: pageEl.scrollWidth,
+            height: pageEl.scrollHeight,
+            windowWidth: pageEl.scrollWidth,
+            scrollX: 0,
+            scrollY: 0,
+          });
+          const imgData = canvas.toDataURL('image/jpeg', 0.94);
+          const imgHeightMm = (canvas.height * pdfWidth) / canvas.width;
+          if (i > 0) pdf.addPage();
+          pdf.addImage(imgData, 'JPEG', 0, 0, pdfWidth, Math.min(imgHeightMm, pageHeight), undefined, 'FAST');
+        }
+      } else {
+        const canvas = await html2canvas(contractContainer, {
+          scale: 2,
+          useCORS: true,
+          logging: false,
+          allowTaint: true,
+          backgroundColor: '#ffffff',
+          width: contractContainer.scrollWidth,
+          height: contractContainer.scrollHeight,
+          windowWidth: contractContainer.scrollWidth,
+          scrollX: 0,
+          scrollY: 0,
+        });
 
-      const imgData = canvas.toDataURL('image/jpeg', 0.92);
-      // Total image height in PDF mm units
-      const totalImgHeightMm = (canvas.height * pdfWidth) / canvas.width;
+        const imgData = canvas.toDataURL('image/jpeg', 0.94);
+        const totalImgHeightMm = (canvas.height * pdfWidth) / canvas.width;
 
-      let heightRendered = 0; // how many mm we've already placed on pages
-      let isFirstPage = true;
+        let heightRendered = 0;
+        let isFirstPage = true;
 
-      while (heightRendered < totalImgHeightMm) {
-        if (!isFirstPage) pdf.addPage();
-        // Shift image up by how many mm we've already rendered
-        pdf.addImage(imgData, 'JPEG', 0, -heightRendered, pdfWidth, totalImgHeightMm, undefined, 'FAST');
-        heightRendered += pageHeight;
-        isFirstPage = false;
+        while (heightRendered < totalImgHeightMm) {
+          if (!isFirstPage) pdf.addPage();
+          pdf.addImage(imgData, 'JPEG', 0, -heightRendered, pdfWidth, totalImgHeightMm, undefined, 'FAST');
+          heightRendered += pageHeight;
+          isFirstPage = false;
+        }
       }
 
       const contractUrl = await uploadContractPdfToStorage(pdf, targetId);
@@ -2201,6 +2222,11 @@ export default function SignatureFlow({
               <FloatingFooterNav
                 onBack={() => setCurrentStep('informations')}
                 onNext={() => {
+                  if (projectMode === 'location' && (!signatureDataUrl || !signatureDataUrl.trim())) {
+                    setShowConsentAlert(true);
+                    setShowErrorTips(true);
+                    return;
+                  }
                   const skipOtp = !isEmailVerificationEnabled;
 
                   setCurrentStep(skipOtp ? 'confirmation' : 'securite');
@@ -2214,18 +2240,38 @@ export default function SignatureFlow({
                   // Asynchronous background flow
                   const runBackgroundFlow = async () => {
                     try {
-                      // Upload site photo to Firebase Storage if present
+                      // Upload site photo to Firebase Storage if present, with data URL fallback
                       let sitePhotoUrl = '';
-                      const existingPhoto = configuredProducts[0]?.installationPhoto;
-                      if (existingPhoto && (existingPhoto.startsWith('blob:') || existingPhoto.startsWith('data:'))) {
-                        try {
-                          const response = await fetch(existingPhoto);
-                          const blob = await response.blob();
-                          const photoRef = ref(storage, `quotes/site-photos/${Date.now()}.jpg`);
-                          await uploadBytes(photoRef, blob);
-                          sitePhotoUrl = await getDownloadURL(photoRef);
-                        } catch (e) {
-                          console.error('Failed to upload site photo:', e);
+                      const existingPhoto =
+                        configuredProducts.find((p) => p?.installationPhoto)?.installationPhoto || '';
+                      if (existingPhoto) {
+                        if (existingPhoto.startsWith('http://') || existingPhoto.startsWith('https://')) {
+                          sitePhotoUrl = existingPhoto;
+                        } else if (existingPhoto.startsWith('blob:') || existingPhoto.startsWith('data:')) {
+                          let fallbackDataUrl = existingPhoto.startsWith('data:') ? existingPhoto : '';
+                          try {
+                            const response = await fetch(existingPhoto);
+                            const blob = await response.blob();
+                            if (!fallbackDataUrl) {
+                              fallbackDataUrl = await new Promise<string>((resolve) => {
+                                const reader = new FileReader();
+                                reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+                                reader.onerror = () => resolve('');
+                                reader.readAsDataURL(blob);
+                              });
+                            }
+                            if (!auth.currentUser) {
+                              await signInAnonymously(auth).catch(() => {});
+                            }
+                            const photoRef = ref(storage, `quotes/site-photos/${Date.now()}.jpg`);
+                            await uploadBytes(photoRef, blob);
+                            sitePhotoUrl = await getDownloadURL(photoRef);
+                          } catch (e) {
+                            console.error('Failed to upload site photo to Storage, using fallback:', e);
+                            if (fallbackDataUrl) {
+                              sitePhotoUrl = fallbackDataUrl;
+                            }
+                          }
                         }
                       }
                       const result = await createQuoteWithContract(
@@ -2309,7 +2355,7 @@ export default function SignatureFlow({
 
                   runBackgroundFlow();
                 }}
-                nextDisabled={!acceptedCgl || (projectMode === 'location' && isDigitalSignatureEnabled && !isSignatureValidated)}
+                nextDisabled={!acceptedCgl || (projectMode === 'location' && (!isSignatureValidated || !signatureDataUrl?.trim()))}
                 nextLabel={isEmailVerificationEnabled ? t('signature.continueToVerification') : t('signature.confirmAndFinish')}
               />
             </div>

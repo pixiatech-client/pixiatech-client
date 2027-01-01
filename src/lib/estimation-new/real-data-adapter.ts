@@ -275,6 +275,86 @@ export function mapSourceStatus(
   return s;
 }
 
+function toIsoDateYmd(value: any): string {
+  if (!value) return '';
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+    const parsed = Date.parse(trimmed);
+    if (!Number.isNaN(parsed)) return new Date(parsed).toISOString().slice(0, 10);
+    return '';
+  }
+  const iso = toIso(value);
+  return iso && iso !== new Date(0).toISOString() ? iso.slice(0, 10) : '';
+}
+
+function normalizeLegacyRentalPeriod(
+  raw: Record<string, any>,
+  rawProducts: any[],
+  mode: string,
+  fallbackLocation: string
+): {
+  rentalStart?: string;
+  rentalEnd?: string;
+  rentalPeriod?: {
+    startDate: string;
+    startTime: string;
+    endDate: string;
+    endTime: string;
+    eventLocation?: string;
+  };
+} {
+  const firstProd = rawProducts[0] && typeof rawProducts[0] === 'object' ? rawProducts[0] : {};
+  const rawRp =
+    (raw.rentalPeriod && typeof raw.rentalPeriod === 'object' ? raw.rentalPeriod : null) ||
+    (firstProd.rentalPeriod && typeof firstProd.rentalPeriod === 'object' ? firstProd.rentalPeriod : null);
+
+  const startDate =
+    toIsoDateYmd(rawRp?.startDate ?? rawRp?.from) ||
+    toIsoDateYmd(raw.rentalStartDate ?? raw.rentalStart ?? firstProd.rentalDate);
+  const endDate =
+    toIsoDateYmd(rawRp?.endDate ?? rawRp?.to) ||
+    toIsoDateYmd(raw.rentalEndDate ?? raw.rentalEnd);
+
+  const finalStart = startDate || endDate;
+  const finalEnd = endDate || startDate;
+
+  if (mode !== 'location' && !finalStart && !finalEnd) {
+    return {};
+  }
+  if (!finalStart || !finalEnd) {
+    return {
+      ...(finalStart ? { rentalStart: finalStart } : {}),
+      ...(finalEnd ? { rentalEnd: finalEnd } : {}),
+    };
+  }
+
+  const startTime =
+    String(rawRp?.startTime || raw.rentalStartTime || firstProd.rentalStartTime || '08:00').trim() || '08:00';
+  const endTime =
+    String(rawRp?.endTime || raw.rentalEndTime || firstProd.rentalEndTime || '20:00').trim() || '20:00';
+  const eventLocation = String(
+    rawRp?.eventLocation || raw.eventLocation || raw.installationCity || fallbackLocation || ''
+  ).trim();
+
+  return {
+    rentalStart: finalStart,
+    rentalEnd: finalEnd,
+    rentalPeriod: {
+      startDate: finalStart,
+      startTime,
+      endDate: finalEnd,
+      endTime,
+      ...(eventLocation ? { eventLocation } : {}),
+    },
+  };
+}
+
+function isUsablePhotoUrl(url: string): boolean {
+  return Boolean(url) && !url.startsWith('blob:');
+}
+
 export function mapLegacyRecordToEstimation(
   source: 'quotes' | 'sale_orders' | 'rental_orders',
   id: string,
@@ -364,13 +444,32 @@ export function mapLegacyRecordToEstimation(
   const clientShippingAddress = String(
     rawClient.shippingAddress || raw.shippingAddress || clientBillingAddress
   );
-  const rawSitePhoto = String(
-    rawClient.sitePhoto ||
-      raw.sitePhoto ||
-      raw.installationPhoto ||
-      raw.quoteDetails?.sitePhoto ||
-      ''
-  ).trim();
+  const sitePhotoCandidates = [
+    rawClient.sitePhoto,
+    raw.sitePhoto,
+    raw.installationPhoto,
+    raw.quoteDetails?.sitePhoto,
+    rawProducts[0]?.installationPhoto,
+  ];
+  const rawSitePhoto =
+    sitePhotoCandidates
+      .map((v) => String(v || '').trim())
+      .find((v) => isUsablePhotoUrl(v)) || '';
+  const rentalFields = normalizeLegacyRentalPeriod(raw, rawProducts, mode, clientShippingAddress);
+
+  const rawSignedAt = raw.signedAt ? toIso(raw.signedAt) : (raw.contractSignedAt ? toIso(raw.contractSignedAt) : '');
+  const rawContractUrl = typeof raw.contractUrl === 'string' && raw.contractUrl.trim() ? raw.contractUrl.trim() : '';
+  const hasSignedContract = Boolean(
+    raw.contractSigned ||
+      (rawSignedAt && rawSignedAt !== new Date(0).toISOString()) ||
+      rawContractUrl ||
+      raw.signatureDataUrl ||
+      raw.rentalContract?.signedAt
+  );
+  const resolvedSignedAt =
+    rawSignedAt && rawSignedAt !== new Date(0).toISOString()
+      ? rawSignedAt
+      : raw.rentalContract?.signedAt || (hasSignedContract ? createdAt : undefined);
 
   return {
     id: `${source}:${id}`,
@@ -404,8 +503,21 @@ export function mapLegacyRecordToEstimation(
     trackingNumber: raw.trackingNumber ? String(raw.trackingNumber) : undefined,
     paymentStatus: raw.paymentStatus ? String(raw.paymentStatus) : undefined,
     paymentConfirmed: Boolean(raw.paymentConfirmed || raw.paymentStatus === 'paye'),
-    rentalStart: raw.rentalStartDate || raw.rentalStart || undefined,
-    rentalEnd: raw.rentalEndDate || raw.rentalEnd || undefined,
+    contractSigned: hasSignedContract,
+    ...(raw.contractResignRequested ? { contractResignRequested: true } : {}),
+    ...(raw.contractResignRequestedAt ? { contractResignRequestedAt: toIso(raw.contractResignRequestedAt) } : {}),
+    ...(resolvedSignedAt ? { contractSignedAt: resolvedSignedAt } : {}),
+    ...(rawContractUrl ? { contractUrl: rawContractUrl } : {}),
+    ...(hasSignedContract
+      ? {
+          rentalContract: raw.rentalContract || {
+            signedAt: resolvedSignedAt || createdAt,
+            signedBy: clientName,
+            ...(rawContractUrl ? { pdfUrl: rawContractUrl } : {}),
+          },
+        }
+      : {}),
+    ...rentalFields,
     totalHT: toNumberOrNull(raw.subtotal ?? raw.totalHT),
     totalTTC: toNumberOrNull(raw.totalClient ?? raw.totalQuote ?? raw.totalAmount ?? raw.amountPaid),
     totalClient: toNumberOrNull(raw.totalClient ?? raw.totalQuote ?? raw.totalAmount ?? raw.amountPaid),
@@ -435,6 +547,7 @@ export function mapLegacyRecordToEstimation(
       ? {
           attachment: {
             url: rawSitePhoto,
+            caption: 'Photo du site',
             fileName: 'photo-site.jpg',
             uploadedAt: createdAt,
           },

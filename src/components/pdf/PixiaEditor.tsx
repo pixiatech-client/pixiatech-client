@@ -3,7 +3,11 @@ import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { updatePdfSettings, getPdfSettings } from "@/app/actions/quote-actions";
+import {
+  updatePdfSettings,
+  getPdfSettings,
+} from "@/app/actions/quote-actions";
+import { InvoicePdfEditorPane } from "./InvoicePdfEditorPane";
 import type { PdfSettings } from "@/lib/types";
 import {
   Undo2,
@@ -496,6 +500,20 @@ const THEMES = [
 
 export default function PixiaEditor() {
   const { t } = useAdminT();
+  const [docMode, setDocMode] = useState<'estimation' | 'invoice'>('estimation');
+  const [invoiceDirty, setInvoiceDirty] = useState(false);
+
+  const handleSwitchDocMode = (nextMode: 'estimation' | 'invoice') => {
+    if (nextMode === docMode) return;
+    if (docMode === 'invoice' && invoiceDirty) {
+      const ok = window.confirm(
+        'Vous avez des modifications non enregistrées sur le modèle de facture. Voulez-vous changer d’onglet sans enregistrer ?'
+      );
+      if (!ok) return;
+      setInvoiceDirty(false);
+    }
+    setDocMode(nextMode);
+  };
   const [data, setData] = useState(DEFAULT_DATA);
   const [workspaceBg, setWorkspaceBg] = useState("#f3f4f6");
   const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false);
@@ -584,6 +602,7 @@ export default function PixiaEditor() {
 
 
   useEffect(() => {
+    if (docMode !== 'estimation') return;
     async function loadData() {
       // Priorité 1: Firestore
       try {
@@ -644,7 +663,7 @@ export default function PixiaEditor() {
     }
 
     loadData();
-  }, []);
+  }, [docMode]);
 
   const handleSaveToDev = async () => {
     const settingsToSave = {
@@ -786,11 +805,50 @@ export default function PixiaEditor() {
     <main
       className={cn(
         "flex flex-col items-center selection:bg-indigo-100 transition-all duration-700 relative",
-        isMobile ? "min-h-[calc(100vh-140px)] justify-center p-0 overflow-x-hidden" : "min-h-screen pt-10 pb-40"
+        isMobile ? "min-h-[calc(100vh-140px)] justify-center p-0 overflow-x-hidden" : "min-h-screen pt-1 pb-40"
       )}
       style={{ backgroundColor: workspaceBg }}
       onClick={() => setSelectedId(null)}
     >
+      {/* Document type switcher: Estimation vs Facture (aligned with PDF heading) */}
+      <div
+        className="no-print mb-4 lg:-mt-11 inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/95 p-1 shadow-sm"
+        onClick={(e) => e.stopPropagation()}
+        role="tablist"
+        aria-label="Type de modèle PDF"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={docMode === 'estimation'}
+          onClick={() => handleSwitchDocMode('estimation')}
+          className={cn(
+            "rounded-full px-4 py-1.5 text-xs font-semibold transition-all cursor-pointer",
+            docMode === 'estimation'
+              ? "bg-indigo-600 text-white shadow-sm"
+              : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+          )}
+        >
+          {t("Estimation")}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={docMode === 'invoice'}
+          onClick={() => handleSwitchDocMode('invoice')}
+          className={cn(
+            "rounded-full px-4 py-1.5 text-xs font-semibold transition-all cursor-pointer inline-flex items-center gap-1.5",
+            docMode === 'invoice'
+              ? "bg-indigo-600 text-white shadow-sm"
+              : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+          )}
+        >
+          <span>{t("Facture")}</span>
+          {invoiceDirty && (
+            <span className="h-2 w-2 rounded-full bg-amber-400" title="Modifications non enregistrées" />
+          )}
+        </button>
+      </div>
       <style dangerouslySetInnerHTML={{
         __html: `
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
@@ -821,6 +879,10 @@ export default function PixiaEditor() {
         }
       `}} />
 
+      {docMode === 'invoice' ? (
+        <InvoicePdfEditorPane onDirtyChange={setInvoiceDirty} />
+      ) : (
+      <>
       {isMobile && (
         <div className="no-print zoom-controls">
           <button 
@@ -1457,6 +1519,8 @@ export default function PixiaEditor() {
           </motion.div>
         )}
       </AnimatePresence>
+      </>
+      )}
     </main>
   );
 }

@@ -1,4 +1,4 @@
-﻿import {
+import {
   type CallLogEntry,
   type CreateCallPayload,
 } from '@/lib/estimation-new/shared/calls';
@@ -61,4 +61,28 @@ export async function addServerCallCorrection(
     throw new Error(data.error || 'Impossible d’ajouter la note de correction.');
   }
   return data.call;
+}
+
+export async function deleteServerOrderPermanent(orderId: string): Promise<void> {
+  const res = await fetch(`/api/estimation-new/orders/${encodeURIComponent(orderId)}`, {
+    method: 'DELETE',
+    headers: await getAuthHeaders(false),
+  });
+  if (!res.ok && res.status !== 404) {
+    const data = (await res.json().catch(() => ({}))) as {error?: string};
+    throw new Error(data.error || 'Impossible de supprimer définitivement ce dossier.');
+  }
+}
+
+export async function deleteServerOrdersPermanentBulk(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const res = await fetch('/api/estimation-new/orders/delete-permanent-bulk', {
+    method: 'POST',
+    headers: await getAuthHeaders(true),
+    body: JSON.stringify({ids}),
+  });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as {error?: string};
+    throw new Error(data.error || 'Impossible de supprimer définitivement ces dossiers.');
+  }
 }

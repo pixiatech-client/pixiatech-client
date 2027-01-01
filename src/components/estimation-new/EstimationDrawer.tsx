@@ -95,6 +95,7 @@ import {checkOrderRiskOnServer} from '@/lib/estimation-new/utils/marginRiskApi';
 import {buildPdfDocumentModel, type PdfDocumentKind} from '@/lib/estimation-new/utils/pdfDocumentModel';
 import {downloadPdfDocument} from '@/lib/estimation-new/utils/pdfGenerator';
 import {PdfPreviewModal} from './PdfPreviewModal';
+import {RentalContractModal} from './RentalContractModal';
 import {SendPdfEmailModal} from './SendPdfEmailModal';
 import {PhotoPreviewModal} from './PhotoPreviewModal';
 import {
@@ -143,6 +144,7 @@ import {
 import {addDays, formatDateLongFr, formatValidityCountdown} from '@/lib/estimation-new/utils/leadTime';
 import {
   countGrantedSections,
+  getActiveSessionToken,
   hasVisibleSection,
   isExternalPartnerRole,
   safeComputeTotals,
@@ -479,6 +481,11 @@ export function EstimationDrawer({
     clientLabel: string;
   } | null>(null);
   const [docPreviewKind, setDocPreviewKind] = useState<PdfDocumentKind | null>(null);
+  const [rentalContractModal, setRentalContractModal] = useState<{
+    open: boolean;
+    autoDownload: boolean;
+  }>({open: false, autoDownload: false});
+  const [resignRequestBusy, setResignRequestBusy] = useState(false);
   const [sendPdfOpen, setSendPdfOpen] = useState(false);
   const [supplierPrepDaysDraft, setSupplierPrepDaysDraft] = useState<string>('3');
   const [supplierDelayReason, setSupplierDelayReason] = useState<string>('');
@@ -2080,12 +2087,18 @@ export function EstimationDrawer({
                         E-mail
                       </label>
                       {!readOnly && (
-                        <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--muted)]">
+                        <label
+                          className={`inline-flex cursor-pointer items-center gap-1.5 text-[11px] transition-colors ${
+                            client.emailVerified
+                              ? 'font-medium text-emerald-700 dark:text-emerald-400'
+                              : 'text-[var(--muted)]'
+                          }`}
+                        >
                           <input
                             type="checkbox"
                             checked={Boolean(client.emailVerified)}
                             onChange={(e) => updateClient('emailVerified', e.target.checked)}
-                            className="obs-check"
+                            className="obs-check obs-check--valid"
                           />
                           Vérifié
                         </label>
@@ -2302,7 +2315,13 @@ export function EstimationDrawer({
                         Adresse de facturation
                       </label>
                       {!readOnly && (
-                        <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--muted)]">
+                        <label
+                          className={`inline-flex cursor-pointer items-center gap-1.5 text-[11px] transition-colors ${
+                            (client.sameBillingAsShipping ?? true)
+                              ? 'font-medium text-emerald-700 dark:text-emerald-400'
+                              : 'text-[var(--muted)]'
+                          }`}
+                        >
                           <input
                             type="checkbox"
                             checked={client.sameBillingAsShipping ?? true}
@@ -2323,7 +2342,7 @@ export function EstimationDrawer({
                                   : prev,
                               );
                             }}
-                            className="obs-check"
+                            className="obs-check obs-check--valid"
                           />
                           Identique à l’adresse de livraison
                         </label>
@@ -2598,13 +2617,24 @@ export function EstimationDrawer({
             contractSigned?: boolean;
             contractSignedAt?: string;
             contractSignedBy?: string;
+            contractUrl?: string;
           };
+          const signedPdfUrl = extContract.contractUrl || draft.rentalContract?.pdfUrl || '';
+          const signedAtIso =
+            extContract.contractSignedAt ||
+            draft.rentalContract?.signedAt ||
+            draft.clientConfirmedReceiptAt ||
+            '';
           const isContractSigned = Boolean(
             extContract.contractSigned ||
-              extContract.contractSignedAt ||
-              draft.clientConfirmedReceiptAt,
+              signedAtIso ||
+              signedPdfUrl,
           );
           const handleDownloadDoc = (kind: PdfDocumentKind) => {
+            if (kind === 'contrat_location') {
+              setRentalContractModal({open: true, autoDownload: true});
+              return;
+            }
             const model = buildPdfDocumentModel({
               estimation: draft,
               customer: customer ?? null,
@@ -2631,18 +2661,24 @@ export function EstimationDrawer({
                       </p>
                       <p className="mt-0.5 text-[11px] text-[var(--muted)]">
                         {isContractSigned
-                          ? `Signé${extContract.contractSignedAt ? ` le ${formatDateShort(extContract.contractSignedAt)}` : ''}`
+                          ? `Signé${signedAtIso ? ` le ${formatDateShort(signedAtIso)}` : ''}`
                           : 'Contrat non signé'}
                       </p>
                     </div>
                     <span
                       className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                        isContractSigned
-                          ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-[#4fdc9f]'
-                          : 'border-slate-500/30 bg-slate-500/10 text-[var(--muted)]'
+                        draft.contractResignRequested
+                          ? 'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                          : isContractSigned
+                            ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-[#4fdc9f]'
+                            : 'border-slate-500/30 bg-slate-500/10 text-[var(--muted)]'
                       }`}
                     >
-                      {isContractSigned ? 'Signé' : 'Contrat non signé'}
+                      {draft.contractResignRequested
+                        ? 'Re-signature demandée'
+                        : isContractSigned
+                          ? 'Contrat signé'
+                          : 'Contrat non signé'}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -2668,12 +2704,64 @@ export function EstimationDrawer({
                           ? 'Consulter le contrat de location'
                           : 'Contrat non signé'
                       }
-                      onClick={() => setDocPreviewKind('contrat_location')}
+                      onClick={() => {
+                        setRentalContractModal({open: true, autoDownload: false});
+                      }}
                       className="obs-btn-primary inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Consulter</span>
                     </button>
+                    {role === 'admin' && !isCreating && (
+                      <button
+                        type="button"
+                        disabled={resignRequestBusy}
+                        title="Demander au client de signer ou resigner le contrat de location"
+                        onClick={async () => {
+                          setResignRequestBusy(true);
+                          try {
+                            const token = getActiveSessionToken();
+                            const headers: Record<string, string> = {
+                              'Content-Type': 'application/json',
+                            };
+                            if (token) headers.Authorization = `Bearer ${token}`;
+                            const res = await fetch(
+                              `/api/estimation-new/orders/${encodeURIComponent(draft.id)}/request-resign`,
+                              {
+                                method: 'POST',
+                                headers,
+                                body: JSON.stringify({}),
+                              }
+                            );
+                            if (res.ok) {
+                              const data = await res.json().catch(() => ({}));
+                              const nextDraft: Estimation = {
+                                ...draft,
+                                contractResignRequested: true,
+                                contractResignRequestedAt:
+                                  data.contractResignRequestedAt || new Date().toISOString(),
+                              };
+                              setDraft(nextDraft);
+                              onSave(nextDraft, false);
+                            }
+                          } finally {
+                            setResignRequestBusy(false);
+                          }
+                        }}
+                        className="obs-btn inline-flex items-center justify-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-[11px] font-semibold text-amber-700 hover:bg-amber-500/20 disabled:opacity-50 dark:text-amber-300"
+                      >
+                        {resignRequestBusy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        <span>
+                          {draft.contractResignRequested
+                            ? 'Relancer signature'
+                            : 'Demander de resigner'}
+                        </span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -4036,8 +4124,8 @@ export function EstimationDrawer({
                 )}
               </div>
             ) : (
-              <div className="flex aspect-[4/3] w-full shrink-0 items-center justify-center rounded-xl border border-dashed border-[var(--line-strong)] bg-slate-900/[0.02] text-xs text-[var(--faint)] dark:bg-white/[0.02] sm:w-52">
-                Aucune photo jointe
+              <div className="flex aspect-[4/3] w-full shrink-0 items-center justify-center rounded-xl border border-dashed border-[var(--line-strong)] bg-slate-900/[0.02] px-3 text-center text-xs text-[var(--faint)] dark:bg-white/[0.02] sm:w-52">
+                Aucune photo d’installation ajoutée par le client
               </div>
             )}
 
@@ -4299,6 +4387,12 @@ export function EstimationDrawer({
         documentKind={docPreviewKind || undefined}
         hidePrint={true}
         onClose={() => setDocPreviewKind(null)}
+      />
+      <RentalContractModal
+        open={rentalContractModal.open}
+        estimation={draft}
+        autoDownload={rentalContractModal.autoDownload}
+        onClose={() => setRentalContractModal({open: false, autoDownload: false})}
       />
       {!isExternal && (
         <SendPdfEmailModal

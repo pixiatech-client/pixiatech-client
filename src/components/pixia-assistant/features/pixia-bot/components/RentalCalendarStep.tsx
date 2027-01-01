@@ -1,23 +1,17 @@
 'use client';
 
-import {
-  CalendarDays,
-  Check,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-  Clock,
-  Truck,
-  X,
-} from 'lucide-react';
+import { CalendarDays, Check, ChevronDown, Clock, Truck, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { t } from '../../../core/i18n/translations';
 import { computeRentalDays } from '../../../core/pricing/pricing-engine';
 import type { BlockedPeriod, Language } from '../../../core/types';
+import {
+  MIN_RENTAL_LEAD_DAYS,
+  RentalRangeCalendar,
+  getMinBookableIsoDate,
+} from '@/components/shared/RentalRangeCalendar';
 
 interface RentalCalendarStepProps {
   lang: Language;
@@ -92,22 +86,11 @@ export function RentalCalendarStep({
   initialEndTime,
   onConfirm,
 }: RentalCalendarStepProps) {
-  const todayDate = new Date();
-  todayDate.setHours(0, 0, 0, 0);
-  const todayIso = toIsoDate(todayDate);
+  const minBookableIso = getMinBookableIsoDate(MIN_RENTAL_LEAD_DAYS);
 
-  const safeInitialStart = initialStart && initialStart > todayIso ? initialStart : '';
+  const safeInitialStart = initialStart && initialStart >= minBookableIso ? initialStart : '';
   const safeInitialEnd =
     safeInitialStart && initialEnd && initialEnd >= safeInitialStart ? initialEnd : '';
-
-  const [viewYear, setViewYear] = useState(() => {
-    if (safeInitialStart) return Number(safeInitialStart.slice(0, 4));
-    return todayDate.getFullYear();
-  });
-  const [viewMonth, setViewMonth] = useState(() => {
-    if (safeInitialStart) return Number(safeInitialStart.slice(5, 7)) - 1;
-    return todayDate.getMonth();
-  });
 
   const [startDate, setStartDate] = useState(safeInitialStart);
   const [endDate, setEndDate] = useState(safeInitialEnd);
@@ -123,35 +106,6 @@ export function RentalCalendarStep({
 
   const hoursListRef = useRef<HTMLDivElement | null>(null);
   const minutesListRef = useRef<HTMLDivElement | null>(null);
-
-  const weekdays =
-    lang === 'fr'
-      ? ['LU', 'MA', 'ME', 'JE', 'VE', 'SA', 'DI']
-      : ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
-
-  const monthTitle = useMemo(() => {
-    const dt = new Date(viewYear, viewMonth, 1);
-    const label = dt.toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'en-US', {
-      month: 'long',
-      year: 'numeric',
-    });
-    return label.charAt(0).toUpperCase() + label.slice(1);
-  }, [viewYear, viewMonth, lang]);
-
-  const calendarCells = useMemo(() => {
-    const firstDayOfMonth = new Date(viewYear, viewMonth, 1);
-    const startOffset = (firstDayOfMonth.getDay() + 6) % 7;
-    const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
-    const cells: Array<{ day: number; iso: string } | null> = [];
-    for (let i = 0; i < startOffset; i += 1) cells.push(null);
-    for (let d = 1; d <= daysInMonth; d += 1) {
-      cells.push({
-        day: d,
-        iso: `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`,
-      });
-    }
-    return cells;
-  }, [viewYear, viewMonth]);
 
   const openTimeDrawer = (target: 'start' | 'end') => {
     const current = target === 'start' ? startTime : endTime;
@@ -179,35 +133,9 @@ export function RentalCalendarStep({
     setActiveTimeTarget(null);
   };
 
-  const handlePrevMonth = () => {
-    if (viewMonth === 0) {
-      setViewYear((y) => y - 1);
-      setViewMonth(11);
-    } else {
-      setViewMonth((m) => m - 1);
-    }
-  };
-
-  const handleNextMonth = () => {
-    if (viewMonth === 11) {
-      setViewYear((y) => y + 1);
-      setViewMonth(0);
-    } else {
-      setViewMonth((m) => m + 1);
-    }
-  };
-
-  const handlePrevYear = () => {
-    setViewYear((y) => Math.max(todayDate.getFullYear(), y - 1));
-  };
-
-  const handleNextYear = () => {
-    setViewYear((y) => y + 1);
-  };
-
   const handleDayClick = (iso: string) => {
-    // Same-day (today) and past dates are strictly disabled
-    if (iso <= todayIso) return;
+    // 4-day minimum lead time: today through today+3 are disabled; today+4 is first bookable
+    if (iso < minBookableIso) return;
     const blocked = isDateBlocked(iso, blockedPeriods);
     if (blocked) {
       setError(
@@ -245,7 +173,7 @@ export function RentalCalendarStep({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!startDate || startDate <= todayIso) {
+    if (!startDate || startDate < minBookableIso) {
       setError(t(lang, 'bot.errorDatesInvalid'));
       return;
     }
@@ -430,110 +358,16 @@ export function RentalCalendarStep({
 
         {calendarOpen && (
           <div className="p-2.5 space-y-2">
-            {/* Month & Year Navigation Header */}
-            <div className="flex items-center justify-between gap-1 px-0.5">
-              <div className="flex items-center gap-0.5">
-                <button
-                  type="button"
-                  onClick={handlePrevYear}
-                  aria-label={lang === 'fr' ? 'Année précédente' : 'Previous year'}
-                  title={lang === 'fr' ? 'Année précédente' : 'Previous year'}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[#64748B] hover:bg-white/8 hover:text-white cursor-pointer"
-                >
-                  <ChevronsLeft className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handlePrevMonth}
-                  aria-label={lang === 'fr' ? 'Mois précédent' : 'Previous month'}
-                  title={lang === 'fr' ? 'Mois précédent' : 'Previous month'}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[#94A3B8] hover:bg-white/8 hover:text-white cursor-pointer"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </button>
-              </div>
-
-              <span className="text-xs font-semibold text-white">{monthTitle}</span>
-
-              <div className="flex items-center gap-0.5">
-                <button
-                  type="button"
-                  onClick={handleNextMonth}
-                  aria-label={lang === 'fr' ? 'Mois suivant' : 'Next month'}
-                  title={lang === 'fr' ? 'Mois suivant' : 'Next month'}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[#94A3B8] hover:bg-white/8 hover:text-white cursor-pointer"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleNextYear}
-                  aria-label={lang === 'fr' ? 'Année suivante' : 'Next year'}
-                  title={lang === 'fr' ? 'Année suivante' : 'Next year'}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[#64748B] hover:bg-white/8 hover:text-white cursor-pointer"
-                >
-                  <ChevronsRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Weekdays */}
-            <div className="grid grid-cols-7 text-center text-[10px] font-semibold tracking-wider text-[#64748B]">
-              {weekdays.map((w) => (
-                <span key={w} className="py-0.5">
-                  {w}
-                </span>
-              ))}
-            </div>
-
-            {/* Days Grid */}
-            <div className="grid grid-cols-7 gap-y-0.5 text-center">
-              {calendarCells.map((cell, idx) => {
-                if (!cell) return <span key={`empty-${idx}`} />;
-                const { day, iso } = cell;
-                const isPastOrToday = iso <= todayIso;
-                const blocked = isDateBlocked(iso, blockedPeriods);
-                const isToday = iso === todayIso;
-                const isDisabled = isPastOrToday || Boolean(blocked);
-                const isStart = iso === startDate;
-                const isEnd = iso === endDate && Boolean(endDate);
-                const isInRange =
-                  Boolean(startDate && endDate) && iso > startDate && iso < endDate;
-
-                return (
-                  <button
-                    key={iso}
-                    type="button"
-                    disabled={isDisabled}
-                    title={
-                      blocked
-                        ? lang === 'fr'
-                          ? blocked.reasonFr
-                          : blocked.reasonEn
-                        : isToday
-                          ? lang === 'fr'
-                            ? 'Indisponible le jour même'
-                            : 'Same-day booking unavailable'
-                          : undefined
-                    }
-                    onClick={() => handleDayClick(iso)}
-                    className={`relative h-7 w-full text-xs font-mono tabular-nums flex items-center justify-center transition-all ${
-                      isToday
-                        ? 'text-[#52525B] border border-white/10 rounded-full cursor-not-allowed line-through'
-                        : isDisabled
-                          ? 'text-[#3F3F46] cursor-not-allowed'
-                          : isStart || isEnd
-                            ? 'bg-[#38BDF8] text-[#0B1120] font-bold rounded-full shadow-[0_0_14px_rgba(56,189,248,0.45)] cursor-pointer'
-                            : isInRange
-                              ? 'bg-[#38BDF8]/18 text-[#E0F2FE] rounded-md cursor-pointer'
-                              : 'text-[#D4D4D8] rounded-full hover:bg-white/10 cursor-pointer'
-                    }`}
-                  >
-                    {day}
-                  </button>
-                );
-              })}
-            </div>
+            <RentalRangeCalendar
+              variant="dark"
+              lang={lang === 'fr' ? 'fr' : 'en'}
+              startDate={startDate}
+              endDate={endDate}
+              blockedPeriods={blockedPeriods}
+              leadDays={MIN_RENTAL_LEAD_DAYS}
+              onDayClick={handleDayClick}
+              showYearNav
+            />
 
             {/* Bottom bar inside calendar */}
             <div className="pt-2 border-t border-white/8 flex items-center justify-between gap-2 text-[11px]">

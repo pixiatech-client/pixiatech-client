@@ -182,7 +182,7 @@ interface TableProps {
   onRequestTrash: (estimation: Estimation) => void;
   onRequestDeletePermanent: (estimation: Estimation) => void;
   emptyAction?: {label: string; onClick: () => void};
-  callsByCustomer?: Map<string, CallLogEntry[]>;
+  callsByOrder?: Map<string, CallLogEntry[]>;
   onCallCustomer?: (estimation: Estimation) => void;
   onOpenCallHistory?: (estimation: Estimation) => void;
   onRecreateCustomerSpace?: (estimation: Estimation) => void;
@@ -684,7 +684,7 @@ export function Table({
   onRequestTrash,
   onRequestDeletePermanent,
   emptyAction,
-  callsByCustomer,
+  callsByOrder,
   onCallCustomer,
   onOpenCallHistory,
   onRecreateCustomerSpace,
@@ -2304,8 +2304,8 @@ export function Table({
                               {displayClient}
                             </span>
                             {!isExternal && role !== 'client' && (() => {
-                              const cusCalls = callsByCustomer?.get(est.customerId) ?? [];
-                              const activeCb = getActiveCallbackForCalls(cusCalls, nowMs);
+                              const orderCalls = callsByOrder?.get(est.id) ?? [];
+                              const activeCb = getActiveCallbackForCalls(orderCalls, nowMs);
                               if (!activeCb || (activeCb.urgency !== 'today' && activeCb.urgency !== 'overdue')) {
                                 return null;
                               }
@@ -2982,7 +2982,7 @@ export function Table({
                     onSupplierMarkReady={onSupplierMarkReady}
                     onSupplierSetPrepDays={onSupplierSetPrepDays}
                     supplierPrepMaxDays={supplierPrepMaxDays}
-                    customerCalls={callsByCustomer?.get(est.customerId) ?? []}
+                    orderCalls={callsByOrder?.get(est.id) ?? []}
                     onCallCustomer={onCallCustomer}
                     onOpenCallHistory={onOpenCallHistory}
                     onRecreateCustomerSpace={onRecreateCustomerSpace}

@@ -68,7 +68,7 @@
   color: inherit !important;
 }
 
-#admin-root .estimation-new-header.estimation-new-header--light button:not([data-avatar-btn]),
+#admin-root .estimation-new-header.estimation-new-header--light button:not([data-avatar-btn]):not([data-site-web-btn]),
 #admin-root .estimation-new-header.estimation-new-header--light [role="button"] {
   background-color: #ffffff !important;
   background-image: none !important;
@@ -78,7 +78,7 @@
   transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
 }
 
-#admin-root .estimation-new-header.estimation-new-header--light button:not([data-avatar-btn]):hover:not(:disabled),
+#admin-root .estimation-new-header.estimation-new-header--light button:not([data-avatar-btn]):not([data-site-web-btn]):hover:not(:disabled),
 #admin-root .estimation-new-header.estimation-new-header--light [role="button"]:hover {
   background-color: #fff7ed !important;
   color: #c2410c !important;
@@ -86,21 +86,21 @@
   box-shadow: 0 0 0 1px rgba(234, 88, 12, 0.22) !important;
 }
 
-#admin-root .estimation-new-header.estimation-new-header--light button:not([data-avatar-btn]):disabled {
+#admin-root .estimation-new-header.estimation-new-header--light button:not([data-avatar-btn]):not([data-site-web-btn]):disabled {
   opacity: 0.45 !important;
 }
 
-#admin-root .estimation-new-header.estimation-new-header--light button:not([data-avatar-btn]) svg,
+#admin-root .estimation-new-header.estimation-new-header--light button:not([data-avatar-btn]):not([data-site-web-btn]) svg,
 #admin-root .estimation-new-header.estimation-new-header--light [role="button"] svg {
   color: #3c3f50 !important;
 }
 
-#admin-root .estimation-new-header.estimation-new-header--light button:not([data-avatar-btn]):hover:not(:disabled) svg,
+#admin-root .estimation-new-header.estimation-new-header--light button:not([data-avatar-btn]):not([data-site-web-btn]):hover:not(:disabled) svg,
 #admin-root .estimation-new-header.estimation-new-header--light [role="button"]:hover svg {
   color: #ea580c !important;
 }
 
-#admin-root .estimation-new-header.estimation-new-header--light button:not([data-avatar-btn]) span,
+#admin-root .estimation-new-header.estimation-new-header--light button:not([data-avatar-btn]):not([data-site-web-btn]) span,
 #admin-root .estimation-new-header.estimation-new-header--light [role="button"] span {
   color: inherit !important;
 }
@@ -1325,6 +1325,29 @@
 .obs-check:indeterminate::before {
   transform: scale(1);
   clip-path: inset(40% 0 40% 0);
+}
+
+.obs-check--valid:hover {
+  border-color: #16a34a;
+}
+
+.estimation-new-root.dark .obs-check--valid:hover {
+  border-color: #10b981;
+}
+
+.obs-check--valid:checked {
+  background-color: #16a34a;
+  border-color: #16a34a;
+}
+
+.estimation-new-root.dark .obs-check--valid:checked {
+  background-color: #10b981;
+  border-color: #10b981;
+}
+
+.obs-check--valid:checked::before,
+.estimation-new-root.dark .obs-check--valid:checked::before {
+  background-color: #ffffff;
 }
 
 /* Client micro-avatar gradient */

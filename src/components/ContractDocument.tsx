@@ -13,6 +13,7 @@ interface ContractDocumentProps {
   renter: RenterDetails;
   signatureDataUrl: string | null;
   isValidated: boolean;
+  signedAt?: Date | string | null;
   companySignatureDataUrl?: string | null;
   projectMode?: 'vente' | 'location';
   rentalPeriod?: { from: Date | string; to: Date | string };
@@ -30,6 +31,7 @@ export default function ContractDocument({
   renter,
   signatureDataUrl,
   isValidated,
+  signedAt,
   companySignatureDataUrl,
   projectMode = 'location',
   rentalPeriod,
@@ -42,7 +44,13 @@ export default function ContractDocument({
   isPdfMode = false
 }: ContractDocumentProps) {
   const { t, locale } = useI18n();
-  const contractDate = "29 mai 2026";
+  const parsedSignedDate = signedAt ? new Date(signedAt) : new Date();
+  const effectiveDate = Number.isNaN(parsedSignedDate.getTime()) ? new Date() : parsedSignedDate;
+  const contractDate = effectiveDate.toLocaleDateString(locale === 'en' ? 'en-US' : 'fr-FR', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
 
   const isVente = projectMode === 'vente';
 
@@ -62,9 +70,17 @@ export default function ContractDocument({
     ? (locale === 'fr' ? (saleContractTemplate || defaultText) : defaultText)
     : (locale === 'fr' ? (rentalContractTemplate || defaultText) : defaultText);
 
+  const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+  const format2 = (n: number) =>
+    round2(n).toLocaleString('fr-FR', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+
   const fillTemplate = (text: string) => {
     return text
-      .replace(/\{\{renter\.company}}/g, renter.company || 'bilama')
+      .normalize('NFC')
+      .replace(/\{\{renter\.company}}/g, renter.company || 'Client')
       .replace(/\{\{renter\.representative}}/g, renter.representative || t('signature.representativeDefault'))
       .replace(/\{\{renter\.address}}/g, renter.address || t('signature.addressNotProvided'))
       .replace(/\{\{renter\.postcode}}/g, renter.postcode || '75000')
@@ -75,138 +91,142 @@ export default function ContractDocument({
       .replace(/\{\{pack\.surface}}/g, pack.surface)
       .replace(/\{\{rentalPeriod}}/g, rentalPeriodStr)
       .replace(/\{\{rentalHours}}/g, rentalHours)
-      .replace(/\{\{pack\.price}}/g, pack.price.toLocaleString('fr-FR'))
-      .replace(/\{\{pack\.deposit}}/g, pack.deposit.toLocaleString('fr-FR'))
+      .replace(/\{\{pack\.price}}/g, format2(pack.price))
+      .replace(/\{\{pack\.deposit}}/g, format2(pack.deposit))
       .replace(/\{\{contractDate}}/g, contractDate)
       .replace(/\{\{taxLabel}}/g, 'TTC');
   };
+
+  const fullContractText = fillTemplate(templateText);
+  const article8Match = fullContractText.match(/\n(?=ARTICLE\s+8\b)/i);
+  const page1Text =
+    isPdfMode && !isVente && article8Match && typeof article8Match.index === 'number'
+      ? fullContractText.slice(0, article8Match.index).trimEnd()
+      : fullContractText;
+  const rawPage2Text =
+    isPdfMode && !isVente && article8Match && typeof article8Match.index === 'number'
+      ? fullContractText.slice(article8Match.index).trimStart()
+      : '';
+  const page2Text = rawPage2Text
+    ? rawPage2Text.replace(/\nFait à Saint-Ouen-sur-Seine[\s\S]*$/i, '').trimEnd()
+    : '';
+
+  const renderSignatureSection = () =>
+    !isVente ? (
+      <div className="mt-auto pt-6 border-t border-zinc-200 text-zinc-700 text-[11px] sm:text-xs">
+        <p className="text-center text-zinc-500 mb-6 font-medium">
+          {t('signature.contractDocSigned', { date: contractDate })}
+        </p>
+
+        <div className="grid grid-cols-2 gap-8 relative font-sans items-start">
+          {/* PIXIATECH Signature (~6cm x 2cm — exclusively from Paramètres -> Signature & Compteur) */}
+          <div className="flex flex-col items-center text-center">
+            <span className="text-zinc-500 font-sans text-[10px] uppercase tracking-wider">
+              {t('signature.forPixiatech')}
+            </span>
+            <strong className="text-zinc-900 mt-1 block font-heading">PIXIATECH (SASU)</strong>
+
+            <div className="relative w-[72mm] max-w-full h-[28mm] my-3 flex items-center justify-center">
+              {companySignatureDataUrl ? (
+                <img
+                  src={companySignatureDataUrl}
+                  alt="Signature PIXIATECH"
+                  className="w-full h-full object-contain mix-blend-multiply"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <div className="w-[48mm] border-b border-zinc-400 mt-8" />
+              )}
+            </div>
+
+            <div className="text-[9px] text-zinc-500 leading-tight">
+              PIXIATECH SASU <br />
+              5 Rue La Fontaine <br />
+              93400 Saint-Ouen-sur-Seine <br />
+              RCS Bobigny 993 747 161
+            </div>
+          </div>
+
+          {/* Client Signature (~6cm x 2cm, no grey box, no pending text) */}
+          <div className="flex flex-col items-center text-center">
+            <span className="text-zinc-500 font-sans text-[10px] uppercase tracking-wider">
+              {t('signature.theClient')}
+            </span>
+
+            <div className="relative w-[60mm] max-w-full h-[20mm] my-3 flex items-center justify-center">
+              {signatureDataUrl ? (
+                <img
+                  src={signatureDataUrl}
+                  alt={t('signature.clientSignatureAlt')}
+                  className="w-full h-full object-contain mix-blend-multiply"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <div className="w-[48mm] border-b border-zinc-400 mt-8" />
+              )}
+            </div>
+
+            <strong className="text-zinc-900 block">{renter.company || 'Client'}</strong>
+            <div className="text-[9px] text-zinc-500 leading-tight mt-0.5">
+              {renter.representative || t('signature.representativeDefault')} <br />
+              <span className="underline text-zinc-500">{renter.email || 'contact@client.com'}</span> <br />
+              {(isValidated || Boolean(signatureDataUrl)) && (
+                <span className="text-blue-600 font-semibold">{t('signature.signedElectronically')}</span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-6 border-t border-zinc-200 pt-3 text-center">
+          <span className="text-[9px] text-zinc-500 tracking-wider inline-flex items-center gap-1.5 bg-zinc-50 border border-zinc-200 px-3 py-1 rounded-full uppercase">
+            <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full inline-block" />
+            {t('signature.certifiedSecure')}
+          </span>
+        </div>
+      </div>
+    ) : (
+      <div className="mt-auto pt-4 border-t border-zinc-200 text-center text-[10px] text-zinc-500">
+        {t('signature.contractAccepted')}
+      </div>
+    );
 
   return (
     <div className="w-full flex flex-col">
       <div
         className={isPdfMode
-          ? "w-full text-xs sm:text-sm text-zinc-700 leading-relaxed bg-white p-6"
+          ? "w-full text-xs sm:text-sm text-zinc-700 leading-relaxed flex flex-col gap-6"
           : "w-full max-h-[500px] overflow-y-auto border border-zinc-200 rounded-xl bg-zinc-50/40 p-4 sm:p-6 text-xs sm:text-sm text-zinc-700 leading-relaxed custom-scrollbar shadow-inner"
         }
         id={isPdfMode ? undefined : "document-scroll-viewport"}
       >
         <div className={isPdfMode
-          ? "max-w-2xl mx-auto bg-white font-sans text-zinc-800"
+          ? "contract-pdf-page w-[210mm] min-h-[297mm] mx-auto bg-white font-sans text-zinc-800 px-[16mm] py-[14mm] flex flex-col shadow-xl"
           : "max-w-2xl mx-auto bg-white border border-zinc-200/80 p-6 sm:p-10 rounded-lg font-sans shadow-md text-zinc-800"
         }>
-
-          <div className="text-center mb-8 border-b border-zinc-100 pb-5">
+          <div className="text-center mb-5 border-b border-zinc-100 pb-4">
             <h1 className="text-sm sm:text-base font-bold text-zinc-900 tracking-tight font-heading uppercase leading-snug">
               {t('signature.contractDocTitle')}
             </h1>
-            <p className="text-[10px] text-zinc-400 font-mono mt-1.5 tracking-widest uppercase">
+            <p className="text-[10px] text-zinc-400 mt-1.5 tracking-widest uppercase">
               {t('signature.contractDocSubtitle')}
             </p>
           </div>
 
-          <div className="text-[11px] sm:text-xs text-zinc-600 leading-relaxed whitespace-pre-wrap font-mono">
-            {fillTemplate(templateText)}
+          <div className="text-[11px] text-zinc-700 leading-[1.48] whitespace-pre-wrap font-sans flex-1">
+            {page1Text}
           </div>
 
-          {!isVente ? (
-            <div className="mt-10 pt-6 border-t border-zinc-150 text-zinc-700 text-[11px] sm:text-xs">
-              <p className="text-center text-zinc-400 mb-6 font-medium">
-                {t('signature.contractDocSigned', { date: contractDate })}
-              </p>
-
-              <div className="grid grid-cols-2 gap-6 relative font-sans">
-
-                <div className="flex flex-col items-center text-center">
-                  <span className="text-zinc-400 font-mono text-[9px] uppercase">
-                    {t('signature.forPixiatech')}
-                  </span>
-                  <strong className="text-zinc-900 mt-1 block font-heading">PIXIATECH (SASU)</strong>
-
-                  <div className="relative w-32 h-24 my-2 flex items-center justify-center bg-zinc-50 rounded-lg border border-zinc-200 overflow-hidden">
-
-                    {companySignatureDataUrl ? (
-                      <img
-                        src={companySignatureDataUrl}
-                        alt="Signature PIXIATECH"
-                        className="max-w-full max-h-full object-contain mix-blend-multiply transition-all duration-300"
-                        referrerPolicy="no-referrer"
-                      />
-                    ) : (
-                      <>
-                        <svg className="absolute w-24 h-12 text-blue-600 opacity-95 stroke-current fill-none stroke-[1.5]" viewBox="0 0 100 50">
-                          <path d="M10,25 C20,10 25,45 35,28 C45,10 50,42 62,30 C75,15 80,40 90,25" />
-                        </svg>
-
-                        <div className="absolute w-18 h-18 border-2 border-double border-blue-600/50 rounded-full flex flex-col items-center justify-center text-blue-600/75 rotate-12 scale-90 pointer-events-none">
-                          <span className="text-[5px] font-bold font-mono tracking-widest uppercase">PIXIATECH</span>
-                          <span className="text-[6px] font-extrabold font-sans">ST-OUEN</span>
-                          <span className="text-[4px] font-mono">93400 - FRANCE</span>
-                        </div>
-                      </>
-                    )}
-
-                  </div>
-
-                  <div className="text-[8px] text-zinc-400 font-mono leading-tight">
-                    PIXIATECH SASU <br />
-                    5 Rue La Fontaine <br />
-                    93400 Saint-Ouen-sur-Seine <br />
-                    RCS Bobigny 993 747 161
-                  </div>
-                </div>
-
-                <div className="flex flex-col items-center text-center">
-                  <span className="text-zinc-400 font-mono text-[9px] uppercase">
-                    {t('signature.theClient')}
-                  </span>
-                  <strong className="text-zinc-900 mt-1 block">{renter.company || 'bilama'}</strong>
-
-                  <div className="relative w-32 h-24 my-2 flex items-center justify-center bg-zinc-50 border border-zinc-200 rounded-lg overflow-hidden">
-
-                    {isValidated && signatureDataUrl ? (
-                      <img
-                        src={signatureDataUrl}
-                        alt={t('signature.clientSignatureAlt')}
-                        className="max-w-full max-h-full object-contain mix-blend-multiply transition-all duration-300"
-                        referrerPolicy="no-referrer"
-                      />
-                    ) : (
-                      <div className="flex flex-col items-center justify-center p-2 text-zinc-400 text-center pointer-events-none select-none">
-                        <div className="w-10 h-0.5 border-t border-dashed border-zinc-300 mb-1"></div>
-                        <span className="text-[8px] font-mono tracking-wide uppercase">{t('signature.pending')}</span>
-                        <span className="text-[7px] text-zinc-400 mt-1 leading-none">{t('signature.completeBelow')}</span>
-                      </div>
-                    )}
-
-                  </div>
-
-                  <div className="text-[8px] text-zinc-400 font-mono leading-tight">
-                    {renter.representative || t('signature.representativeDefault')} <br />
-                    <span className="underline text-zinc-400">{renter.email || 'contact@client.com'}</span> <br />
-                    {isValidated ? (
-                      <span className="text-blue-600 font-semibold">{t('signature.signedElectronically')}</span>
-                    ) : (
-                      <span className="text-amber-600 font-medium italic">{t('signature.signatureRequired')}</span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-8 border-t border-zinc-150 pt-3 text-center">
-                <span className="text-[8px] text-zinc-400 tracking-wider inline-flex items-center gap-1 bg-zinc-50 border border-zinc-200 px-3 py-1 rounded-full uppercase">
-                  <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full inline-block animate-pulse"></span>
-                  {t('signature.certifiedSecure')}
-                </span>
-              </div>
-
-            </div>
-          ) : (
-            <div className="mt-8 pt-4 border-t border-zinc-150 text-center text-[10px] text-zinc-400 font-mono">
-              {t('signature.contractAccepted')}
-            </div>
-          )}
-
+          {!page2Text && renderSignatureSection()}
         </div>
+
+        {page2Text && (
+          <div className="contract-pdf-page w-[210mm] min-h-[297mm] mx-auto bg-white font-sans text-zinc-800 px-[16mm] py-[14mm] flex flex-col shadow-xl">
+            <div className="text-[11px] text-zinc-700 leading-[1.48] whitespace-pre-wrap font-sans">
+              {page2Text}
+            </div>
+            {renderSignatureSection()}
+          </div>
+        )}
       </div>
     </div>
   );

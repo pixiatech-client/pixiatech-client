@@ -19,6 +19,7 @@ import {
   LogOut,
   MapPin,
   Package,
+  PenTool,
   Printer,
   Receipt,
   RefreshCw,
@@ -73,7 +74,10 @@ import {AnimatedProofUpload} from './AnimatedProofUpload';
 import {ClientSpaceModal, type BoutiqueClientSession} from './ClientSpaceModal';
 import {Modal} from './Modal';
 import {ProductTechSpecsModal} from './ProductTechSpecsModal';
+import {RentalContractModal, invalidateRentalContractCache} from './RentalContractModal';
 import {UserAvatar} from './UserAvatar';
+import SignaturePad from '@/components/SignaturePad';
+import {getActiveSessionToken} from '@/lib/estimation-new/utils/permissionsApi';
 import {ClientDashboardTab} from './client-portal/ClientDashboardTab';
 import {ClientDeliveryCodePanel} from './client-portal/ClientDeliveryCodePanel';
 import {ClientDisputesTab, OpenDisputeModal} from './client-portal/ClientDisputesTab';
@@ -255,6 +259,50 @@ export function ClientPortalView({
     line: ProductLine;
     estimation: Estimation;
   } | null>(null);
+
+  // Rental contract preview & re-signature modals
+  const [contractModalTarget, setContractModalTarget] = useState<{
+    estimation: Estimation;
+    autoDownload: boolean;
+  } | null>(null);
+  const [resignModalTarget, setResignModalTarget] = useState<Estimation | null>(null);
+  const [resignSignatureDataUrl, setResignSignatureDataUrl] = useState<string | null>(null);
+  const [resignBusy, setResignBusy] = useState(false);
+
+  const renderRentalContractButtons = (est: Estimation) => {
+    if (est.mode !== 'location') return null;
+    const isSigned = Boolean(
+      est.contractSigned || est.rentalContract?.signedAt || est.rentalContract?.signatureDataUrl,
+    );
+    const needsSign = Boolean(est.contractResignRequested) || !isSigned;
+    return (
+      <>
+        {isSigned && (
+          <button
+            type="button"
+            onClick={() => setContractModalTarget({estimation: est, autoDownload: false})}
+            className="obs-btn rounded-full px-3.5 py-2 text-xs font-medium"
+          >
+            <FileText className="h-3.5 w-3.5" />
+            Contrat de location
+          </button>
+        )}
+        {needsSign && customer.accessStatus !== 'disabled' && (
+          <button
+            type="button"
+            onClick={() => {
+              setResignSignatureDataUrl(null);
+              setResignModalTarget(est);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-3.5 py-2 text-xs font-semibold text-amber-800 transition hover:bg-amber-500/25 dark:text-amber-300"
+          >
+            <PenTool className="h-3.5 w-3.5" />
+            {est.contractResignRequested ? 'Re-signer le contrat' : 'Signer le contrat'}
+          </button>
+        )}
+      </>
+    );
+  };
 
   // Existing payment / receipt / rental extension modals
   const [checkoutTarget, setCheckoutTarget] = useState<{
@@ -850,6 +898,7 @@ export function ClientPortalView({
             <Printer className="h-3.5 w-3.5" />
             Consulter / PDF
           </button>
+          {renderRentalContractButtons(est)}
         </div>
       </article>
     );
@@ -1168,6 +1217,7 @@ export function ClientPortalView({
             <Printer className="h-3.5 w-3.5" />
             Récapitulatif PDF
           </button>
+          {renderRentalContractButtons(est)}
         </div>
 
         {(est.status === 'livraison_client' ||
@@ -1228,6 +1278,7 @@ export function ClientPortalView({
             <Printer className="h-3.5 w-3.5" />
             Facture PDF
           </button>
+          {renderRentalContractButtons(est)}
           {est.products[0] && (
             <button
               type="button"
@@ -2696,6 +2747,114 @@ export function ClientPortalView({
               </div>
             );
           })()}
+      </Modal>
+
+      <RentalContractModal
+        open={Boolean(contractModalTarget)}
+        estimation={contractModalTarget?.estimation ?? null}
+        autoDownload={contractModalTarget?.autoDownload ?? false}
+        onClose={() => setContractModalTarget(null)}
+      />
+
+      <Modal
+        open={Boolean(resignModalTarget)}
+        onClose={() => {
+          if (!resignBusy) setResignModalTarget(null);
+        }}
+        title={
+          resignModalTarget?.contractResignRequested
+            ? 'Re-signer le contrat de location'
+            : 'Signer le contrat de location'
+        }
+        subtitle={
+          resignModalTarget
+            ? `Dossier ${getDisplayPrimaryRef(resignModalTarget)} · Signez ci-dessous pour valider votre contrat`
+            : undefined
+        }
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={resignBusy}
+              onClick={() => setResignModalTarget(null)}
+              className="obs-btn rounded-full px-4 py-2 text-xs font-medium"
+            >
+              Annuler
+            </button>
+            <button
+              type="button"
+              disabled={resignBusy || !resignSignatureDataUrl || !resignModalTarget}
+              onClick={async () => {
+                if (!resignModalTarget || !resignSignatureDataUrl) return;
+                setResignBusy(true);
+                try {
+                  const token = getActiveSessionToken();
+                  const headers: Record<string, string> = {
+                    'Content-Type': 'application/json',
+                  };
+                  if (token) headers.Authorization = `Bearer ${token}`;
+                  const res = await fetch(
+                    `/api/estimation-new/orders/${encodeURIComponent(resignModalTarget.id)}/sign-contract`,
+                    {
+                      method: 'POST',
+                      headers,
+                      body: JSON.stringify({
+                        signatureDataUrl: resignSignatureDataUrl,
+                        signedBy: customer.name,
+                      }),
+                    },
+                  );
+                  if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    onNotifyToast?.(
+                      err.error || 'Impossible d’enregistrer votre signature.',
+                      'error',
+                    );
+                    return;
+                  }
+                  const data = await res.json().catch(() => ({}));
+                  invalidateRentalContractCache(resignModalTarget.id);
+                  const updatedOrder: Estimation = {
+                    ...resignModalTarget,
+                    contractSigned: true,
+                    contractSignedAt: data.signedAt || new Date().toISOString(),
+                    contractResignRequested: false,
+                    rentalContract: data.rentalContract || {
+                      ...(resignModalTarget.rentalContract || {}),
+                      signedAt: data.signedAt || new Date().toISOString(),
+                      signedBy: customer.name,
+                      signatureDataUrl: resignSignatureDataUrl,
+                    },
+                  };
+                  onOrderUpdated?.(updatedOrder);
+                  onNotifyToast?.('Contrat de location signé avec succès.', 'success');
+                  setResignModalTarget(null);
+                } finally {
+                  setResignBusy(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-full bg-amber-500 px-5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Check className="h-3.5 w-3.5" />
+              {resignBusy ? 'Enregistrement…' : 'Valider ma signature'}
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          {resignModalTarget?.contractResignRequested && (
+            <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+              L’équipe PixiaTech vous demande de renouveler votre signature pour ce contrat de location.
+            </div>
+          )}
+          <div className="rounded-xl border border-[var(--line)] bg-white p-3 dark:bg-slate-950/60">
+            <SignaturePad
+              isValidated={Boolean(resignSignatureDataUrl)}
+              onSave={(dataUrl) => setResignSignatureDataUrl(dataUrl)}
+              onClear={() => setResignSignatureDataUrl(null)}
+            />
+          </div>
+        </div>
       </Modal>
     </div>
   );

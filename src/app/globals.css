@@ -1644,26 +1644,26 @@ html.vt-back::view-transition-new(root) {
   --theme-btn-primary-hover: #059669;
 }
 
-/* Global dark surface normalization for non-estimation-new admin pages */
-#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-slate-50,
-#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-slate-100,
-#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-slate-100\/70,
-#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-slate-100\/80,
-#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-slate-200,
-#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-gray-50,
-#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-gray-100,
-#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-gray-200,
-#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-zinc-50,
-#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-zinc-100,
-#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-zinc-200,
-#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-neutral-50,
-#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-neutral-50\/50,
-#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-neutral-100,
-#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-stone-50,
-#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-stone-100,
-#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-white\/80,
-#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-white\/90,
-#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-white\/95 {
+/* Global dark surface normalization for non-estimation-new admin pages (excluding A4 paper previews) */
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-slate-50:not(.document-shadow):not(.document-shadow *):not(.pdf-preview-paper):not(.pdf-preview-paper *),
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-slate-100:not(.document-shadow):not(.document-shadow *):not(.pdf-preview-paper):not(.pdf-preview-paper *),
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-slate-100\/70:not(.document-shadow):not(.document-shadow *):not(.pdf-preview-paper):not(.pdf-preview-paper *),
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-slate-100\/80:not(.document-shadow):not(.document-shadow *):not(.pdf-preview-paper):not(.pdf-preview-paper *),
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-slate-200:not(.document-shadow):not(.document-shadow *):not(.pdf-preview-paper):not(.pdf-preview-paper *),
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-gray-50:not(.document-shadow):not(.document-shadow *):not(.pdf-preview-paper):not(.pdf-preview-paper *),
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-gray-100:not(.document-shadow):not(.document-shadow *):not(.pdf-preview-paper):not(.pdf-preview-paper *),
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-gray-200:not(.document-shadow):not(.document-shadow *):not(.pdf-preview-paper):not(.pdf-preview-paper *),
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-zinc-50:not(.document-shadow):not(.document-shadow *):not(.pdf-preview-paper):not(.pdf-preview-paper *),
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-zinc-100:not(.document-shadow):not(.document-shadow *):not(.pdf-preview-paper):not(.pdf-preview-paper *),
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-zinc-200:not(.document-shadow):not(.document-shadow *):not(.pdf-preview-paper):not(.pdf-preview-paper *),
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-neutral-50:not(.document-shadow):not(.document-shadow *):not(.pdf-preview-paper):not(.pdf-preview-paper *),
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-neutral-50\/50:not(.document-shadow):not(.document-shadow *):not(.pdf-preview-paper):not(.pdf-preview-paper *),
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-neutral-100:not(.document-shadow):not(.document-shadow *):not(.pdf-preview-paper):not(.pdf-preview-paper *),
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-stone-50:not(.document-shadow):not(.document-shadow *):not(.pdf-preview-paper):not(.pdf-preview-paper *),
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-stone-100:not(.document-shadow):not(.document-shadow *):not(.pdf-preview-paper):not(.pdf-preview-paper *),
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-white\/80:not(.document-shadow):not(.document-shadow *):not(.pdf-preview-paper):not(.pdf-preview-paper *),
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-white\/90:not(.document-shadow):not(.document-shadow *):not(.pdf-preview-paper):not(.pdf-preview-paper *),
+#admin-root.admin-obsidian-dark main:not(:has(.estimation-new-root)) .bg-white\/95:not(.document-shadow):not(.document-shadow *):not(.pdf-preview-paper):not(.pdf-preview-paper *) {
   background-color: #141418 !important;
   border-color: rgba(255, 255, 255, 0.09) !important;
 }
@@ -1936,7 +1936,7 @@ html.vt-back::view-transition-new(root) {
   color: inherit !important;
 }
 
-#admin-root .estimation-new-header.estimation-new-header--light button:not([data-avatar-btn]),
+#admin-root .estimation-new-header.estimation-new-header--light button:not([data-avatar-btn]):not([data-site-web-btn]),
 #admin-root .estimation-new-header.estimation-new-header--light [role="button"] {
   background-color: #ffffff !important;
   background-image: none !important;
@@ -1946,7 +1946,7 @@ html.vt-back::view-transition-new(root) {
   transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
 }
 
-#admin-root .estimation-new-header.estimation-new-header--light button:not([data-avatar-btn]):hover:not(:disabled),
+#admin-root .estimation-new-header.estimation-new-header--light button:not([data-avatar-btn]):not([data-site-web-btn]):hover:not(:disabled),
 #admin-root .estimation-new-header.estimation-new-header--light [role="button"]:hover {
   background-color: #fff7ed !important;
   color: #c2410c !important;

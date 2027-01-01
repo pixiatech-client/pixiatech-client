@@ -146,7 +146,7 @@ export default function SignaturePad({ onSave, onClear, isValidated }: Signature
           id="btn-clear-sig"
           type="button"
           onClick={clearCanvas}
-          className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium border border-zinc-200 bg-white hover:bg-zinc-50 rounded-xl transition-all cursor-pointer text-zinc-650 hover:text-zinc-900"
+          className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium border border-slate-600 bg-slate-800 text-white hover:bg-slate-700 hover:border-slate-500 rounded-xl transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
         >
           <Eraser size={16} />
           <span>Effacer</span>

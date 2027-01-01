@@ -172,7 +172,7 @@ interface TableRowAccordionProps {
     delayReason?: string,
   ) => Promise<void>;
   supplierPrepMaxDays?: number;
-  customerCalls?: CallLogEntry[];
+  orderCalls?: CallLogEntry[];
   onCallCustomer?: (estimation: Estimation) => void;
   onOpenCallHistory?: (estimation: Estimation) => void;
   onRecreateCustomerSpace?: (estimation: Estimation) => void;
@@ -417,7 +417,7 @@ export function TableRowAccordion({
   onSupplierMarkReady,
   onSupplierSetPrepDays,
   supplierPrepMaxDays,
-  customerCalls = [],
+  orderCalls = [],
   onCallCustomer,
   onOpenCallHistory,
   onRecreateCustomerSpace,
@@ -493,7 +493,7 @@ export function TableRowAccordion({
   };
 
   const client = estimation.client ?? ({} as Estimation['client']);
-  const latestCall = isInternal && customerCalls.length > 0 ? customerCalls[0] : null;
+  const latestCall = isInternal && orderCalls.length > 0 ? orderCalls[0] : null;
   const latestCallUrgency = latestCall ? getCallbackUrgency(latestCall.callbackAt) : null;
   const hasPhone = Boolean(client.phone && client.phone.trim());
   const telHref = hasPhone ? formatPhoneForTelHref(client.phone) : '';
@@ -2209,6 +2209,45 @@ export function TableRowAccordion({
             </div>
           )}
 
+          {/* Installation / site photo preview (visible in expanded estimation card) */}
+          {(!isExternal || canSeeSitePhoto) && (
+            <div className="mt-3 rounded-xl border border-[var(--line)] bg-white/55 p-3 dark:bg-white/[0.02]">
+              <div className="mb-2 flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+                <span className="inline-flex items-center gap-1.5">
+                  <ImageIcon className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
+                  <span>{tl('Photo de l’installation')}</span>
+                </span>
+              </div>
+              {estimation.attachment?.url ? (
+                <button
+                  type="button"
+                  tabIndex={tabIndex}
+                  onClick={() => onOpenPhoto(estimation)}
+                  className="group flex w-full items-center gap-3 rounded-xl border border-[var(--line)] bg-slate-900/[0.02] p-2 text-left transition-colors hover:border-[var(--accent)]/50 dark:bg-white/[0.025]"
+                >
+                  <img
+                    src={estimation.attachment.url}
+                    alt={estimation.attachment.caption || estimation.number}
+                    referrerPolicy="no-referrer"
+                    className="h-16 w-24 shrink-0 rounded-lg border border-[var(--line)] object-cover transition-transform group-hover:scale-[1.02]"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-medium text-[var(--ink)]">
+                      {estimation.attachment.caption || estimation.attachment.fileName || tl('Photo du site')}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[var(--accent)]">
+                      {tl('Cliquer pour agrandir')}
+                    </p>
+                  </div>
+                </button>
+              ) : (
+                <p className="text-[11.5px] text-[var(--faint)]">
+                  {tl('Aucune photo d’installation ajoutée par le client.')}
+                </p>
+              )}
+            </div>
+          )}
+
           {/* Balanced bottom row: Notes (cols 1-2) + Intervenants & suivi aligned directly beneath Produits (col 3) */}
           {showBottomRow && (
             <div
@@ -2872,7 +2911,7 @@ export function TableRowAccordion({
               actionTabs.push({
                 id: 'calls',
                 label: tl('Historique des appels'),
-                badge: customerCalls.length,
+                badge: orderCalls.length,
                 icon: <Phone className="h-3.5 w-3.5 opacity-80" aria-hidden="true" />,
                 onClick: () => onOpenCallHistory(estimation),
               });

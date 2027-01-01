@@ -92,6 +92,9 @@ export function generatePdfDocument(model: PdfDocumentModel): jsPDF {
   });
 
   const t = sanitizePdfText;
+  const primaryRgb = model.theme?.primaryRgb ?? INK;
+  const accentRgb = model.theme?.accentRgb ?? AMBER;
+  const showTopAccentBar = model.theme?.showTopAccentBar ?? true;
 
   doc.setProperties({
     title: `${t(model.title)} - ${t(model.reference)}`,
@@ -101,10 +104,12 @@ export function generatePdfDocument(model: PdfDocumentModel): jsPDF {
   });
 
   // Top precision structural band
-  doc.setFillColor(INK[0], INK[1], INK[2]);
-  doc.rect(0, 0, PAGE_W, 3.2, 'F');
-  doc.setFillColor(AMBER[0], AMBER[1], AMBER[2]);
-  doc.rect(0, 0, 62, 3.2, 'F');
+  if (showTopAccentBar) {
+    doc.setFillColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
+    doc.rect(0, 0, PAGE_W, 3.2, 'F');
+    doc.setFillColor(accentRgb[0], accentRgb[1], accentRgb[2]);
+    doc.rect(0, 0, 62, 3.2, 'F');
+  }
 
   let y = 13;
 

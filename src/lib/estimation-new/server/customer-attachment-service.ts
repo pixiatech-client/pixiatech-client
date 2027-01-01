@@ -219,6 +219,16 @@ export async function ensureCustomerAttachedToOrder(
       identity.company
     );
     if (picked) {
+      if (identity.emailVerified && !picked.data.emailVerified && !picked.deleted) {
+        const nowIso = new Date().toISOString();
+        await db.collection(CUSTOMERS_COLLECTION).doc(picked.id).update({
+          emailVerified: true,
+          emailVerifiedAt: picked.data.emailVerifiedAt || nowIso,
+          updatedAtIso: nowIso,
+          updatedAt: serverTimestamp,
+        });
+        picked.data.emailVerified = true;
+      }
       return {
         customerId: picked.id,
         accessStatus: picked.deleted ? 'deleted' : resolveCustomerAccessStatus(picked.data),

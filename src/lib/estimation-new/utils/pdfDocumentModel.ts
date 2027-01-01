@@ -1,5 +1,10 @@
 import {DEFAULT_WAREHOUSE_ADDRESS} from '@/lib/estimation-new/shared/permissions';
 import {
+  resolveInvoicePdfTheme,
+  type InvoiceElementStyle,
+  type InvoicePdfConfig,
+} from '@/lib/estimation-new/shared/invoicePdfSettings';
+import {
   CHANNEL_LABELS,
   INVOICE_TYPE_LABELS,
   getDisplayStatusLabel,
@@ -117,6 +122,21 @@ export interface PdfDocumentModel {
   dueOrValidityLabel?: string;
   relatedInvoiceNumber?: string;
   versionLabel: string;
+  theme?: {
+    accentHex: string;
+    primaryHex: string;
+    accentRgb: [number, number, number];
+    primaryRgb: [number, number, number];
+    bgColor: string;
+    backgroundUrl?: string | null;
+    logoUrl?: string | null;
+    brandName?: string;
+    brandTagline?: string;
+    paymentSummaryHeading?: string;
+    paymentHistoryHeading?: string;
+    showTopAccentBar: boolean;
+    elementStyles?: Record<string, InvoiceElementStyle>;
+  };
   emitter: PdfPartyBlock;
   recipient: PdfPartyBlock;
   secondaryAddress?: {
@@ -173,6 +193,7 @@ export interface BuildPdfDocumentInput {
   generatedAtIso?: string;
   documentKind?: PdfDocumentKind;
   shipmentId?: string;
+  invoicePdfConfig?: InvoicePdfConfig | null;
 }
 
 export const PIXIATECH_COMPANY_META = {
@@ -285,6 +306,7 @@ export function buildPdfDocumentModel(input: BuildPdfDocumentInput): PdfDocument
     warehouseAddress,
     documentKind,
     shipmentId,
+    invoicePdfConfig,
   } = input;
   const resolvedCompanyAddress = warehouseAddress?.trim() || DEFAULT_WAREHOUSE_ADDRESS;
 
@@ -629,19 +651,20 @@ export function buildPdfDocumentModel(input: BuildPdfDocumentInput): PdfDocument
     (shouldShowOrderNumber(estimation.status) && Boolean(estimation.orderNumber)) ||
     isOrderStatus(estimation.status)
   ) {
+    const latestInvoice =
+      Array.isArray(estimation.invoices) && estimation.invoices.length > 0
+        ? estimation.invoices[0]
+        : null;
     kind = 'commande';
-    kicker = 'Confirmation de commande';
-    title = 'Récapitulatif de commande';
-    reference = dossierRef;
-    secondaryRef =
-      shouldShowOrderNumber(estimation.status) && estimation.orderNumber
-        ? `Estimation d’origine ${estimation.number}`
-        : undefined;
+    kicker = 'Facture';
+    title = 'Facture';
+    reference = latestInvoice?.number || dossierRef;
+    secondaryRef = `Estimation d’origine ${estimation.number}`;
     statusLabel =
       paymentSummary?.derivedStatus === 'paye'
         ? 'Payée'
         : paymentSummary?.derivedStatus === 'partiellement_paye'
-          ? 'Acompte versé'
+          ? 'Partiellement payée'
           : paymentSummary?.derivedStatus === 'paiement_declare'
             ? 'Paiement déclaré'
             : getDisplayStatusLabel(estimation.status, role);
@@ -654,7 +677,7 @@ export function buildPdfDocumentModel(input: BuildPdfDocumentInput): PdfDocument
           : 'neutral';
     issuedAtLabel = `Créée le ${formatDateShort(estimation.createdAt)}`;
     if (committedDate) dueOrValidityLabel = `Livraison prévue : ${formatDateLongFr(committedDate)}`;
-    fileNamePrefix = 'Commande';
+    fileNamePrefix = 'Facture';
   } else {
     kind = 'estimation';
     kicker = 'Proposition commerciale';
@@ -776,7 +799,7 @@ export function buildPdfDocumentModel(input: BuildPdfDocumentInput): PdfDocument
         {label: 'Total commande TTC', value: formatCurrency(totals.totalTTC), emphasis: 'normal'},
         {label: 'Déjà réglé (net)', value: formatCurrency(paymentSummary.netPaidTTC), emphasis: 'subtotal'},
         {
-          label: 'Solde restant TTC',
+          label: 'Reste à payer',
           value: formatCurrency(paymentSummary.remainingTTC),
           emphasis: paymentSummary.remainingTTC <= 0.01 ? 'normal' : 'grand',
         },
@@ -859,7 +882,7 @@ export function buildPdfDocumentModel(input: BuildPdfDocumentInput): PdfDocument
     );
   } else if (kind === 'commande') {
     legalLines.push(
-      `Récapitulatif de commande établi par ${PIXIATECH_COMPANY_META.legalName}. Les livraisons et prestations techniques s’effectuent conformément à nos conditions générales de vente et de location.`,
+      `Facture établie par ${PIXIATECH_COMPANY_META.legalName}. Les livraisons et prestations techniques s’effectuent conformément à nos conditions générales de vente et de location.`,
       'Pour toute question relative au suivi ou à la facturation, contactez votre interlocuteur commercial PixiaTech.',
     );
   } else {
@@ -880,11 +903,88 @@ export function buildPdfDocumentModel(input: BuildPdfDocumentInput): PdfDocument
   );
   const signedAtIso = extContract.contractSignedAt || estimation.clientConfirmedReceiptAt || '';
 
+  const resolvedTheme = invoicePdfConfig
+    ? resolveInvoicePdfTheme(invoicePdfConfig.themeId)
+    : undefined;
+  const isCustomInvoiceTarget = Boolean(
+    invoicePdfConfig && !isExternal && (kind === 'commande' || (isInvoiceDoc && !isCreditNote))
+  );
+
+  const finalEmitter: PdfPartyBlock =
+    isCustomInvoiceTarget && invoicePdfConfig
+      ? {
+          ...emitter,
+          heading: invoicePdfConfig.emitterHeading || emitter.heading,
+          name: invoicePdfConfig.companyName || emitter.name,
+          contactName: invoicePdfConfig.companyTagline || emitter.contactName,
+          addressLines: invoicePdfConfig.companyAddress
+            ? splitAddressLines(invoicePdfConfig.companyAddress)
+            : emitter.addressLines,
+          email: invoicePdfConfig.companyEmail || emitter.email,
+          phone: invoicePdfConfig.companyPhone || emitter.phone,
+          legalLines: [
+            invoicePdfConfig.companySiret ? `SIRET : ${invoicePdfConfig.companySiret}` : '',
+            invoicePdfConfig.companyVat ? `TVA Intra. : ${invoicePdfConfig.companyVat}` : '',
+            invoicePdfConfig.companyRcs || '',
+          ].filter(Boolean),
+        }
+      : emitter;
+
+  const finalRecipient: PdfPartyBlock =
+    isCustomInvoiceTarget && invoicePdfConfig?.recipientHeading?.trim()
+      ? {
+          ...recipient,
+          heading: invoicePdfConfig.recipientHeading.trim(),
+        }
+      : recipient;
+
+  const finalTitle =
+    isCustomInvoiceTarget && invoicePdfConfig?.title?.trim()
+      ? invoicePdfConfig.title.trim()
+      : title;
+  const finalKicker =
+    isCustomInvoiceTarget && invoicePdfConfig?.kicker?.trim()
+      ? invoicePdfConfig.kicker.trim()
+      : kicker;
+
+  const finalContextFacts =
+    isCustomInvoiceTarget && invoicePdfConfig && !invoicePdfConfig.showContextStrip
+      ? []
+      : contextFacts;
+  const finalPaymentSummaryLines =
+    isCustomInvoiceTarget && invoicePdfConfig && !invoicePdfConfig.showPaymentSummary
+      ? []
+      : paymentSummaryLines;
+  const finalRecentTransactions =
+    isCustomInvoiceTarget && invoicePdfConfig && !invoicePdfConfig.showPaymentHistory
+      ? []
+      : recentTransactions;
+  const finalPaymentInstructionsTitle =
+    isCustomInvoiceTarget && invoicePdfConfig
+      ? invoicePdfConfig.showPaymentInstructions
+        ? invoicePdfConfig.paymentInstructionsTitle || paymentInstructionsTitle
+        : undefined
+      : paymentInstructionsTitle;
+  const finalPaymentInstructionsBody =
+    isCustomInvoiceTarget && invoicePdfConfig
+      ? invoicePdfConfig.showPaymentInstructions
+        ? invoicePdfConfig.paymentInstructionsBody || paymentInstructionsBody
+        : undefined
+      : paymentInstructionsBody;
+  const finalLegalLines =
+    isCustomInvoiceTarget && invoicePdfConfig
+      ? invoicePdfConfig.showLegalNotice
+        ? invoicePdfConfig.legalFooterText?.trim()
+          ? invoicePdfConfig.legalFooterText.split(/\r?\n/).filter(Boolean)
+          : legalLines
+        : []
+      : legalLines;
+
   return {
     kind,
     fileName,
-    kicker,
-    title,
+    kicker: finalKicker,
+    title: finalTitle,
     reference,
     secondaryRef,
     modeLabel,
@@ -894,10 +994,29 @@ export function buildPdfDocumentModel(input: BuildPdfDocumentInput): PdfDocument
     dueOrValidityLabel,
     relatedInvoiceNumber: invoice?.relatedInvoiceNumber,
     versionLabel: `v${invoice ? invoice.estimateVersion : estimation.currentVersion}`,
-    emitter,
-    recipient,
+    ...(resolvedTheme
+      ? {
+          theme: {
+            accentHex: resolvedTheme.accentHex,
+            primaryHex: resolvedTheme.primaryHex,
+            accentRgb: resolvedTheme.accentRgb,
+            primaryRgb: resolvedTheme.primaryRgb,
+            bgColor: invoicePdfConfig?.bgColor || '#ffffff',
+            backgroundUrl: invoicePdfConfig?.backgroundUrl || null,
+            logoUrl: invoicePdfConfig?.logoUrl || null,
+            brandName: invoicePdfConfig?.brandName,
+            brandTagline: invoicePdfConfig?.brandTagline,
+            paymentSummaryHeading: invoicePdfConfig?.paymentSummaryHeading,
+            paymentHistoryHeading: invoicePdfConfig?.paymentHistoryHeading,
+            showTopAccentBar: invoicePdfConfig?.showTopAccentBar ?? true,
+            elementStyles: invoicePdfConfig?.elementStyles,
+          },
+        }
+      : {}),
+    emitter: finalEmitter,
+    recipient: finalRecipient,
     secondaryAddress,
-    contextFacts,
+    contextFacts: finalContextFacts,
     invoicePrimaryRow,
     productColumns,
     productRows,
@@ -905,17 +1024,19 @@ export function buildPdfDocumentModel(input: BuildPdfDocumentInput): PdfDocument
       ? 'Articles & quantités livrés'
       : isInvoiceDoc
         ? 'Rappel des articles du dossier'
-        : 'Détail des prestations & équipements',
+        : isCustomInvoiceTarget && invoicePdfConfig?.productSectionTitle?.trim()
+          ? invoicePdfConfig.productSectionTitle.trim()
+          : 'Détail des prestations & équipements',
     productSummaryMeta,
     totals: pdfTotals,
-    paymentSummaryLines,
-    recentTransactions,
+    paymentSummaryLines: finalPaymentSummaryLines,
+    recentTransactions: finalRecentTransactions,
     clientTechnicalInfo,
     notesHeading,
     notesBody,
-    paymentInstructionsTitle,
-    paymentInstructionsBody,
-    legalLines,
+    paymentInstructionsTitle: finalPaymentInstructionsTitle,
+    paymentInstructionsBody: finalPaymentInstructionsBody,
+    legalLines: finalLegalLines,
     showSignatureBox: kind === 'estimation' || kind === 'contrat_location',
     signatureTitle:
       kind === 'contrat_location' ? 'Signature du contrat de location' : 'Bon pour accord',

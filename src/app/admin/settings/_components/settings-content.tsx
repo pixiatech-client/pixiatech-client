@@ -224,7 +224,7 @@ export function SettingsContent({ initialSection = 'general', onSectionChange }:
 
             <div className="flex-1 min-w-0 flex flex-col pt-2 lg:pt-0">
                 {!isMobile && (
-                    <div className="mb-6 md:mb-8 px-4 lg:px-0">
+                    <div className={cn("px-4 lg:px-0", currentSection === 'pdf' ? 'mb-2' : 'mb-6 md:mb-8')}>
                         <h2 className="text-2xl md:text-3xl font-black text-theme-text">
                             {tabsConfig.find(tab => tab.id === currentSection)?.label || ''}
                         </h2>

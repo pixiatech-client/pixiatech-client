@@ -1,6 +1,12 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import {
+  RentalRangeCalendar,
+  fromLocalIsoDate,
+  getMinBookableIsoDate,
+  toLocalIsoDate,
+} from '@/components/shared/RentalRangeCalendar';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ChevronLeft,
@@ -1184,10 +1190,34 @@ export function StepInstallationPhoto({ state, updateState, t }: { state: Config
   const [isDragging, setIsDragging] = React.useState(false);
 
   const handleFile = (file: File | null) => {
-    if (file && file.type.startsWith('image/')) {
-      const url = URL.createObjectURL(file);
-      updateState({ installationPhoto: url });
-    }
+    if (!file || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const rawDataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!rawDataUrl) return;
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 1200;
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round((img.width || 1) * scale));
+        const h = Math.max(1, Math.round((img.height || 1) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, w, h);
+          updateState({ installationPhoto: canvas.toDataURL('image/jpeg', 0.82) });
+        } else {
+          updateState({ installationPhoto: rawDataUrl });
+        }
+      };
+      img.onerror = () => {
+        updateState({ installationPhoto: rawDataUrl });
+      };
+      img.src = rawDataUrl;
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1342,19 +1372,32 @@ export function StepInstallationPhoto({ state, updateState, t }: { state: Config
 }
 
 export function StepRentalDatesAndPhoto({ state, updateState, products = [], t, locale }: { state: ConfigState, updateState: any, products?: Product[], t: any, locale: string }) {
-  const dateLocale = locale === 'en' ? enUS : fr;
+  const minBookableIso = getMinBookableIsoDate(4);
 
-  const handleDateChange = (range: DateRange | undefined) => {
-    if (range?.from) {
-      updateState({ rentalStartDate: range.from.toISOString() });
-    }
-    if (range?.to) {
-      updateState({ rentalEndDate: range.to.toISOString() });
-    }
-  }
+  const rawStartIso = state.rentalStartDate ? toLocalIsoDate(new Date(state.rentalStartDate)) : '';
+  const rawEndIso = state.rentalEndDate ? toLocalIsoDate(new Date(state.rentalEndDate)) : '';
+  const startIso = rawStartIso && rawStartIso >= minBookableIso ? rawStartIso : '';
+  const endIso = startIso && rawEndIso && rawEndIso >= startIso ? rawEndIso : '';
 
-  const startDate = state.rentalStartDate ? new Date(state.rentalStartDate) : undefined;
-  const endDate = state.rentalEndDate ? new Date(state.rentalEndDate) : undefined;
+  const startDate = startIso ? fromLocalIsoDate(startIso) : undefined;
+  const endDate = endIso ? fromLocalIsoDate(endIso) : undefined;
+
+  const handleDayClick = (iso: string) => {
+    if (iso < minBookableIso) return;
+    if (!startIso || (startIso && endIso)) {
+      updateState({
+        rentalStartDate: fromLocalIsoDate(iso).toISOString(),
+        rentalEndDate: null,
+      });
+      return;
+    }
+    const nextStart = iso < startIso ? iso : startIso;
+    const nextEnd = iso < startIso ? startIso : iso;
+    updateState({
+      rentalStartDate: fromLocalIsoDate(nextStart).toISOString(),
+      rentalEndDate: fromLocalIsoDate(nextEnd).toISOString(),
+    });
+  };
 
   return (
     <div className="flex flex-col flex-1 p-0 space-y-6 bg-transparent">
@@ -1393,17 +1436,14 @@ export function StepRentalDatesAndPhoto({ state, updateState, products = [], t, 
                     )}
                   </Button>
                 </PopoverTrigger>
-                <PopoverContent className="w-auto p-0" align="start">
-                  <Calendar
-                    initialFocus
-                    mode="range"
-                    selected={{ from: startDate, to: endDate }}
-                    disabled={[
-                      { before: new Date(new Date().setHours(0, 0, 0, 0)) }
-                    ]}
-                    onSelect={handleDateChange}
-                    numberOfMonths={1}
-                    locale={dateLocale}
+                <PopoverContent className="w-auto p-0 bg-white border border-slate-200 rounded-xl shadow-xl" align="start">
+                  <RentalRangeCalendar
+                    variant="light"
+                    lang={locale === 'en' ? 'en' : 'fr'}
+                    startDate={startIso}
+                    endDate={endIso}
+                    onDayClick={handleDayClick}
+                    showYearNav={false}
                   />
                 </PopoverContent>
               </Popover>

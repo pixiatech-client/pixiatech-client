@@ -236,6 +236,15 @@ const SidebarContentWrapper = ({ children, pageTitle, pageSubtitle, headerColor,
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
+  // Expose current sidebar width CSS variable for fullscreen drawers/modals
+  const sidebarWidthPx = sidebarState === 'hidden' ? 0 : sidebarState === 'compact' ? 80 : 256;
+  useEffect(() => {
+    document.documentElement.style.setProperty('--admin-sidebar-width', `${sidebarWidthPx}px`);
+    return () => {
+      document.documentElement.style.removeProperty('--admin-sidebar-width');
+    };
+  }, [sidebarWidthPx]);
+
   // Save sidebar state to localStorage (only non-hidden states)
   useEffect(() => {
     if (sidebarState !== 'hidden') {
@@ -485,6 +494,7 @@ const SidebarContentWrapper = ({ children, pageTitle, pageSubtitle, headerColor,
     <div
       id="admin-root"
       data-admin-accent={useObsidianShell ? surfaceTheme : undefined}
+      style={{ '--admin-sidebar-width': `${sidebarWidthPx}px` } as React.CSSProperties}
       className={cn(
       "relative flex min-h-dvh lg:h-dvh lg:overflow-hidden w-full text-theme-text",
       isShowreelRoute
@@ -637,6 +647,7 @@ const SidebarContentWrapper = ({ children, pageTitle, pageSubtitle, headerColor,
                   }}
                   title={isSiteWeb ? t('admin.siteWeb.backToAdmin') : t('admin.siteWeb.moduleButton')}
                   aria-label={isSiteWeb ? t('admin.siteWeb.backToAdmin') : t('admin.siteWeb.moduleButton')}
+                  data-site-web-btn="true"
                   className={cn(
                     "hidden md:inline-flex items-center gap-2 px-4 h-11 rounded-xl text-white text-xs font-bold transition-all cursor-pointer shadow-sm group shrink-0",
                     isSiteWeb
@@ -772,7 +783,14 @@ const SidebarContentWrapper = ({ children, pageTitle, pageSubtitle, headerColor,
 
               {/* ── Global Theme & Surface Switcher ── */}
               {useObsidianShell && (
-                <div className="relative hidden md:flex items-center gap-1 rounded-xl border border-white/10 bg-[#161619] p-1">
+                <div
+                  className={cn(
+                    'relative hidden md:flex items-center gap-1 rounded-xl border p-1',
+                    isEstimationNewDark
+                      ? 'border-white/10 bg-[#161619]'
+                      : 'border-slate-900/12 bg-slate-100/90'
+                  )}
+                >
                   <button
                     type="button"
                     onClick={() => applyGlobalTheme(estimationNewTheme === 'dark' ? 'light' : 'dark')}

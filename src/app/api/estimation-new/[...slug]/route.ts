@@ -1837,6 +1837,221 @@ async function handleRequest(
       }
     }
 
+    // Live contract data endpoint (never serves pre-generated contractUrl)
+    const contractDataMatch = path.match(/^orders\/([^/]+)\/contract-data$/);
+    if (contractDataMatch && method === 'GET') {
+      const rawOrderId = decodeURIComponent(contractDataMatch[1]);
+      const colonIdx = rawOrderId.indexOf(':');
+      const colName = colonIdx > 0 ? rawOrderId.slice(0, colonIdx) : ESTIMATION_NEW_ORDERS_COLLECTION;
+      const docId = colonIdx > 0 ? rawOrderId.slice(colonIdx + 1) : rawOrderId;
+
+      const [primarySnap, fallbackSnap, settingsSnap] = await Promise.all([
+        adminDb.collection(colName).doc(docId).get().catch(() => null),
+        colName !== 'quotes' ? adminDb.collection('quotes').doc(docId).get().catch(() => null) : Promise.resolve(null),
+        adminDb.collection('settings').doc('main').get().catch(() => null),
+      ]);
+
+      const primary = primarySnap?.exists ? primarySnap.data() || {} : {};
+      const fallback = fallbackSnap?.exists ? fallbackSnap.data() || {} : {};
+      const settingsData = settingsSnap?.exists ? settingsSnap.data() || {} : {};
+
+      const toIsoSafe = (v: any): string | null => {
+        if (!v) return null;
+        if (typeof v === 'string') return v;
+        if (typeof v?.toDate === 'function') return v.toDate().toISOString();
+        return null;
+      };
+
+      const signatureDataUrl =
+        (typeof primary.signatureDataUrl === 'string' && primary.signatureDataUrl.trim()) ||
+        (typeof fallback.signatureDataUrl === 'string' && fallback.signatureDataUrl.trim()) ||
+        (typeof primary.rentalContract?.signatureDataUrl === 'string' && primary.rentalContract.signatureDataUrl.trim()) ||
+        null;
+
+      const signedAt =
+        toIsoSafe(primary.signedAt) ||
+        toIsoSafe(fallback.signedAt) ||
+        toIsoSafe(primary.contractSignedAt) ||
+        toIsoSafe(primary.rentalContract?.signedAt) ||
+        toIsoSafe(primary.createdAt) ||
+        toIsoSafe(fallback.createdAt) ||
+        null;
+
+      const rawCompanySig =
+        (typeof settingsData.estimationFlow?.companySignatureDataUrl === 'string' &&
+          settingsData.estimationFlow.companySignatureDataUrl.trim()) ||
+        (typeof settingsData.companySignatureDataUrl === 'string' &&
+          settingsData.companySignatureDataUrl.trim()) ||
+        null;
+
+      return NextResponse.json({
+        signatureDataUrl,
+        signedAt,
+        companySignatureDataUrl: rawCompanySig,
+        rentalContractTemplate:
+          typeof settingsData.rentalContractTemplate === 'string' && settingsData.rentalContractTemplate.trim()
+            ? settingsData.rentalContractTemplate
+            : null,
+      });
+    }
+
+    // Admin/commercial requests client to sign or re-sign rental contract
+    const requestResignMatch = path.match(/^orders\/([^/]+)\/request-resign$/);
+    if (requestResignMatch && method === 'POST') {
+      if (role !== 'admin' && role !== 'commercial') {
+        return NextResponse.json({ error: 'Accès refusé' }, { status: 403 });
+      }
+      const rawOrderId = decodeURIComponent(requestResignMatch[1]);
+      const colonIdx = rawOrderId.indexOf(':');
+      const colName = colonIdx > 0 ? rawOrderId.slice(0, colonIdx) : ESTIMATION_NEW_ORDERS_COLLECTION;
+      const docId = colonIdx > 0 ? rawOrderId.slice(colonIdx + 1) : rawOrderId;
+      const nowIso = new Date().toISOString();
+
+      const updatePayload = {
+        contractResignRequested: true,
+        contractResignRequestedAt: nowIso,
+        contractResignRequestedBy: user.email || user.uid || 'admin',
+        updatedAt: nowIso,
+      };
+
+      const targets = [adminDb.collection(colName).doc(docId)];
+      if (colName !== 'quotes') {
+        targets.push(adminDb.collection('quotes').doc(docId));
+      }
+      if (colName !== ESTIMATION_NEW_ORDERS_COLLECTION) {
+        targets.push(adminDb.collection(ESTIMATION_NEW_ORDERS_COLLECTION).doc(docId));
+      }
+
+      await Promise.all(
+        targets.map(async (ref) => {
+          const snap = await ref.get().catch(() => null);
+          if (snap?.exists) {
+            await ref.set(updatePayload, { merge: true });
+          }
+        })
+      );
+
+      return NextResponse.json({
+        ok: true,
+        contractResignRequested: true,
+        contractResignRequestedAt: nowIso,
+      });
+    }
+
+    // Client (or admin) submits/re-submits digital signature for rental contract
+    const signContractMatch = path.match(/^orders\/([^/]+)\/sign-contract$/);
+    if (signContractMatch && method === 'POST') {
+      const rawOrderId = decodeURIComponent(signContractMatch[1]);
+      const colonIdx = rawOrderId.indexOf(':');
+      const colName = colonIdx > 0 ? rawOrderId.slice(0, colonIdx) : ESTIMATION_NEW_ORDERS_COLLECTION;
+      const docId = colonIdx > 0 ? rawOrderId.slice(colonIdx + 1) : rawOrderId;
+
+      const body = await req.json().catch(() => ({}));
+      const signatureDataUrl = typeof body?.signatureDataUrl === 'string' ? body.signatureDataUrl.trim() : '';
+      const signedBy = typeof body?.signedBy === 'string' ? body.signedBy.trim() : '';
+
+      if (!signatureDataUrl || !signatureDataUrl.startsWith('data:image/')) {
+        return NextResponse.json({ error: 'Signature numérique invalide ou vide.' }, { status: 400 });
+      }
+
+      const primaryRef = adminDb.collection(colName).doc(docId);
+      const primarySnap = await primaryRef.get().catch(() => null);
+      const primaryData = primarySnap?.exists ? primarySnap.data() || {} : {};
+      const orderEmail = String(
+        primaryData.client?.email || primaryData.email || primaryData.customerEmail || ''
+      )
+        .trim()
+        .toLowerCase();
+
+      if (
+        role !== 'admin' &&
+        role !== 'commercial' &&
+        user.email &&
+        orderEmail &&
+        user.email.trim().toLowerCase() !== orderEmail
+      ) {
+        return NextResponse.json({ error: 'Accès refusé pour ce dossier.' }, { status: 403 });
+      }
+
+      const nowIso = new Date().toISOString();
+      const rentalContract = {
+        ...(primaryData.rentalContract && typeof primaryData.rentalContract === 'object'
+          ? primaryData.rentalContract
+          : {}),
+        signedAt: nowIso,
+        signedBy:
+          signedBy ||
+          primaryData.client?.name ||
+          primaryData.clientName ||
+          primaryData.customerName ||
+          user.email ||
+          'Client',
+        signatureDataUrl,
+      };
+
+      const updatePayload = {
+        signatureDataUrl,
+        signedAt: nowIso,
+        contractSignedAt: nowIso,
+        contractSigned: true,
+        contractResignRequested: false,
+        rentalContract,
+        updatedAt: nowIso,
+      };
+
+      const targets = [primaryRef];
+      if (colName !== 'quotes') {
+        targets.push(adminDb.collection('quotes').doc(docId));
+      }
+      if (colName !== ESTIMATION_NEW_ORDERS_COLLECTION) {
+        targets.push(adminDb.collection(ESTIMATION_NEW_ORDERS_COLLECTION).doc(docId));
+      }
+
+      await Promise.all(
+        targets.map(async (ref) => {
+          const snap = await ref.get().catch(() => null);
+          if (snap?.exists) {
+            await ref.set(updatePayload, { merge: true });
+          }
+        })
+      );
+
+      return NextResponse.json({
+        ok: true,
+        signedAt: nowIso,
+        contractSigned: true,
+        contractResignRequested: false,
+        rentalContract,
+      });
+    }
+
+    // Invoice PDF config (separate from Estimation PDF settings)
+    if (path === 'invoice-pdf-config') {
+      const { DEFAULT_INVOICE_PDF_CONFIG } = await import('@/lib/estimation-new/shared/invoicePdfSettings');
+      const docRef = adminDb.collection('settings').doc('pdf_invoice');
+      if (method === 'GET') {
+        const snap = await docRef.get();
+        const raw = snap.exists ? snap.data() || {} : {};
+        const config = {
+          ...DEFAULT_INVOICE_PDF_CONFIG,
+          ...(raw.newInvoiceConfig && typeof raw.newInvoiceConfig === 'object' ? raw.newInvoiceConfig : {}),
+        };
+        return NextResponse.json({ config });
+      }
+      if (method === 'POST' || method === 'PUT') {
+        if (role !== 'admin') {
+          return jsonError('Accès réservé à l’administrateur.', 403);
+        }
+        const body = await req.json().catch(() => ({}));
+        const nextConfig =
+          body?.config && typeof body.config === 'object'
+            ? { ...DEFAULT_INVOICE_PDF_CONFIG, ...body.config }
+            : DEFAULT_INVOICE_PDF_CONFIG;
+        await docRef.set({ newInvoiceConfig: nextConfig }, { merge: true });
+        return NextResponse.json({ ok: true, config: nextConfig });
+      }
+    }
+
     // 4. Settings (permissions, general, arrival-issue, email-templates, margin-settings, tracking-presets)
     if (
       path === 'settings/permissions' ||
@@ -1865,20 +2080,30 @@ async function handleRequest(
       }
     }
 
-    // 5. Calls & Corrections
+    // 5. Calls & Corrections (strictly scoped by orderId, never by customerId)
     if (path === 'calls') {
       if (role !== 'admin' && role !== 'commercial') {
         return jsonError('Accès refusé.', 403);
       }
       if (method === 'GET') {
-        const snap = await adminDb.collection(CALLS_COLLECTION).limit(100).get();
+        const orderIdParam = req.nextUrl.searchParams.get('orderId')?.trim();
+        const limitParam = Math.min(Math.max(Number(req.nextUrl.searchParams.get('limit') || 200) || 200, 1), 500);
+        const colRef = adminDb.collection(CALLS_COLLECTION);
+        const snap = orderIdParam
+          ? await colRef.where('orderId', '==', orderIdParam).limit(limitParam).get()
+          : await colRef.limit(limitParam).get();
         return NextResponse.json({ calls: snap.docs.map((d) => ({ id: d.id, ...d.data() })) });
       }
       if (method === 'POST') {
         const body = await req.json().catch(() => ({}));
+        const orderId = typeof body?.orderId === 'string' ? body.orderId.trim() : '';
+        if (!orderId) {
+          return jsonError('Identifiant d’estimation (orderId) requis pour enregistrer un appel.', 400);
+        }
         const nowIso = new Date().toISOString();
         const docPayload = {
           ...body,
+          orderId,
           createdBy: user.uid,
           createdAtIso: nowIso,
           createdAt: FieldValue.serverTimestamp(),
@@ -1887,9 +2112,106 @@ async function handleRequest(
         return NextResponse.json({
           ok: true,
           id: docRef.id,
-          call: { id: docRef.id, ...body, createdBy: user.uid, createdAt: nowIso },
+          call: { id: docRef.id, ...body, orderId, createdBy: user.uid, createdAt: nowIso },
         });
       }
+    }
+
+    // Permanent deletion of a single order or bulk orders + all linked calls, reminders, audit, notifications
+    const deleteSingleOrderWithLinkedData = async (rawOrderId: string) => {
+      const idCandidates = new Set<string>([rawOrderId]);
+      const colonIdx = rawOrderId.indexOf(':');
+      let targetCol = ESTIMATION_NEW_ORDERS_COLLECTION;
+      let docId = rawOrderId;
+      if (colonIdx > 0) {
+        const prefix = rawOrderId.slice(0, colonIdx);
+        const suffix = rawOrderId.slice(colonIdx + 1);
+        if (['quotes', 'sale_orders', 'rental_orders', ESTIMATION_NEW_ORDERS_COLLECTION].includes(prefix)) {
+          targetCol = prefix;
+          docId = suffix;
+          idCandidates.add(suffix);
+        }
+      }
+
+      const idList = Array.from(idCandidates).filter(Boolean).slice(0, 10);
+
+      // Delete primary order doc (and materialized copy in estimation_new_orders if legacy)
+      await adminDb.collection(targetCol).doc(docId).delete().catch(() => {});
+      if (targetCol !== ESTIMATION_NEW_ORDERS_COLLECTION) {
+        await adminDb.collection(ESTIMATION_NEW_ORDERS_COLLECTION).doc(rawOrderId).delete().catch(() => {});
+        await adminDb.collection(ESTIMATION_NEW_ORDERS_COLLECTION).doc(docId).delete().catch(() => {});
+      }
+
+      // Delete all linked calls & reminders
+      let deletedCalls = 0;
+      for (const candidateId of idList) {
+        const callsSnap = await adminDb
+          .collection(CALLS_COLLECTION)
+          .where('orderId', '==', candidateId)
+          .get();
+        if (!callsSnap.empty) {
+          const batch = adminDb.batch();
+          callsSnap.docs.forEach((d) => batch.delete(d.ref));
+          await batch.commit();
+          deletedCalls += callsSnap.size;
+        }
+      }
+
+      // Delete all linked audit entries (estimation_new_audit & audit_events)
+      for (const candidateId of idList) {
+        const [auditSnap1, auditSnap2, globalAuditSnap] = await Promise.all([
+          adminDb.collection(AUDIT_COLLECTION).where('orderId', '==', candidateId).get(),
+          adminDb.collection(AUDIT_COLLECTION).where('estimationId', '==', candidateId).get(),
+          adminDb.collection('audit_events').where('documentId', '==', candidateId).get(),
+        ]);
+        const refs = [...auditSnap1.docs, ...auditSnap2.docs, ...globalAuditSnap.docs];
+        if (refs.length > 0) {
+          const batch = adminDb.batch();
+          refs.forEach((d) => batch.delete(d.ref));
+          await batch.commit();
+        }
+      }
+
+      // Delete all linked notifications
+      for (const candidateId of idList) {
+        const [notifSnap1, notifSnap2] = await Promise.all([
+          adminDb.collection('notifications').where('estimationId', '==', candidateId).get(),
+          adminDb.collection('notifications').where('orderId', '==', candidateId).get(),
+        ]);
+        const refs = [...notifSnap1.docs, ...notifSnap2.docs];
+        if (refs.length > 0) {
+          const batch = adminDb.batch();
+          refs.forEach((d) => batch.delete(d.ref));
+          await batch.commit();
+        }
+      }
+
+      return { ok: true, deletedOrderId: rawOrderId, deletedCalls };
+    };
+
+    if (path === 'orders/delete-permanent-bulk' && method === 'POST') {
+      if (role !== 'admin') {
+        return jsonError('Seul l’administrateur peut supprimer définitivement des dossiers.', 403);
+      }
+      const body = await req.json().catch(() => ({}));
+      const ids: string[] = Array.isArray(body?.ids)
+        ? body.ids.filter((v: unknown): v is string => typeof v === 'string' && v.trim().length > 0)
+        : [];
+      const results = [];
+      for (const id of ids) {
+        results.push(await deleteSingleOrderWithLinkedData(id.trim()));
+      }
+      return NextResponse.json({ ok: true, count: results.length, results });
+    }
+
+    const deleteOrderMatch = path.match(/^orders\/([^/]+)$/);
+    if (deleteOrderMatch && method === 'DELETE') {
+      if (role !== 'admin' && role !== 'commercial') {
+        return jsonError('Accès refusé.', 403);
+      }
+      const orderId = decodeURIComponent(deleteOrderMatch[1]);
+      const result = await deleteSingleOrderWithLinkedData(orderId);
+      return NextResponse.json(result);
     }
 
     const callCorrectionMatch = path.match(/^calls\/([^/]+)\/corrections$/);

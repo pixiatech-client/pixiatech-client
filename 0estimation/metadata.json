@@ -1,0 +1,6 @@
+{
+  "name": "Estimation — Devis et commandes LED",
+  "description": "Module fonctionnel de gestion des demandes de devis, ventes et locations d'écrans LED avec vues Administrateur, Commercial et Fournisseur.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

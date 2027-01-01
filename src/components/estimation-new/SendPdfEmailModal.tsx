@@ -28,6 +28,17 @@ import {
 } from '@/lib/estimation-new/shared/pdfEmail';
 import {buildPdfDocumentModel} from '@/lib/estimation-new/utils/pdfDocumentModel';
 import {downloadPdfDocument, generatePdfBase64} from '@/lib/estimation-new/utils/pdfGenerator';
+import {
+  estimationToLegacyQuoteRequest,
+  isLegacyEstimationPdfStage,
+  renderLegacyQuoteContainerToJsPdf,
+} from '@/lib/estimation-new/utils/legacyQuotePdfAdapter';
+import {QuotePDF} from '@/app/admin/quote-pdf';
+import {getPdfSettings} from '@/app/actions/quote-actions';
+import {getActiveSessionToken} from '@/lib/estimation-new/utils/permissionsApi';
+import {getSettings, getProducts, getProductSpecs} from '@/app/actions/public-actions';
+import type {InvoicePdfConfig} from '@/lib/estimation-new/shared/invoicePdfSettings';
+import type {PdfSettings, Product, ProductSpec, Settings} from '@/lib/types';
 import {sendEstimationPdfByEmail} from '@/lib/estimation-new/utils/pdfEmailApi';
 import {fetchEmailTemplatesFromServer} from '@/lib/estimation-new/utils/permissionsApi';
 
@@ -61,6 +72,48 @@ export function SendPdfEmailModal({
   );
   const [downloaded, setDownloaded] = useState(false);
   const [userEditedCopy, setUserEditedCopy] = useState(false);
+  const [invoicePdfConfig, setInvoicePdfConfig] = useState<InvoicePdfConfig | null>(null);
+  const [legacyDeps, setLegacyDeps] = useState<{
+    pdfSettings: PdfSettings;
+    globalSettings: Settings;
+    allProducts: Product[];
+    specs: Record<string, ProductSpec[]>;
+  } | null>(null);
+  const [legacyPdf, setLegacyPdf] = useState<{
+    fileName: string;
+    base64: string;
+    byteLength: number;
+  } | null>(null);
+  const legacyEmailContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const useLegacyEstimationPdf = isLegacyEstimationPdfStage(estimation, null, undefined);
+
+  useEffect(() => {
+    if (!open || useLegacyEstimationPdf) return;
+    let cancelled = false;
+    const token = getActiveSessionToken();
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    void fetch('/api/estimation-new/invoice-pdf-config', {
+      method: 'GET',
+      headers,
+      cache: 'no-store',
+      credentials: 'include',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.config) setInvoicePdfConfig(data.config);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open, useLegacyEstimationPdf]);
+
+  const legacyRequest = useMemo(() => {
+    if (!open || !estimation || !useLegacyEstimationPdf) return null;
+    return estimationToLegacyQuoteRequest(estimation);
+  }, [open, estimation, useLegacyEstimationPdf]);
 
   const toInputRef = useRef<HTMLInputElement>(null);
   const onCloseRef = useRef(onClose);
@@ -74,17 +127,72 @@ export function SendPdfEmailModal({
       customer: customer ?? null,
       role,
       warehouseAddress,
+      invoicePdfConfig,
     });
-  }, [open, estimation, customer, role, warehouseAddress]);
+  }, [open, estimation, customer, role, warehouseAddress, invoicePdfConfig]);
 
   const generatedPdf = useMemo(() => {
+    if (useLegacyEstimationPdf) return legacyPdf;
     if (!open || !model) return null;
     try {
       return generatePdfBase64(model);
     } catch {
       return null;
     }
-  }, [open, model]);
+  }, [open, model, useLegacyEstimationPdf, legacyPdf]);
+
+  useEffect(() => {
+    if (!open || !useLegacyEstimationPdf || !legacyRequest) {
+      setLegacyPdf(null);
+      return;
+    }
+    let cancelled = false;
+    void Promise.all([
+      getPdfSettings(true),
+      getSettings(),
+      getProducts({limit: 1000}),
+      getProductSpecs(),
+    ])
+      .then(([pdfSettings, globalSettings, prodRes, specs]) => {
+        if (cancelled) return;
+        setLegacyDeps({
+          pdfSettings,
+          globalSettings,
+          allProducts: prodRes.products || [],
+          specs: specs || {},
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open, useLegacyEstimationPdf, legacyRequest]);
+
+  useEffect(() => {
+    if (!open || !useLegacyEstimationPdf || !legacyDeps || !legacyRequest || !estimation) return;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      if (cancelled || !legacyEmailContainerRef.current) return;
+      try {
+        const pdf = await renderLegacyQuoteContainerToJsPdf(legacyEmailContainerRef.current);
+        if (cancelled) return;
+        const dataUri = pdf.output('datauristring');
+        const base64 = dataUri.split(',')[1] || '';
+        const byteLength = Math.floor((base64.length * 3) / 4);
+        setLegacyPdf({
+          fileName: `estimation-${estimation.number}.pdf`,
+          base64,
+          byteLength,
+        });
+      } catch {
+        // Keep null if render fails
+      }
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, useLegacyEstimationPdf, legacyDeps, legacyRequest, estimation]);
 
   useEffect(() => {
     if (!open || !estimation || !model) return;
@@ -171,6 +279,15 @@ export function SendPdfEmailModal({
   });
 
   const handleDownloadCopy = () => {
+    if (useLegacyEstimationPdf && generatedPdf) {
+      const link = document.createElement('a');
+      link.href = `data:application/pdf;base64,${generatedPdf.base64}`;
+      link.download = generatedPdf.fileName;
+      link.click();
+      setDownloaded(true);
+      window.setTimeout(() => setDownloaded(false), 2000);
+      return;
+    }
     downloadPdfDocument(model);
     setDownloaded(true);
     window.setTimeout(() => setDownloaded(false), 2000);
@@ -251,6 +368,23 @@ export function SendPdfEmailModal({
       }}
     >
       <div className="flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--panel-top)] text-[var(--ink)] shadow-2xl">
+        {useLegacyEstimationPdf && legacyDeps && legacyRequest && (
+          <div
+            ref={legacyEmailContainerRef}
+            aria-hidden="true"
+            style={{position: 'fixed', left: '-99999px', top: 0, pointerEvents: 'none'}}
+          >
+            <QuotePDF
+              id="estimation-new-legacy-email-pdf"
+              request={legacyRequest}
+              settings={legacyDeps.pdfSettings}
+              selectedCity={null}
+              globalSettings={legacyDeps.globalSettings}
+              allProducts={legacyDeps.allProducts}
+              specs={legacyDeps.specs}
+            />
+          </div>
+        )}
         {/* Header */}
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--line)] px-5 py-4">
           <div className="flex min-w-0 items-center gap-3">

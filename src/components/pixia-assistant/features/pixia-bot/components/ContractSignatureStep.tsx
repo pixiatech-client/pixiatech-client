@@ -226,7 +226,14 @@ export function ContractSignatureStep({
   };
 
   const handleConfirm = () => {
-    if (!readApproved || !hasSigned || !canvasRef.current) {
+    if (!readApproved || !hasSigned || strokesRef.current.length === 0 || !canvasRef.current) {
+      setWarning(t(lang, 'signature.requiredWarning'));
+      onError?.(true);
+      onInvalidSubmit?.();
+      return;
+    }
+    const dataUrl = canvasRef.current.toDataURL('image/png');
+    if (!dataUrl || dataUrl.length < 100) {
       setWarning(t(lang, 'signature.requiredWarning'));
       onError?.(true);
       onInvalidSubmit?.();
@@ -234,7 +241,6 @@ export function ContractSignatureStep({
     }
     setWarning(null);
     onError?.(false);
-    const dataUrl = canvasRef.current.toDataURL('image/png');
     onSubmit(dataUrl);
   };
 

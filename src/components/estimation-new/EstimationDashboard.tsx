@@ -277,6 +277,8 @@ import {
 import {
   addServerCallCorrection,
   createServerCall,
+  deleteServerOrderPermanent,
+  deleteServerOrdersPermanentBulk,
   fetchServerCalls,
 } from '@/lib/estimation-new/utils/callsApi';
 import {getChannelsForEvent, getResolvedTemplate} from '@/lib/estimation-new/utils/notificationTemplates';
@@ -2885,11 +2887,13 @@ export function EstimationDashboard({
         const triggerMs = Date.parse(call.reminderAt);
         if (Number.isNaN(triggerMs) || triggerMs > now) continue;
 
-        alertedReminderIdsRef.current.add(call.id);
         const linkedEst = estimationsRef.current.find((e) => e.id === call.orderId);
+        // Never fire reminders for deleted/orphaned or trashed estimations
+        if (!linkedEst || linkedEst.status === 'corbeille') continue;
+        alertedReminderIdsRef.current.add(call.id);
         const clientLabel =
-          call.customerName || linkedEst?.client?.company || linkedEst?.client?.name || 'Client';
-        const orderLabel = call.orderNumber || linkedEst?.orderNumber || linkedEst?.number || '';
+          call.customerName || linkedEst.client?.company || linkedEst.client?.name || 'Client';
+        const orderLabel = call.orderNumber || linkedEst.orderNumber || linkedEst.number || '';
         const callbackDate = call.callbackAt ? new Date(call.callbackAt) : new Date(triggerMs);
         const dateStr = formatDateShort(callbackDate.toISOString());
         const timeStr = callbackDate.toLocaleTimeString('fr-FR', {
@@ -6845,23 +6849,20 @@ export function EstimationDashboard({
   const deletePermanentWithAudit = (id: string, isBulk: boolean) => {
     const existing = estimationsRef.current.find((item) => item.id === id);
     if (!existing) return;
-    const nowIso = new Date().toISOString();
-    const totals = computeTotals(existing);
-    const prevLabel = existing.previousStatus
-      ? STATUS_LABELS[existing.previousStatus]
-      : STATUS_LABELS[existing.status];
-    const entry = createHistoryEntry(existing.status, nowIso, {
-      action: 'suppression',
-      actionLabel: isBulk ? 'Suppression définitive (lot)' : 'Suppression définitive',
-      toStatus: 'corbeille',
-      details: `${existing.products.length} ligne${existing.products.length > 1 ? 's' : ''} · Statut précédent : ${prevLabel}.`,
-      internalPriceDetails: `Montant archivé avant suppression : ${formatCurrency(totals.totalHT)} HT · ${formatCurrency(totals.totalTTC)} TTC`,
-      internalOnly: true,
-    });
     const nextList = estimationsRef.current.filter((item) => item.id !== id);
     estimationsRef.current = nextList;
     setEstimations(nextList);
-    commitAuditEntries([toAuditEntry(existing, entry)]);
+
+    // Purge all calls, reminders, audit entries & notifications linked to this estimation
+    setCalls((prev) => prev.filter((c) => c.orderId !== id));
+    setAuditLog((prev) => prev.filter((a) => a.estimationId !== id));
+    setServerAuditEntries((prev) => prev.filter((a) => a.orderId !== id));
+    setNotifications((prev) => prev.filter((n) => n.estimationId !== id));
+    if (!isBulk) {
+      void deleteServerOrderPermanent(id).catch((err) => {
+        console.error('Permanent order delete failed:', err);
+      });
+    }
   };
 
   const handleDeletePermanentSingle = (est: Estimation) => {
@@ -6895,26 +6896,19 @@ export function EstimationDashboard({
       variant: 'danger',
       onConfirm: () => {
         const nowIso = new Date().toISOString();
-        const auditEntries: AuditLogEntry[] = trashed.map((existing) => {
-          const totals = computeTotals(existing);
-          const prevLabel = existing.previousStatus
-            ? STATUS_LABELS[existing.previousStatus]
-            : STATUS_LABELS[existing.status];
-          const entry = createHistoryEntry(existing.status, nowIso, {
-            action: 'suppression',
-            actionLabel: 'Vidage de la corbeille',
-            toStatus: 'corbeille',
-            details: `${existing.products.length} ligne${existing.products.length > 1 ? 's' : ''} · Statut précédent : ${prevLabel}.`,
-            internalPriceDetails: `Montant archivé avant suppression : ${formatCurrency(totals.totalHT)} HT · ${formatCurrency(totals.totalTTC)} TTC`,
-            internalOnly: true,
-          });
-          return toAuditEntry(existing, entry);
-        });
         const idSet = new Set(ids);
         const nextList = estimationsRef.current.filter((item) => !idSet.has(item.id));
         estimationsRef.current = nextList;
         setEstimations(nextList);
-        commitAuditEntries(auditEntries);
+
+        // Purge all calls, reminders, audit entries & notifications linked to trashed estimations
+        setCalls((prev) => prev.filter((c) => !idSet.has(c.orderId)));
+        setAuditLog((prev) => prev.filter((a) => !idSet.has(a.estimationId)));
+        setServerAuditEntries((prev) => prev.filter((a) => !idSet.has(a.orderId)));
+        setNotifications((prev) => prev.filter((n) => !n.estimationId || !idSet.has(n.estimationId)));
+        void deleteServerOrdersPermanentBulk(ids).catch((err) => {
+          console.error('Empty trash server delete failed:', err);
+        });
 
         const nextCustomers = customersRef.current.map((cus) => {
           if (!affectedCustomerIds.has(cus.id)) return cus;
@@ -7385,11 +7379,14 @@ export function EstimationDashboard({
       confirmLabel: 'Supprimer définitivement',
       variant: 'danger',
       onConfirm: () => {
+        void deleteServerOrdersPermanentBulk(ids).catch((err) => {
+          console.error('Bulk permanent delete failed:', err);
+        });
         void runBulkAction(
           ids,
           'Suppression définitive',
           (id) => deletePermanentWithAudit(id, true),
-          `${ids.length} dossier${ids.length > 1 ? 's' : ''} supprimé${ids.length > 1 ? 's' : ''} définitivement (traces conservées).`,
+          `${ids.length} dossier${ids.length > 1 ? 's' : ''} supprimé${ids.length > 1 ? 's' : ''} définitivement (données associées purgées).`,
         );
       },
     });
@@ -7445,13 +7442,13 @@ export function EstimationDashboard({
     return combined;
   }, [auditLog, serverAuditEntries, estimations]);
 
-  const callsByCustomer = useMemo(() => {
+  const callsByOrder = useMemo(() => {
     const map = new Map<string, CallLogEntry[]>();
     for (const c of calls) {
-      if (!c.customerId) continue;
-      const list = map.get(c.customerId);
+      if (!c.orderId) continue;
+      const list = map.get(c.orderId);
       if (list) list.push(c);
-      else map.set(c.customerId, [c]);
+      else map.set(c.orderId, [c]);
     }
     for (const list of Array.from(map.values())) {
       list.sort((a, b) => (Date.parse(b.calledAt) || 0) - (Date.parse(a.calledAt) || 0));
@@ -9830,7 +9827,7 @@ export function EstimationDashboard({
                   : undefined
               }
               onOpenHistory={(est) => setHistoryId(est.id)}
-              callsByCustomer={isInternal ? callsByCustomer : undefined}
+              callsByOrder={isInternal ? callsByOrder : undefined}
               onCallCustomer={
                 role === 'admin' || role === 'commercial' ? handleCallCustomer : undefined
               }
@@ -10501,7 +10498,7 @@ export function EstimationDashboard({
           phone={callHistoryEstimation?.client?.phone}
           calls={
             callHistoryEstimation
-              ? callsByCustomer.get(callHistoryEstimation.customerId) ?? []
+              ? callsByOrder.get(callHistoryEstimation.id) ?? []
               : []
           }
           role={role}

@@ -1,6 +1,9 @@
-﻿'use client';
+'use client';
 
+import {useEffect, useState} from 'react';
+import {getActiveSessionToken} from '@/lib/estimation-new/utils/permissionsApi';
 import type {Customer, Estimation, Invoice, Supplier, UserRole} from '@/lib/estimation-new/types/estimation';
+import type {InvoicePdfConfig} from '@/lib/estimation-new/shared/invoicePdfSettings';
 import {
   PIXIATECH_COMPANY_META,
   buildPdfDocumentModel,
@@ -16,18 +19,20 @@ const STATUS_BADGE_CLASSES: Record<PdfStatusTone, string> = {
   neutral: 'border-slate-300 bg-slate-100 text-slate-700',
 };
 
-function BrandPixelMark() {
+function BrandPixelMark({accentHex, primaryHex}: {accentHex?: string; primaryHex?: string}) {
   const lit = new Set(['0-2', '1-1', '2-0']);
   return (
     <span
       aria-hidden="true"
-      className="grid h-10 w-10 shrink-0 grid-cols-3 grid-rows-3 gap-[3px] rounded-lg bg-slate-900 p-[6px]"
+      className="grid h-10 w-10 shrink-0 grid-cols-3 grid-rows-3 gap-[3px] rounded-lg p-[6px]"
+      style={{backgroundColor: primaryHex || '#0f172a'}}
     >
       {[0, 1, 2].map((r) =>
         [0, 1, 2].map((c) => (
           <span
             key={`${r}-${c}`}
-            className={`rounded-[1.5px] ${lit.has(`${r}-${c}`) ? 'bg-amber-500' : 'bg-slate-600'}`}
+            className={`rounded-[1.5px] ${lit.has(`${r}-${c}`) ? '' : 'bg-slate-600'}`}
+            style={lit.has(`${r}-${c}`) ? {backgroundColor: accentHex || '#f59e0b'} : undefined}
           />
         )),
       )}
@@ -37,27 +42,71 @@ function BrandPixelMark() {
 
 /** Shared A4 executive sheet rendered in BOTH the interactive PDF preview modal and @media print. */
 export function ExecutivePdfSheet({model}: {model: PdfDocumentModel}) {
+  const accentHex = model.theme?.accentHex || '#d97706';
+  const primaryHex = model.theme?.primaryHex || '#0f172a';
+  const bgColor = model.theme?.bgColor || '#ffffff';
+  const backgroundUrl = model.theme?.backgroundUrl || null;
+  const logoUrl = model.theme?.logoUrl || null;
+  const brandName = model.theme?.brandName || PIXIATECH_COMPANY_META.brand;
+  const brandTagline = model.theme?.brandTagline || PIXIATECH_COMPANY_META.tagline;
+  const showTopAccentBar = model.theme?.showTopAccentBar ?? true;
+  const elStyles = model.theme?.elementStyles || {};
+
+  const s = (id: string): React.CSSProperties | undefined => {
+    const st = elStyles[id];
+    if (!st) return undefined;
+    return {
+      ...(st.fontSize ? {fontSize: `${st.fontSize}px`} : {}),
+      ...(st.color ? {color: st.color} : {}),
+      ...(st.fontWeight ? {fontWeight: st.fontWeight} : {}),
+      ...(st.fontStyle ? {fontStyle: st.fontStyle} : {}),
+      ...(st.textTransform ? {textTransform: st.textTransform} : {}),
+      ...(st.textAlign ? {textAlign: st.textAlign} : {}),
+    };
+  };
+
   return (
     <article
-      className="relative mx-auto flex w-[210mm] min-h-[297mm] flex-col bg-white text-slate-900 shadow-2xl print:min-h-0 print:w-full print:shadow-none"
-      style={{fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'}}
+      className="pdf-preview-paper relative mx-auto flex w-[210mm] min-h-[297mm] flex-col text-slate-900 shadow-2xl print:min-h-0 print:w-full print:shadow-none"
+      style={{
+        backgroundColor: bgColor,
+        backgroundImage: backgroundUrl ? `url(${backgroundUrl})` : undefined,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+      }}
     >
       {/* Top precision accent rule */}
-      <div className="flex h-[5px] w-full shrink-0 bg-slate-900">
-        <div className="h-full w-[30%] bg-amber-600" />
-      </div>
+      {showTopAccentBar && (
+        <div className="flex h-[5px] w-full shrink-0" style={{backgroundColor: primaryHex}}>
+          <div className="h-full w-[30%]" style={{backgroundColor: accentHex}} />
+        </div>
+      )}
 
       <div className="flex flex-1 flex-col px-[14mm] pb-[8mm] pt-[7.5mm]">
         {/* Header */}
         <header className="flex items-start justify-between gap-6 border-b border-slate-200 pb-4">
           <div className="min-w-0">
             <div className="flex items-center gap-3">
-              <BrandPixelMark />
+              {logoUrl ? (
+                <img
+                  src={logoUrl}
+                  alt={brandName}
+                  className="h-10 w-10 shrink-0 rounded-lg object-contain"
+                />
+              ) : (
+                <BrandPixelMark accentHex={accentHex} primaryHex={primaryHex} />
+              )}
               <div>
-                <p className="text-[19px] font-bold leading-tight tracking-tight text-slate-900">
-                  {PIXIATECH_COMPANY_META.brand}
+                <p
+                  className="text-[19px] font-bold leading-tight tracking-tight text-slate-900"
+                  style={s('brandName')}
+                >
+                  {brandName}
                 </p>
-                <p className="text-[10.5px] text-slate-500">{PIXIATECH_COMPANY_META.tagline}</p>
+                <p className="text-[10.5px] text-slate-500" style={s('brandTagline')}>
+                  {brandTagline}
+                </p>
               </div>
             </div>
             <p className="mt-3 text-[11px] text-slate-500">
@@ -70,10 +119,16 @@ export function ExecutivePdfSheet({model}: {model: PdfDocumentModel}) {
           </div>
 
           <div className="shrink-0 text-right">
-            <p className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-amber-600">
+            <p
+              className="text-[9.5px] font-bold uppercase tracking-[0.14em]"
+              style={{color: accentHex, ...s('kicker')}}
+            >
               {model.kicker}
             </p>
-            <h1 className="mt-0.5 text-[22px] font-bold leading-tight tracking-tight text-slate-900">
+            <h1
+              className="mt-0.5 text-[22px] font-bold leading-tight tracking-tight text-slate-900"
+              style={s('title')}
+            >
               {model.title}
             </h1>
             <p className="mt-1 font-mono text-[13px] font-bold text-slate-700">
@@ -327,8 +382,8 @@ export function ExecutivePdfSheet({model}: {model: PdfDocumentModel}) {
             <div className="min-w-0 flex-1">
               {model.paymentSummaryLines.length > 0 && (
                 <div className="rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
-                  <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-slate-500">
-                    Situation de paiement
+                  <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-slate-500" style={s('paymentSummaryHeading')}>
+                    {model.theme?.paymentSummaryHeading || 'Situation de paiement'}
                   </p>
                   <div className="mt-2 space-y-1.5 text-[11px]">
                     {model.paymentSummaryLines.map((line, i) => (
@@ -378,8 +433,11 @@ export function ExecutivePdfSheet({model}: {model: PdfDocumentModel}) {
                     <div
                       key={i}
                       className={`flex items-center justify-between gap-3 rounded-md px-4 py-2.5 text-white ${
-                        finalLine.emphasis === 'credit' ? 'bg-sky-700' : 'bg-slate-900'
+                        finalLine.emphasis === 'credit' ? 'bg-sky-700' : ''
                       }`}
+                      style={
+                        finalLine.emphasis !== 'credit' ? {backgroundColor: primaryHex} : undefined
+                      }
                     >
                       <span className="text-[11px] font-bold">{finalLine.label}</span>
                       <span className="font-mono text-[14px] font-bold tabular-nums">
@@ -395,8 +453,8 @@ export function ExecutivePdfSheet({model}: {model: PdfDocumentModel}) {
         {/* Recent transactions */}
         {model.recentTransactions.length > 0 && (
           <section className="mt-4">
-            <h3 className="mb-1 text-[9.5px] font-bold uppercase tracking-[0.12em] text-slate-500">
-              Historique des règlements
+            <h3 className="mb-1 text-[9.5px] font-bold uppercase tracking-[0.12em] text-slate-500" style={s('paymentHistoryHeading')}>
+              {model.theme?.paymentHistoryHeading || 'Historique des règlements'}
             </h3>
             <table className="w-full border-collapse text-left text-[10px]">
               <thead>
@@ -618,6 +676,7 @@ interface PrintableSheetProps {
   role: UserRole;
   supplier: Supplier | undefined;
   warehouseAddress?: string;
+  invoicePdfConfig?: InvoicePdfConfig | null;
 }
 
 export function PrintableSheet({
@@ -627,7 +686,38 @@ export function PrintableSheet({
   role,
   supplier,
   warehouseAddress,
+  invoicePdfConfig,
 }: PrintableSheetProps) {
+  const [loadedConfig, setLoadedConfig] = useState<InvoicePdfConfig | null>(
+    invoicePdfConfig ?? null,
+  );
+
+  useEffect(() => {
+    if (invoicePdfConfig) {
+      setLoadedConfig(invoicePdfConfig);
+      return;
+    }
+    if (!estimation) return;
+    let cancelled = false;
+    const token = getActiveSessionToken();
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    void fetch('/api/estimation-new/invoice-pdf-config', {
+      method: 'GET',
+      headers,
+      cache: 'no-store',
+      credentials: 'include',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.config) setLoadedConfig(data.config);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [estimation, invoicePdfConfig]);
+
   if (!estimation) return null;
   const model = buildPdfDocumentModel({
     estimation,
@@ -636,6 +726,7 @@ export function PrintableSheet({
     role,
     supplier,
     warehouseAddress,
+    invoicePdfConfig: loadedConfig,
   });
   return (
     <div className="print-only hidden bg-white text-slate-900">

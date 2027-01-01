@@ -569,6 +569,8 @@ export interface RentalContractInfo {
   signedBy?: string;
   /** Optional rendered signature image (data URL) read from existing contract record. */
   signatureDataUrl?: string;
+  /** Optional URL of the signed contract PDF stored in Firebase Storage. */
+  pdfUrl?: string;
   termsSummary?: string;
 }
 
@@ -822,6 +824,11 @@ export interface Estimation {
   arrivalIssue?: ArrivalIssueInfo | null;
   /** Optional read-only rental contract metadata & signature for location document downloads. */
   rentalContract?: RentalContractInfo | null;
+  contractSigned?: boolean;
+  contractSignedAt?: string;
+  /** True when admin requested the client to sign or re-sign the rental contract. */
+  contractResignRequested?: boolean;
+  contractResignRequestedAt?: string;
 }
 
 export type RefundStatus =

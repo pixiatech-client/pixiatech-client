@@ -1,11 +1,12 @@
 'use client';
 
-import {useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
   Check,
   Download,
   FileText,
+  Loader2,
   Printer,
   X,
   ZoomIn,
@@ -18,7 +19,27 @@ import {
   type PdfDocumentModel,
 } from '@/lib/estimation-new/utils/pdfDocumentModel';
 import {downloadPdfDocument} from '@/lib/estimation-new/utils/pdfGenerator';
+import {
+  estimationToLegacyQuoteRequest,
+  isLegacyEstimationPdfStage,
+  renderLegacyQuoteContainerToJsPdf,
+} from '@/lib/estimation-new/utils/legacyQuotePdfAdapter';
+import {QuotePDF} from '@/app/admin/quote-pdf';
+import {getPdfSettings} from '@/app/actions/quote-actions';
+import {getActiveSessionToken} from '@/lib/estimation-new/utils/permissionsApi';
+import {getSettings, getProducts, getProductSpecs} from '@/app/actions/public-actions';
+import type {InvoicePdfConfig} from '@/lib/estimation-new/shared/invoicePdfSettings';
+import type {PdfSettings, Product, ProductSpec, Settings} from '@/lib/types';
 import {ExecutivePdfSheet} from './PrintableSheet';
+
+let _invoicePdfConfigCache: InvoicePdfConfig | null = null;
+
+let _legacyPdfDepsCache: {
+  pdfSettings: PdfSettings;
+  globalSettings: Settings;
+  allProducts: Product[];
+  specs: Record<string, ProductSpec[]>;
+} | null = null;
 
 interface PdfPreviewModalProps {
   open: boolean;
@@ -57,6 +78,71 @@ export function PdfPreviewModal({
     typeof window !== 'undefined' && window.innerWidth < 900 ? 0 : 2,
   );
   const [downloaded, setDownloaded] = useState(false);
+  const [downloadingLegacy, setDownloadingLegacy] = useState(false);
+  const [legacyDeps, setLegacyDeps] = useState(_legacyPdfDepsCache);
+  const [invoicePdfConfig, setInvoicePdfConfig] = useState<InvoicePdfConfig | null>(
+    _invoicePdfConfigCache,
+  );
+  const legacyContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const useLegacyEstimationPdf = isLegacyEstimationPdfStage(estimation, invoice, documentKind);
+
+  useEffect(() => {
+    if (!open || useLegacyEstimationPdf) return;
+    let cancelled = false;
+    const token = getActiveSessionToken();
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    void fetch('/api/estimation-new/invoice-pdf-config', {
+      method: 'GET',
+      headers,
+      cache: 'no-store',
+      credentials: 'include',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.config) return;
+        _invoicePdfConfigCache = data.config;
+        setInvoicePdfConfig(data.config);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open, useLegacyEstimationPdf]);
+
+  const legacyRequest = useMemo(() => {
+    if (!estimation || !useLegacyEstimationPdf) return null;
+    return estimationToLegacyQuoteRequest(estimation);
+  }, [estimation, useLegacyEstimationPdf]);
+
+  useEffect(() => {
+    if (!open || !useLegacyEstimationPdf || _legacyPdfDepsCache) return;
+    let cancelled = false;
+    void Promise.all([
+      getPdfSettings(true),
+      getSettings(),
+      getProducts({limit: 1000}),
+      getProductSpecs(),
+    ])
+      .then(([pdfSettings, globalSettings, prodRes, specs]) => {
+        if (cancelled) return;
+        const next = {
+          pdfSettings,
+          globalSettings,
+          allProducts: prodRes.products || [],
+          specs: specs || {},
+        };
+        _legacyPdfDepsCache = next;
+        setLegacyDeps(next);
+      })
+      .catch((err) => {
+        console.error('Failed to load legacy QuotePDF settings:', err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, useLegacyEstimationPdf]);
 
   const model = useMemo(() => {
     if (!estimation) return null;
@@ -69,8 +155,9 @@ export function PdfPreviewModal({
       warehouseAddress,
       documentKind,
       shipmentId,
+      invoicePdfConfig,
     });
-  }, [estimation, invoice, customer, role, supplier, warehouseAddress, documentKind, shipmentId]);
+  }, [estimation, invoice, customer, role, supplier, warehouseAddress, documentKind, shipmentId, invoicePdfConfig]);
 
   useEffect(() => {
     if (!open) {
@@ -93,7 +180,20 @@ export function PdfPreviewModal({
 
   const zoom = ZOOM_STEPS[zoomIndex] ?? 0.95;
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
+    if (useLegacyEstimationPdf && legacyContainerRef.current && estimation) {
+      setDownloadingLegacy(true);
+      try {
+        const pdf = await renderLegacyQuoteContainerToJsPdf(legacyContainerRef.current);
+        pdf.save(`estimation-${estimation.number}.pdf`);
+        setDownloaded(true);
+        onAfterDownload?.(model);
+        window.setTimeout(() => setDownloaded(false), 2200);
+      } finally {
+        setDownloadingLegacy(false);
+      }
+      return;
+    }
     downloadPdfDocument(model);
     setDownloaded(true);
     onAfterDownload?.(model);
@@ -175,10 +275,16 @@ export function PdfPreviewModal({
 
           <button
             type="button"
-            onClick={handleDownload}
-            className="obs-btn-primary inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-semibold whitespace-nowrap"
+            onClick={() => void handleDownload()}
+            disabled={downloadingLegacy || (useLegacyEstimationPdf && !legacyDeps)}
+            className="obs-btn-primary inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-semibold whitespace-nowrap disabled:opacity-60"
           >
-            {downloaded ? (
+            {downloadingLegacy ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Génération…
+              </>
+            ) : downloaded ? (
               <>
                 <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
                 Téléchargé
@@ -222,7 +328,27 @@ export function PdfPreviewModal({
               transformOrigin: 'top center',
             }}
           >
-            <ExecutivePdfSheet model={model} />
+            {useLegacyEstimationPdf ? (
+              legacyDeps && legacyRequest ? (
+                <div ref={legacyContainerRef} className="bg-white text-slate-900 shadow-2xl">
+                  <QuotePDF
+                    id="estimation-new-legacy-quote-pdf"
+                    request={legacyRequest}
+                    settings={legacyDeps.pdfSettings}
+                    selectedCity={null}
+                    globalSettings={legacyDeps.globalSettings}
+                    allProducts={legacyDeps.allProducts}
+                    specs={legacyDeps.specs}
+                  />
+                </div>
+              ) : (
+                <div className="flex h-[297mm] w-[210mm] items-center justify-center bg-white text-slate-500 shadow-2xl">
+                  <Loader2 className="h-6 w-6 animate-spin" />
+                </div>
+              )
+            ) : (
+              <ExecutivePdfSheet model={model} />
+            )}
           </div>
         </div>
       </div>
